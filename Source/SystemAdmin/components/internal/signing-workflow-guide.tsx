@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
 import type { DraftRecord, InternalApprovalState, SigningMonitorDetail } from "@/services/internal-api";
+import { useInternalUser } from "./internal-shell";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
@@ -15,6 +16,7 @@ export default function SigningWorkflowGuide({ record, direct, business, approva
   reviewStatus?: string;
   signingProgress?: SigningMonitorDetail | null;
 }) {
+  const user = useInternalUser();
   const status = record?.status ?? 0;
   const customerWaiting = reviewStatus === "SENT" || reviewStatus === "VIEWED";
   const awaitingInternalApproval = status === 2 && approval?.status === 0;
@@ -46,15 +48,15 @@ export default function SigningWorkflowGuide({ record, direct, business, approva
     ...business ? [
       { title: "In, ký và đóng dấu đỏ", detail: signingComplete ? "Hai bên đã ký giấy." : paperPending ? "Đã nộp bản scan để Hành chính kiểm tra." : approval?.status === 1 ? "In hợp đồng; đại diện hai bên ký, doanh nghiệp đóng dấu đỏ." : direct ? "Sau khi khách đồng ý, in hợp đồng để hai bên ký và đóng dấu." : "Sau khi Hành chính duyệt bản chốt, in hợp đồng để Sếp ký và khách đóng dấu.", done: signingComplete || paperPending, current: paperWaiting && !paperPending },
       { title: "Lưu bản ký giấy", detail: signingComplete ? "Bản scan đã được xác nhận, hồ sơ đã ký." : paperPending ? "Đang chờ Hành chính xác nhận bản ký giấy." : "Scan bản đã đóng dấu, tải lên màn Bản ký giấy và xác nhận.", done: signingComplete, current: paperPending },
-    ] : [{ title: "Sếp ký cho công ty", detail: companySigned ? "Sếp đã ký." : approval?.signingStarted ? "Đang chờ Sếp ký trong hàng đợi Ký phía công ty." : direct ? "Sau khi khách đồng ý, Sếp tạo phiên ký và ký." : "Sau khi Hành chính duyệt bản chốt, Sếp tạo phiên ký và ký.", done: companySigned, current: status === 3 && !companySigned },
+    ] : [{ title: "Sếp ký cho công ty", detail: companySigned ? "Sếp đã ký." : approval?.signingStarted ? "Đang chờ Sếp ký trong hàng đợi Ký phía công ty." : direct ? "Sau khi khách đồng ý, Hành chính tạo phiên ký. Sếp mở Chờ công ty ký để ký." : "Hành chính duyệt bản chốt và tạo phiên ký. Sếp mở Chờ công ty ký để ký.", done: companySigned, current: status === 3 && !companySigned },
     { title: "Khách hàng ký", detail: customerSigned ? "Khách hàng đã ký, hồ sơ hoàn tất." : companySigned ? (prospect ? "Công ty đã ký. Khách mở link trong email, xác minh OTP rồi ký." : "Công ty đã ký. Khách đăng nhập Portal, mở hợp đồng và xác minh OTP để ký.") : prospect ? "Sau khi công ty ký, khách ký ngay trên link đã nhận qua email." : "Sau khi công ty ký, khách đăng nhập Portal để tiếp tục ký.", done: customerSigned, current: companySigned && !customerSigned }],
   ];
 
   return (
     <section className={s.workflowGuide} aria-label="Quy trình ký hợp đồng">
       <div className={s.workflowGuideHeader}><div><strong>Quy trình ký hợp đồng</strong><p>{direct
-        ? (business ? "Hành chính gửi khách → khách đồng ý → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Hành chính gửi khách → khách đồng ý → Sếp ký → khách hàng ký.")
-        : (business ? "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → Sếp ký → khách hàng ký.")}</p></div>{!business && approval?.signingStarted && !signingComplete && <Link className={ui.secondaryButton} href="/workspace/contracts/company-signing">Mở hàng đợi ký công ty</Link>}</div>
+        ? (business ? "Hành chính gửi khách → khách đồng ý → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Hành chính gửi khách → khách đồng ý → Hành chính tạo phiên ký → Sếp ký → khách hàng ký.")
+        : (business ? "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → Hành chính tạo phiên ký → Sếp ký → khách hàng ký.")}</p></div>{user.permissions.includes("contract.approve") && !business && approval?.signingStarted && !signingComplete && <Link className={ui.secondaryButton} href="/workspace/contracts/company-signing">Mở hàng đợi ký công ty</Link>}</div>
       <ol className={s.workflowSteps}>{workflowSteps.map((step, index) => <li key={step.title} className={`${s.workflowStep} ${step.done ? s.workflowStepDone : step.current ? s.workflowStepCurrent : ""}`}>
         <span className={s.workflowStepNumber}>{step.done ? <Check size={14}/> : index + 1}</span><div><strong>{step.title}</strong><p>{step.detail}</p></div>
       </li>)}</ol>

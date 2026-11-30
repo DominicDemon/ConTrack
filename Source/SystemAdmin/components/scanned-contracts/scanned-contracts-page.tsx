@@ -305,7 +305,7 @@ function JobRow({ job, canDelete, onDeleted, labels }: {
           ))}
           {!reading && found.length === 0 && " · Chưa đọc được từ khóa nào"}
         </p>
-        {job.labels.length > 0 && (
+        {!!job.labels?.length && (
           <div className="flex flex-wrap gap-1.5">
             {job.labels.map((label) => (
               <LabelChip key={label.labelId} label={label} onClick={() => labels.onPick(label.labelId)} />
@@ -383,7 +383,7 @@ function JobRow({ job, canDelete, onDeleted, labels }: {
         <JobLabelsDialog
           jobId={job.jobId}
           fileName={job.fileName}
-          current={job.labels}
+          current={job.labels ?? []}
           labels={labels.all}
           open={labelling}
           onOpenChange={setLabelling}

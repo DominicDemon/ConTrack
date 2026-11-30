@@ -1,5 +1,4 @@
 "use client";
-import ContractTabs from "@/components/internal/contract-tabs";
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -146,7 +145,7 @@ function SignedContractsTable({ documentId }: { documentId: string | null }) {
     }, 200);
     return () => { active = false; clearTimeout(timer); };
   }, [search, page, refresh, documentId]);
-  return <main className={s.page}><ContractTabs/>
+  return <main className={s.page}>
     <div className={s.titleRow}><h1>Hợp đồng đã ký</h1></div>
     <section className={ui.card}>
       <div className={s.toolbar}>{documentId ? <Link href="/workspace/contracts/signed">Xem tất cả hợp đồng đã ký</Link> : <input className={ui.field} type="search" aria-label="Tìm hợp đồng đã ký"
@@ -158,11 +157,11 @@ function SignedContractsTable({ documentId }: { documentId: string | null }) {
           <tbody>{result.items.map(row => <tr key={row.versionId}><td><strong>{row.name}</strong><div className={s.muted}>{row.code}</div></td>
             <td>{row.customerName}</td><td>{row.employeeName}</td><td>v{row.versionNo}</td><td>{row.signedAt ? dateTime(row.signedAt) : "—"}</td>
             <td><span className={s.badge}>{paymentLabel(row.payment)}</span>
-              {canCheck && row.payment.total > 0 && <div><button type="button" className={ui.secondaryButton} onClick={() => setPaymentEntry(row)}>Kiểm tra thanh toán</button></div>}</td>
-            <td>{row.paperSigned ? (permissions.includes("contract.signed_evidence.view")
+              {canCheck && row.payment.total > 0 && <div><button type="button" className={`${ui.secondaryButton} h-[42px] whitespace-nowrap`} onClick={() => setPaymentEntry(row)}>Kiểm tra thanh toán</button></div>}</td>
+            <td style={canCheck && row.payment.total > 0 ? { verticalAlign: "bottom" } : undefined}>{row.paperSigned ? (permissions.includes("contract.signed_evidence.view")
               ? <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>Mở hồ sơ ký giấy</Link>
               : <span className={s.muted}>Đã xác nhận bản ký giấy</span>)
-              : <button className={ui.secondaryButton} onClick={() => setSelected(row)}>Xem bản đã ký</button>}</td></tr>)}</tbody></table></div>}
+              : <button className={`${ui.secondaryButton} h-[42px] whitespace-nowrap`} onClick={() => setSelected(row)}>Xem bản đã ký</button>}</td></tr>)}</tbody></table></div>}
       {(page > 1 || result?.hasMore) && <nav aria-label="Phân trang" className={s.toolbar}>
         <button className={ui.secondaryButton} disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</button>
         <span>Trang {page}</span><button className={ui.secondaryButton} disabled={!result?.hasMore} onClick={() => setPage(page + 1)}>Trang sau</button>

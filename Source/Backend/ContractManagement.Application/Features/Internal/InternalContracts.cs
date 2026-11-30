@@ -103,7 +103,7 @@ public sealed record SigningSignerProgress(long Id, long VersionNo, string Party
 public sealed record SigningArtifactInfo(string FileName, string ContentType, long Size, string Sha256, int Role, bool Primary, DateTime AddedAt);
 public sealed record DraftRecord(long Id, string Code, long EmployeeId, string EmployeeName, string RowVersion, string VersionRowVersion, DateTime UpdatedAt, DraftContent Content,
     int Status, long VersionNo, bool Locked, bool CanEdit, string CustomerName, string CustomerPhoneMasked, string? LatestReviewStatus, string? SendBlockedReason,
-    List<DraftIssue>? Issues = null, List<CarriedDraftComment>? CarriedComments = null, bool CustomerHasAccount = false, bool PaperEvidencePending = false);
+    List<DraftIssue>? Issues = null, List<CarriedDraftComment>? CarriedComments = null, bool CustomerHasAccount = false, bool PaperEvidencePending = false, long? RenewalSourceId = null, string? RenewalSourceCode = null);
 /// <summary>One row of the template library (Tạo mẫu văn bản): every type, hidden ones included.</summary>
 public sealed record TemplateSummary(long Id, string Name, int DocumentType, long? ParentTemplateId, string? ParentName, bool Active,
     bool Word, int ChildCount, int DocumentCount, DateTime CreatedAt, DateTime? UpdatedAt, List<TemplateFieldOption>? Fields = null);
@@ -117,7 +117,7 @@ public sealed record TemplateFieldOption(string Key, string Label, bool Required
 public sealed record TemplateInfoInput(string? Name, int DocumentType, long? ParentTemplateId, List<string>? RequiredFields = null);
 public sealed record CarriedDraftComment(long Id, string? TermKey, string Content, long? SourceCommentId, long? SourceVersionId, bool Resolved);
 /// <param name="ParentDocumentId">On create: attach the new document (appendix, handover record…) to this contract.</param>
-public sealed record SaveDraftRequest(DraftContent Content, string? RowVersion, string? VersionRowVersion, string? WordPreviewToken = null, long? ParentDocumentId = null);
+public sealed record SaveDraftRequest(DraftContent Content, string? RowVersion, string? VersionRowVersion, string? WordPreviewToken = null, long? ParentDocumentId = null, long? RenewalSourceId = null);
 public sealed record RelatedDocument(long Id, string? Code, string Name, int DocumentType, int Status, long TemplateId, DateTime CreatedAt);
 public sealed record ChildTemplateOption(long Id, string Name, int DocumentType);
 /// <summary>A contract and the documents attached to it: its parent (for a child), its children, and the child templates of its template.</summary>
@@ -172,6 +172,17 @@ public sealed class InternalDraftService(IInternalRepository repository)
         return draft with { CanEdit = draft.CanEdit && (user.CanWrite || user.CanCheck), SendBlockedReason = blocked };
     }
 
+    public async Task<DraftRecord> RenewalSource(long id, InternalUser user, CancellationToken ct)
+    {
+        if (!user.CanWrite && !user.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+        var source = await Get(id, user, ct);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (source.Status is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed)
+            || source.Content.TemplateSnapshot?.DocumentType != 1 || source.Content.ExpireDate is not DateOnly expiry || expiry > today.AddDays(30))
+            throw new InternalAppException(409, "Hợp đồng chưa đủ điều kiện gia hạn.");
+        return source;
+    }
+
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser user, CancellationToken ct)
     {
         if (!user.CanWrite && !user.CanCheck) throw new InternalAppException(403, "Bạn không có quyền sửa hợp đồng.");
@@ -182,6 +193,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
         TemplateDefinition template;
         if (id.HasValue)
         {
+            if (request.RenewalSourceId.HasValue) throw new ArgumentException("Chỉ chọn hợp đồng gốc khi tạo hồ sơ gia hạn.");
             var old = await Get(id.Value, user, ct);
             if (old.Content.TemplateId != content.TemplateId || old.Content.CustomerId != content.CustomerId)
                 throw new ArgumentException("Không đổi mẫu hoặc khách hàng sau khi tạo nháp; hãy tạo nháp mới.");
@@ -192,7 +204,12 @@ public sealed class InternalDraftService(IInternalRepository repository)
         }
         else
         {
-            template = (await repository.Templates(ct)).SingleOrDefault(t => t.Id == content.TemplateId)
+            var renewal = request.RenewalSourceId is long sourceId ? await RenewalSource(sourceId, user, ct) : null;
+            if (renewal != null && (request.ParentDocumentId != null || content.TemplateId != renewal.Content.TemplateId ||
+                content.CustomerId != renewal.Content.CustomerId || content.CustomerBusinessId != renewal.Content.CustomerBusinessId ||
+                content.EffectiveDate == null || content.ExpireDate == null || content.ExpireDate <= renewal.Content.ExpireDate))
+                throw new ArgumentException("Kiểm tra khách hàng, mẫu và thời hạn mới của hợp đồng gia hạn.");
+            template = renewal?.Content.TemplateSnapshot ?? (await repository.Templates(ct)).SingleOrDefault(t => t.Id == content.TemplateId)
                 ?? throw new ArgumentException("Mẫu không tồn tại hoặc đã ngừng sử dụng.");
             var customer = await repository.Customer(content.CustomerId, ct) ?? throw new ArgumentException("Khách hàng không tồn tại.");
             if (template.WordStorageKey is not null) content.Terms = template.Terms.Select(t => t with { }).ToList();

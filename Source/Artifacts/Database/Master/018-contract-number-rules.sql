@@ -21,7 +21,7 @@ BEGIN
     SELECT @prefix=CompanyCode+'-'+TypeCode+'-'+LEFT(CONVERT(char(8),@day,112),CASE WHEN IncludeDay=1 THEN 8 ELSE 6 END)+'-'
         FROM dbo.CONTRACT_NUMBER_RULE WITH (HOLDLOCK) WHERE owner_id=@owner;
     IF @prefix IS NULL AND @owner<>0 THROW 50000,'Missing company rule',1;
-    SET @prefix=COALESCE(@prefix,'HD-'+CONVERT(char(8),@day,112)+'-');
+    SET @prefix=COALESCE(@prefix,'DTC-'+CONVERT(char(8),@day,112)+'-');
     DECLARE @issued TABLE(n bigint);
     WHILE 1=1
     BEGIN
@@ -42,8 +42,9 @@ BEGIN
             END
         END
         DECLARE @digits varchar(20)=CONVERT(varchar(20),@n);
+        IF @owner<>0 AND LEN(@digits)<6 SET @digits=RIGHT('000000'+@digits,6);
         IF LEN(@prefix)+LEN(@digits)>50 THROW 50000,'Contract number too long',1;
-        SET @code=@prefix+CASE WHEN LEN(@digits)<6 THEN RIGHT('000000'+@digits,6) ELSE @digits END;
+        SET @code=@prefix+@digits;
         IF NOT EXISTS(SELECT 1 FROM dbo.CONTRACT_DOCUMENTS WHERE contract_document_code=@code) BREAK;
     END
     SELECT @code AS Value;

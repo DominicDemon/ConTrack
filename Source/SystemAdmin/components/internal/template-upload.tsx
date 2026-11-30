@@ -51,7 +51,7 @@ export function wordBlob(base64: string, type: string) {
  * editTemplate: opens this template's own Word content in the editor (no new file), saved in place.
  * trigger: the page's own button; without it a default "Tạo mẫu văn bản" button opens the editor.
  */
-export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined} }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
+export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined} }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
   parent?: { id: string; name: string }; replace?: { id: string; name: string; documentType: number }; trigger?: (open: () => void) => ReactNode;
   editTemplate?: Pick<TemplateDefinition, "id" | "name">; onClose?: () => void; startOpen?: boolean }) {
   const categories = useDocumentCategories();
@@ -85,7 +85,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  const endpoint = draft ? `/contract-drafts/${draft.id}/word` : inline ? `/contract-drafts/from-template/${inline.templateId}/word` : editTemplate ? `/template-library/${editTemplate.id}` : "/contract-templates/word";
+  const endpoint = draft ? `/contract-drafts/${draft.id}/word` : inline ? (inline.renewalId ? `/contract-drafts/from-renewal/${inline.renewalId}/word` : `/contract-drafts/from-template/${inline.templateId}/word`) : editTemplate ? `/template-library/${editTemplate.id}` : "/contract-templates/word";
   const [mobile, setMobile] = useState(false);
   const [tab, setTab] = useState("edit");
   const [previewCurrent, setPreviewCurrent] = useState(false);

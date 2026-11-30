@@ -27,7 +27,11 @@ export default function CustomerContracts() {
       loading = true;
       try {
         const [me, list] = await Promise.all([customerApi<CustomerSession>("/auth/me"), customerApi<CustomerReviewSummary[]>("/reviews")]);
-        if (active) { setSession(me); setRows(list); setError(""); }
+        if (active) {
+          setSession(me);
+          setRows([...list].sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)));
+          setError("");
+        }
       } catch (e) {
         if (active && handleAuthError(e, router.replace)) setError((e as Error).message);
       } finally { loading = false; }
@@ -46,7 +50,7 @@ export default function CustomerContracts() {
   const contractTotal = visibleRows?.length ?? 0;
   const currentPage = Math.min(contractPage, Math.max(1, Math.ceil(contractTotal / 10)));
   return <><PortalHeader name={session?.name}/><div className={s.page}>
-    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hợp đồng của bạn</h1><p className={s.muted}>Hợp đồng đang chờ bạn phản hồi được xếp lên đầu.</p>
+    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hợp đồng của bạn</h1><p className={s.muted}>Hợp đồng gửi gần đây nhất được xếp lên đầu.</p>
     {error && <p role="alert" className={ui.error} style={{ margin: "16px 0" }}>{error}</p>}
     <section className={ui.card} style={{ marginTop: 18 }}>
       <div className={s.toolbar} role="group" aria-label="Lọc theo tình trạng ký">

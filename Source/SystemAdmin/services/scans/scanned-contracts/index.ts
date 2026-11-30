@@ -29,7 +29,7 @@ export interface ScannedJobSummary {
   sameFileAs: string | null;
   /** How many other scans carry the same contract code. */
   sameContractCodeCount: number;
-  labels: ScanLabelTag[];
+  labels?: ScanLabelTag[];
 }
 
 /** The colours SCAN_LABEL accepts. */

@@ -280,3 +280,7 @@
   .overviewTiles, .overviewWide .overviewTiles { grid-template-columns: 1fr; }
   .overviewTile { min-height: 48px; flex-direction: row; justify-content: flex-start; text-align: start; }
 }
+
+.contractMenuLabel { flex: 1; display: flex; align-items: center; gap: 12px; }
+.contractSubmenu { display: grid; margin: 4px 0 8px 20px; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
+.contractSubmenu a { font-size: 0.875rem; }

@@ -369,11 +369,11 @@ public static class InternalHost
         secured.MapPost("/contract-drafts/{id:long}/approval/{action}", async (long id, string action, ApprovalAction input, HttpContext c, InternalApprovalService s, CancellationToken ct) => { await s.Act(id, action, input, Current(c), ct); return Results.NoContent(); });
         secured.MapPost("/contract-drafts/{id:long}/internal-comments", async (long id, InternalCommentInput input, HttpContext c, InternalApprovalService s, CancellationToken ct) => { await s.Comment(id, input, Current(c), ct); return Results.NoContent(); });
         // Any signed-in employee: the board sees every contract ending within 30 days, others the ones they are in charge of.
-        api.MapGet("/contracts/expiring", async (HttpContext c, IInternalRepository r, ContractExpiryReminders reminders, CancellationToken ct) =>
+        api.MapGet("/contracts/expiring", async (bool? expired, HttpContext c, IInternalRepository r, ContractExpiryReminders reminders, CancellationToken ct) =>
         {
             var user = await User(c, r, ct);
             RequirePasswordChanged(user);
-            return Results.Ok(await reminders.Expiring(ContractExpiryReminders.Today(DateTime.UtcNow), user.CanManageAll ? null : user.Id, ct));
+            return Results.Ok(await reminders.Expiring(ContractExpiryReminders.Today(DateTime.UtcNow), user.CanManageAll ? null : user.Id, ct, expired == true, true));
         });
         secured.MapPatch("/contract-templates/{id:long}/name", async (long id, TemplateNameInput input, HttpContext c, InternalRepository repository, CancellationToken ct) =>
             Results.Ok(new { name = await repository.RenameTemplate(id, input.Name, Current(c), ct) }));
@@ -432,10 +432,20 @@ public static class InternalHost
             context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
             return await next(invocation);
         });
-        var newDraftWord = secured.MapGroup("/contract-drafts/from-template/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
+        secured.MapGet("/contract-drafts/{id:long}/renewal-source", async (long id, HttpContext c, InternalDraftService service, CancellationToken ct) =>
+            Results.Ok(await service.RenewalSource(id, Current(c), ct)));
+        foreach (var renewal in new[] { false, true })
+        {
+        var newDraftWord = secured.MapGroup(renewal ? "/contract-drafts/from-renewal/{id:long}/word" : "/contract-drafts/from-template/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
             var context = invocation.HttpContext;
             var actor = Current(context);
             if (!actor.CanWrite && !actor.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+            if (renewal)
+            {
+                var draft = await context.RequestServices.GetRequiredService<InternalDraftService>().RenewalSource(invocation.GetArgument<long>(0), actor, context.RequestAborted);
+                context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
+                return await next(invocation);
+            }
             var templates = await context.RequestServices.GetRequiredService<IInternalRepository>().Templates(context.RequestAborted);
             context.Items["draftWordSource"] = templates.SingleOrDefault(t => t.Id == invocation.GetArgument<long>(0) && t.WordStorageKey != null)
                 ?? throw new InternalAppException(404, "Không tìm thấy mẫu Word đang hoạt động.");
@@ -448,6 +458,7 @@ public static class InternalHost
         newDraftWord.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        }
         wordDrafts.MapPost("/extract", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
             var draft = await drafts.Get(id, Current(c), ct);
             if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");

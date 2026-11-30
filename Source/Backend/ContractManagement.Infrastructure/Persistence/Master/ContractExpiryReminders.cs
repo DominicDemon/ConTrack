@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
 /// <summary>A contract that ends within <see cref="ContractExpiryReminders.ReminderDays"/>: a signed contract document or a scanned paper contract.</summary>
-public sealed record ExpiringContract(string Kind, long Id, string Code, string Name, DateOnly ExpireDate, int DaysLeft, long? EmployeeId, string? EmployeeName);
+public sealed record ExpiringContract(string Kind, long Id, string Code, string Name, DateOnly ExpireDate, int DaysLeft, long? EmployeeId, string? EmployeeName, long? RenewalId = null, bool Renewable = false);
 
 /// <summary>Reminds the person in charge and the board 30 and 7 days before a contract expires (in-app notification and email).</summary>
 public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport email, IConfiguration configuration, ILogger<ContractExpiryReminders> logger)
@@ -23,20 +23,20 @@ public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport 
     /// <summary>Vietnam has no daylight saving time, so its date is UTC+7.</summary>
     public static DateOnly Today(DateTime utcNow) => DateOnly.FromDateTime(utcNow.AddHours(7));
 
-    public async Task<List<ExpiringContract>> Expiring(DateOnly today, long? employeeId, CancellationToken ct)
+    public async Task<List<ExpiringContract>> Expiring(DateOnly today, long? employeeId, CancellationToken ct, bool expired = false, bool includeRenewals = false)
     {
         var start = today.ToDateTime(TimeOnly.MinValue);
-        var until = today.AddDays(ReminderDays[0] + 1).ToDateTime(TimeOnly.MinValue);
+        var until = today.AddDays(expired ? 0 : ReminderDays[0] + 1).ToDateTime(TimeOnly.MinValue);
         var documents = await (from d in db.ContractDocuments.AsNoTracking()
                                join v in db.ContractVersions.AsNoTracking() on d.ContractDocumentCurrentVersionId equals v.ContractVersionId
                                where d.TenantId == null
                                    && (d.ContractDocumentStatus == ContractDocumentStatus.Signed || d.ContractDocumentStatus == ContractDocumentStatus.Completed)
-                                   && v.ContractVersionExpireDate >= start && v.ContractVersionExpireDate < until
+                                   && (expired || v.ContractVersionExpireDate >= start) && v.ContractVersionExpireDate < until
                                    && (employeeId == null || d.EmployeeId == employeeId)
-                               select new { d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, Expire = v.ContractVersionExpireDate!.Value, Employee = (long?)d.EmployeeId })
+                               select new { d.ContractDocumentType, d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, Expire = v.ContractVersionExpireDate!.Value, Employee = (long?)d.EmployeeId })
             .ToListAsync(ct);
         var scanned = await db.Contracts.AsNoTracking()
-            .Where(c => c.SourceType == "SCANNED" && c.ExpirationDate >= start && c.ExpirationDate < until && (employeeId == null || c.EmployeeId == employeeId))
+            .Where(c => c.SourceType == "SCANNED" && (expired || c.ExpirationDate >= start) && c.ExpirationDate < until && (employeeId == null || c.EmployeeId == employeeId))
             .Select(c => new { c.ContractId, c.ContractCode, c.ContractName, Expire = c.ExpirationDate!.Value, Employee = c.EmployeeId })
             .ToListAsync(ct);
         var owners = documents.Select(d => d.Employee).Concat(scanned.Select(c => c.Employee)).OfType<long>().Distinct().ToList();
@@ -46,7 +46,12 @@ public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport 
             var date = DateOnly.FromDateTime(expire);
             return new(kind, id, code ?? $"HD-{id}", name, date, date.DayNumber - today.DayNumber, owner, owner is long o ? names.GetValueOrDefault(o) : null);
         }
-        return documents.Select(d => Row(DocumentKind, d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, d.Expire, d.Employee))
+        var ids = documents.Select(d => d.ContractDocumentId).ToList();
+        var renewals = includeRenewals ? await (from rel in db.ContractDocumentRelations join child in db.ContractDocuments on rel.ChildDocumentId equals child.ContractDocumentId
+            where ids.Contains(rel.ParentDocumentId) && rel.ContractDocumentRelationType == "RENEWAL" && child.ContractDocumentStatus != ContractDocumentStatus.Cancelled && child.ContractDocumentStatus != ContractDocumentStatus.Rejected
+            select new { rel.ParentDocumentId, rel.ChildDocumentId }).ToListAsync(ct) : [];
+        var linked = renewals.ToLookup(r => r.ParentDocumentId, r => (long?)r.ChildDocumentId);
+        return documents.Select(d => Row(DocumentKind, d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, d.Expire, d.Employee) with { Renewable = d.ContractDocumentType == 1, RenewalId = linked[d.ContractDocumentId].FirstOrDefault() })
             .Concat(scanned.Select(c => Row(ScannedKind, c.ContractId, c.ContractCode, c.ContractName, c.Expire, c.Employee)))
             .OrderBy(c => c.ExpireDate).ThenBy(c => c.Code).ToList();
     }

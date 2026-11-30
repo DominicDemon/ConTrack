@@ -8,26 +8,29 @@ type Props = { content: DraftContent; change: (fn: (old: DraftContent) => DraftC
 export function PartyEditor({ content, change, useDraftFields }: Props & {useDraftFields?: boolean}) {
   const currentCustomer = useRef(content.customerId); currentCustomer.current = content.customerId;
   const [retry, setRetry] = useState(0);
+  const [partyError, setPartyError] = useState("");
   const [businesses, setBusinesses] = useState<BusinessOption[]>([]), [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", taxCode: "", address: "", representative: "" }), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; setBusinesses([]); setAdding(false); setError(""); if (!content.customerId) return; internalApi<BusinessOption[]>(`/customers/${content.customerId}/businesses`).then(x => { if(active) { setBusinesses(x); setError(""); } }).catch(e => { if(active) setError(e.message); }); return () => { active = false; }; }, [content.customerId,retry]);
+  useEffect(() => { let active = true; setBusinesses([]); setAdding(false); setError(""); if (!content.customerId || content.partyType !== "BUSINESS") return; internalApi<BusinessOption[]>(`/customers/${content.customerId}/businesses`).then(x => { if(active) { setBusinesses(x); setError(""); } }).catch(e => { if(active) setError(e.message); }); return () => { active = false; }; }, [content.customerId,content.partyType,retry]);
   function select(b: BusinessOption) {
     if (!window.confirm("Thay thông tin bên khách bằng pháp nhân đã chọn? Nội dung điều khoản viết cố định cần được kiểm tra lại.")) return;
     change(c => ({ ...c, partyType: "BUSINESS", customerBusinessId: b.id, fields: { ...c.fields, CUSTOMER_COMPANY: b.name, CUSTOMER_TAX_CODE: b.taxCode, CUSTOMER_ADDRESS: b.address, CUSTOMER_CONTACT_NAME: b.representative } }));
   }
   async function chooseType(partyType: string) {
     if (!window.confirm("Đổi loại bên giao dịch và cập nhật thông tin khách?")) return;
+    setPartyError("");
     if (partyType === "PERSON") {
       try { const customers = await internalApi<CustomerOption[]>(`/customers?search=${encodeURIComponent(content.fields.CUSTOMER_CONTACT_PHONE || "")}`); const customer = customers.find(c => c.id === content.customerId);
         change(c => c.customerId !== content.customerId ? c : ({ ...c, partyType, customerBusinessId: null, fields: { ...c.fields, ...(customer?.fields ?? {}), CUSTOMER_TAX_CODE: "" } }));
-      } catch(e) { setError((e as Error).message); }
+      } catch(e) { if (currentCustomer.current === content.customerId) setPartyError((e as Error).message); }
     } else change(c => ({ ...c, partyType, customerBusinessId: null }));
   }
   async function create() { const customerId=content.customerId; setBusy(true); setError(""); try { const b = await internalApi<BusinessOption>(`/customers/${content.customerId}/businesses`, "POST", form); if(currentCustomer.current!==customerId) return; setBusinesses(bs => [...bs,b]); setAdding(false); select(b); } catch(e) { if(currentCustomer.current===customerId) setError((e as Error).message); } finally { setBusy(false); } }
   return <div className={s.lineItem}><label className={s.label}>Bên giao dịch<select aria-label="Loại bên giao dịch" className={ui.field} disabled={!content.customerId || busy} value={content.partyType ?? ""} onChange={e => void chooseType(e.target.value)}><option value="">Chọn cá nhân hoặc doanh nghiệp</option><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option></select></label>
     {content.partyType === "BUSINESS" && (!useDraftFields || businesses.length > 0) && <><label className={s.label}>Pháp nhân<select className={ui.field} value={content.customerBusinessId ?? ""} onChange={e => { const b=businesses.find(x => x.id===e.target.value); if(b) select(b); }}><option value="">Chọn pháp nhân</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name} — {b.taxCode}</option>)}</select></label>{!useDraftFields && <button type="button" className={ui.secondaryButton} onClick={() => setAdding(!adding)}>Thêm pháp nhân</button>}
       {adding && <div className={s.fields}>{([['name','Tên pháp lý'],['taxCode','Mã số thuế'],['address','Địa chỉ'],['representative','Người đại diện']] as const).map(([key,label]) => <label className={s.label} key={key}>{label}<input className={ui.field} value={form[key]} onChange={e => setForm({...form,[key]:e.target.value})}/></label>)}<button type="button" className={ui.primaryButton} disabled={busy} onClick={() => void create()}>Lưu pháp nhân</button></div>}</>}
-    {error && <div role="alert" className={ui.error}>{error}<button type="button" className={ui.secondaryButton} onClick={()=>setRetry(n=>n+1)}>Tải lại pháp nhân</button></div>}
+    {partyError && <div role="alert" className={ui.error}>{partyError}</div>}
+    {content.partyType === "BUSINESS" && error && <div role="alert" className={ui.error}>{error}<button type="button" className={ui.secondaryButton} onClick={()=>setRetry(n=>n+1)}>Tải lại pháp nhân</button></div>}
   </div>;
 }
 export function PaymentEditor({ content, change }: Props) {

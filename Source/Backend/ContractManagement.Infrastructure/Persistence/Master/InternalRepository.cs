@@ -728,11 +728,15 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                           && file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                           && evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
                       select evidence.ContractSignedEvidenceId).AnyAsync(ct);
+        var renewalSource = await (from rel in db.ContractDocumentRelations
+            join origin in db.ContractDocuments on rel.ParentDocumentId equals origin.ContractDocumentId
+            where rel.ChildDocumentId == id && rel.ContractDocumentRelationType == "RENEWAL"
+            select new { origin.ContractDocumentId, origin.ContractDocumentCode }).FirstOrDefaultAsync(ct);
         return new(id, d.ContractDocumentCode!, d.EmployeeId, name, Convert.ToBase64String(d.RowVersion), Convert.ToBase64String(v.ContractVersionRowversion),
             d.UpdatedDate ?? d.CreatedDate, content, d.ContractDocumentStatus, v.ContractVersionVersionNo, v.ContractVersionIslocked,
             ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked), customer.CustomerDisplayName,
             PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried,
-            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending);
+            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode);
     }
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct)
     {
@@ -741,10 +745,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         byte[]? edited = null;
         try
         {
-            if (request.WordPreviewToken is { } token)
+            if (request.WordPreviewToken != null || (!id.HasValue && request.RenewalSourceId.HasValue && request.Content.TemplateSnapshot?.WordStorageKey != null))
             {
                 var source = request.Content.TemplateSnapshot ?? throw new ArgumentException("Thiếu mẫu Word.");
-                edited = word!.ReviewedDocument(token, actor.Id, source, id, request.Content);
+                edited = request.WordPreviewToken is { } token ? word!.ReviewedDocument(token, actor.Id, source, id, request.Content) : await word!.ReadWord(source, ct);
                 wordKey = Guid.NewGuid().ToString("N") + ".docx";
                 var terms = InternalWordTemplates.Sections(InternalWordDocument.Blocks(edited));
                 if (terms.Count > 100) throw new ArgumentException("Nội dung vượt quá giới hạn 100 điều khoản.");
@@ -763,7 +767,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 ContractDocument document;
                 ContractVersion version;
                 string? oldData = null;
-                if (content.TemplateSnapshot is { WordStorageKey: null } template)
+                if (request.RenewalSourceId == null && content.TemplateSnapshot is { WordStorageKey: null } template)
                     content.TemplateSnapshot = template with { PrintFormat = await ContractFormatSettings.Read(db, content.TemplateId, ct) };
                 var serialized = JsonSerializer.Serialize(content, Json);
                 var commentTerms = new Dictionary<long, string>();
@@ -827,6 +831,18 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 }
                 else
                 {
+                    if (request.RenewalSourceId is long sourceId)
+                    {
+                        var lockName = $"renew-contract-{sourceId}";
+                        await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @rc int; EXEC @rc=sys.sp_getapplock @Resource={lockName}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @rc < 0 THROW 50001, 'Renewal lock unavailable', 1;", ct);
+                        var source = await db.ContractDocuments.SingleAsync(d => d.ContractDocumentId == sourceId && d.TenantId == null, ct);
+                        InternalDraftService.RequireAccess(actor, source.EmployeeId);
+                        if (source.ContractDocumentStatus is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed))
+                            throw new InternalAppException(409, "Trạng thái hợp đồng gốc đã thay đổi.");
+                        if (await (from rel in db.ContractDocumentRelations join child in db.ContractDocuments on rel.ChildDocumentId equals child.ContractDocumentId
+                            where rel.ParentDocumentId == sourceId && rel.ContractDocumentRelationType == "RENEWAL" && child.ContractDocumentStatus != ContractDocumentStatus.Cancelled && child.ContractDocumentStatus != ContractDocumentStatus.Rejected select child).AnyAsync(ct))
+                            throw new InternalAppException(409, "Đã có hồ sơ gia hạn. Mở lại danh sách để xem hồ sơ.");
+                    }
                     if (request.ParentDocumentId is long parentId) await CheckChildDocument(parentId, content, actor, ct);
                     // The contract register follows Vietnam's calendar, including the New Year boundary.
                     var date = now.AddHours(7);
@@ -846,6 +862,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                         ContractDocumentStatus = 0, CreatedDate = now };
                     db.ContractDocuments.Add(document);
                     await db.SaveChangesAsync(ct);
+                    if (request.RenewalSourceId is long renewed)
+                        db.ContractDocumentRelations.Add(new ContractDocumentRelation { ParentDocumentId = renewed, ChildDocumentId = document.ContractDocumentId, ContractDocumentRelationType = "RENEWAL", CreatedDate = now });
                     if (request.ParentDocumentId is long attachedTo)
                         db.ContractDocumentRelations.Add(new ContractDocumentRelation { ParentDocumentId = attachedTo, ChildDocumentId = document.ContractDocumentId,
                             ContractDocumentRelationType = ChildRelation, CreatedDate = now });

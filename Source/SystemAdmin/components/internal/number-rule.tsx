@@ -9,10 +9,10 @@ type Rule = { companyCode: string; typeCode: string; includeDay: boolean };
 const blank: Rule = { companyCode: "", typeCode: "KD", includeDay: false };
 const companyCodePattern = /^[A-Z0-9]{1,16}$/;
 const typeCodePattern = /^[A-Z0-9]{1,10}$/;
-function example(rule: Rule) {
+function example(rule: Rule, owner: string) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const get = (key: string) => parts.find(p => p.type === key)?.value ?? "";
-  return [rule.companyCode || "FPT", rule.typeCode || "KD", get("year") + get("month") + (rule.includeDay ? get("day") : ""), "000001"].join("-");
+  return [rule.companyCode || (owner === "0" ? "DTC" : "FPT"), rule.typeCode || "KD", get("year") + get("month") + (rule.includeDay ? get("day") : ""), owner === "0" ? "1" : "000001"].join("-");
 }
 
 export default function NumberRule({ owner, customerId, manage, selected, choose, openSetup, resolveOwner, useResolved }: {
@@ -74,9 +74,9 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
     {!choose ? <strong>Quy tắc {side}</strong> : (owner === "0" || rule) &&
       <label><input type="radio" name="number-source" checked={!!selected} onChange={() => { setSavedNotice(false); choose(); }}/>
         {owner === "0" ? " Dùng số theo công ty mình (Bên B)" : " Dùng số theo khách hàng (Bên A)"}</label>}
-    {rule && <span className={s.muted}>Dạng số: {example(rule)}</span>}
+    {rule && <span className={s.muted}>Dạng số: {example(rule, owner)}</span>}
     {savedNotice && (!choose || selected) && <p role="status" className={ui.notice}>{choose ? "Đã lưu cho khách hàng này. Số chính thức được cấp khi bạn lưu nháp." : `Đã lưu quy tắc ${side}.`}</p>}
-    {owner === "0" && rule === null && <span className={s.muted}>Mặc định: HD-ngày-số thứ tự</span>}
+    {owner === "0" && rule === null && <span className={s.muted}>Mặc định: DTC-ngày-số thứ tự</span>}
     {error && <p role="alert" className={ui.error}>{error}</p>}
     {rule !== undefined && !editing && (manage || (!rule && owner !== "0")) &&
       <button type="button" className={ui.secondaryButton} onClick={() => { setDraft(rule ?? blank); setEditing(true); setError(""); setSavedNotice(false); }}>{rule ? "Sửa quy tắc" : quickSetup ? "Tạo quy tắc số cho khách hàng" : "Thiết lập số hợp đồng"}</button>}
@@ -88,7 +88,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
         aria-invalid={!!draft.companyCode && !companyCodePattern.test(companyCode)}
         onChange={e => setDraft({...draft,companyCode:e.target.value.toUpperCase()})}/>
         <small className={s.muted}>Tối đa 16 chữ cái A–Z hoặc chữ số, không dấu, không khoảng trắng.</small></label>
-      <span>Dạng số: <strong>{example({ ...draft, companyCode, typeCode })}</strong></span>
+      <span>Dạng số: <strong>{example({ ...draft, companyCode, typeCode }, owner)}</strong></span>
       {formatOptions}
 
       <div className={s.actions}>

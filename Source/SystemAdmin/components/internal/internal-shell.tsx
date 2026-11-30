@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, ChevronDown, Clock, Menu, FileText, ListFilter, LogOut, ShieldCheck, UserPlus, UserRound } from "lucide-react";
 import { screensFor, type NavItem } from "./internal-nav";
+import { signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, InternalApiError, type InternalUser } from "@/services/internal-api";
 import { InternalTheme, internalStyles as ui } from "./internal-theme";
@@ -28,6 +29,8 @@ export default function InternalShell({ children }: { children: ReactNode }) {
 
   const hideSidebar = !menuOpen;
   useEffect(() => { setMenuOpen(false); }, [path]);
+  const [contractMenuOpen, setContractMenuOpen] = useState(false);
+  useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts")); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets");
   const ticketDetailMatch = path.match(/^\/workspace\/support-tickets\/(\d+)/);
   const currentTicketId = ticketDetailMatch ? ticketDetailMatch[1] : null;
@@ -152,6 +155,21 @@ export default function InternalShell({ children }: { children: ReactNode }) {
               <nav>
                 {screensFor(user.permissions).map((item) => {
                   const Icon = item.icon;
+                  if (item.href === "/workspace/contracts") {
+                    const links = signingLinks.filter(link => link.permissions.some(p => user.permissions.includes(p)));
+                    if (links.length) return <div key={item.href}>
+                      <div className={nav(item)}>
+                        <Link href={item.href} className={s.contractMenuLabel}><Icon size={19}/>{item.label}</Link>
+                        <button type="button" className={s.iconButton} aria-label="Mở hoặc đóng menu Quản lý hợp đồng" aria-expanded={contractMenuOpen} onClick={() => setContractMenuOpen(open => !open)}>
+                          <ChevronDown size={16} style={{ transform: contractMenuOpen ? "rotate(180deg)" : undefined }}/>
+                        </button>
+                      </div>
+                      {contractMenuOpen && <div className={s.contractSubmenu}>{links.map(link => {
+                        const current = path === link.href || path.startsWith(link.href + "/");
+                        return <Link key={link.href} href={link.href} aria-current={current ? "page" : undefined} className={current ? s.navActive : s.navLink}>{link.label}</Link>;
+                      })}</div>}
+                    </div>;
+                  }
                   if (item.href === "/workspace/support-tickets") {
 
                     const visibleSections = supportSubItems.filter(

@@ -587,11 +587,12 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
             let parentName = (from rel in db.ContractDocumentRelations join p in db.ContractDocuments on rel.ParentDocumentId equals p.ContractDocumentId
                 where rel.ChildDocumentId == d.ContractDocumentId && rel.ContractDocumentRelationType == InternalRepository.ChildRelation
                 select p.ContractDocumentName).FirstOrDefault()
+            orderby r.SentAt descending, r.ContractReviewRequestId descending
             select new CustomerReviewSummary(r.ContractReviewRequestId, d.ContractDocumentName, v.ContractVersionVersionNo, r.ContractReviewRequestStatus,
                 r.SentAt, r.RespondedAt, r.FirstViewedAt, signed, parentName, d.ContractDocumentType,
                 db.DocumentCategories.Where(c => c.DocumentCategoryId == d.ContractDocumentType).Select(c => c.DocumentCategoryName).FirstOrDefault()))
             .ToListAsync(ct);
-        return rows.OrderByDescending(r => !r.IsSigned && ContractReviewStatus.IsOpen(r.Status)).ThenByDescending(r => r.SentAt).ToList();
+        return rows;
     }
 
     public async Task<CustomerReviewDetail> Review(long customerId, long reviewId, CancellationToken ct)

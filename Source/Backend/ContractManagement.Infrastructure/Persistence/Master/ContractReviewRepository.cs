@@ -12,7 +12,6 @@ namespace ContractManagement.Infrastructure.Persistence.Master;
 public sealed class ContractReviewRepository(
     MasterDbContext db,
     IInternalRepository drafts,
-    SmsOutboxWriter sms,
     ReviewLinkMailer mailer,
     IConfiguration config,
     InternalApprovalService approval,
@@ -27,19 +26,37 @@ public sealed class ContractReviewRepository(
     {
         var mail = await ReviewData.InTransaction<LinkMail?>(db, async () =>
     {
-        if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi khách.");
+
         var doc = await OwnedDocument(documentId, actor, ct);
-        // A customer with a portal account logs in to read it; a prospect gets a one-contract link opened by SMS OTP.
+        // A customer with a portal account logs in to read it; a prospect gets a one-contract link opened by phone check plus an emailed OTP.
         var hasAccount = await ReviewData.HasAccount(db, doc.CustomerId, ct);
         var expires = hasAccount ? DateTime.MaxValue : ReviewLink.Expiry(request.LinkExpiresAt, DateTime.UtcNow) ?? throw new ArgumentException("Chọn thời gian hết hạn link sau thời điểm hiện tại.");
         ReviewData.Expect(doc.RowVersion, request.RowVersion);
         var version = await db.ContractVersions.SingleAsync(v => v.ContractVersionId == doc.ContractDocumentCurrentVersionId, ct);
         ReviewData.Expect(version.ContractVersionRowversion, request.VersionRowVersion);
-        await approval.RequireApproved(documentId, version.ContractVersionId, ct);
+
         var latest = await Latest(documentId, ct);
-        var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleAsync(x => x.ContractDocumentId == documentId
+        var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == documentId
             && x.ContractVersionId == version.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+        var officeOrigin = await InternalRepository.IsOfficeOrigin(content, documentId, db, ct);
+        if (officeOrigin)
+        {
+            if (!actor.CanCheck || actor.Id != doc.EmployeeId)
+                throw new InternalAppException(403, "Chỉ Hành chính phụ trách hợp đồng này được gửi khách.");
+            if (content.OfficeOrigin is null)
+            {
+                content.OfficeOrigin = true;
+                snapshot.FieldValue = JsonSerializer.Serialize(content, InternalRepository.Json);
+            }
+        }
+        else
+        {
+            if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi khách.");
+            await approval.RequireApproved(documentId, version.ContractVersionId, ct);
+        }
+        if (officeOrigin && content.TemplateSnapshot?.WordStorageKey != null)
+            await approval.VerifyWord(content.TemplateSnapshot, ct);
         DraftValidation.RequireContractDates(content);
         if (content.FormatVersion < 2) throw new InternalAppException(422, "Mở nháp, bổ sung pháp nhân/lịch thanh toán và lưu lại trước khi gửi.");
         DraftValidation.Prepare(content, content.TemplateSnapshot ?? throw new InternalAppException(409, "Thiếu bản chụp mẫu."));
@@ -86,20 +103,30 @@ public sealed class ContractReviewRepository(
     /// <summary>Replaces the link of an open review: for a lost or failed email, or to give the customer a new deadline. The old link stops working.</summary>
     public async Task<ReviewSummary> ResendLink(long reviewId, ResendLinkRequest request, InternalUser actor, CancellationToken ct)
     {
-        if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi lại link.");
+
         var mail = await ReviewData.InTransaction(db, async () =>
         {
             var now = DateTime.UtcNow;
             var expires = ReviewLink.Expiry(request.LinkExpiresAt, now) ?? throw new ArgumentException("Chọn thời gian hết hạn link sau thời điểm hiện tại.");
             var review = await db.ContractReviewRequests.SingleOrDefaultAsync(r => r.ContractReviewRequestId == reviewId, ct) ?? throw new InternalAppException(404, "Không tìm thấy lần gửi.");
             var doc = await OwnedDocument(review.ContractDocumentId, actor, ct);
-            await approval.RequireApproved(doc.ContractDocumentId, review.ContractVersionId, ct);
+
             ReviewData.Expect(review.Rowversion, request.RowVersion);
             if (ReviewData.CanReissueLink(review.ContractReviewRequestStatus) is { } error) throw new InternalAppException(409, error);
             if (await ReviewData.HasAccount(db, review.CustomerId, ct)) throw new InternalAppException(409, "Khách đã có tài khoản: khách đăng nhập Cổng khách hàng để xem, không dùng link.");
             var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleAsync(x => x.ContractDocumentId == doc.ContractDocumentId
                 && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
             var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+            if (await InternalRepository.IsOfficeOrigin(content, doc.ContractDocumentId, db, ct))
+            {
+                if (!actor.CanCheck || actor.Id != doc.EmployeeId)
+                    throw new InternalAppException(403, "Chỉ Hành chính phụ trách hợp đồng này được gửi lại link.");
+            }
+            else
+            {
+                if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi lại link.");
+                await approval.RequireApproved(doc.ContractDocumentId, review.ContractVersionId, ct);
+            }
             var customer = await db.Customers.AsNoTracking().SingleAsync(c => c.CustomerId == review.CustomerId, ct);
             var email = ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail) ?? throw new InternalAppException(409, "Hợp đồng chưa có email khách hàng hợp lệ để gửi link.");
             var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone) ?? throw new InternalAppException(409, "Khách hàng chưa có số điện thoại hợp lệ.");
@@ -220,7 +247,7 @@ public sealed class ContractReviewRepository(
                 .Where(x => x.ApprovalWorkflowId == approval.ApprovalWorkflowId)
                 .Select(x => x.ApprovalWorkflowName).FirstOrDefaultAsync(ct) ?? "Kiểm tra nội bộ";
             return new InternalApprovalState(approval.ContractApprovalRequestId, approval.ContractApprovalRequestStatus,
-                approval.SubmittedAt, workflowName, approval.ContractApprovalRequestDecisioncomment, true);
+                approval.SubmittedAt, workflowName, approval.ContractApprovalRequestDecisioncomment, false);
         }, ct);
         // After the commit: tell the customer the company's decision on the version they agreed to.
         if (customerMail is not null)
@@ -255,7 +282,6 @@ public sealed class ContractReviewRepository(
             db.ContractVersions.Add(next);
             await db.SaveChangesAsync(ct);
             var from = current.ContractVersionId;
-            await ContractChecklistService.Capture(db, current.ContractTemplateId, next.ContractVersionId, from, ct);
             foreach (var x in await db.ContractDocumentItems.AsNoTracking().Where(x => x.ContractDocumentId == documentId && x.ContractVersionId == from).ToListAsync(ct))
             { x.ContractDocumentItemId = 0; x.ContractVersionId = next.ContractVersionId; db.ContractDocumentItems.Add(x); }
             var termMap = new Dictionary<long, ContractTerm>();
@@ -278,7 +304,16 @@ public sealed class ContractReviewRepository(
                     ContractNegotiationCommentSection = x.ContractNegotiationCommentSection, AuthorCustomerId = x.AuthorCustomerId, RecordedByEmployeeId = x.RecordedByEmployeeId, CreatedAt = now });
             }
             foreach (var x in await db.ContractDynamicValues.AsNoTracking().Where(x => x.ContractDocumentId == documentId && x.ContractVersionId == from).ToListAsync(ct))
-            { x.ContractDynamicValueId = 0; x.ContractVersionId = next.ContractVersionId; db.ContractDynamicValues.Add(x); }
+            {
+                x.ContractDynamicValueId = 0; x.ContractVersionId = next.ContractVersionId;
+                if (x.FieldKey == InternalRepository.SnapshotKey)
+                {
+                    var content = JsonSerializer.Deserialize<DraftContent>(x.FieldValue, InternalRepository.Json)!;
+                    content.UseTimesNewRoman = true;
+                    x.FieldValue = JsonSerializer.Serialize(content, InternalRepository.Json);
+                }
+                db.ContractDynamicValues.Add(x);
+            }
             doc.ContractDocumentCurrentVersionId = next.ContractVersionId; doc.UpdatedDate = now;
             ReviewData.Audit(db, "CREATE_VERSION", "CONTRACT_DOCUMENTS", documentId, "EMPLOYEE", actor.Id, now);
             await db.SaveChangesAsync(ct);
@@ -346,7 +381,7 @@ public sealed class ContractReviewRepository(
         customer.CustomerPersonalPhoneVerifiedAt = null;
         var docs = db.ContractDocuments.AsNoTracking().Where(d => d.CustomerId == customerId && d.TenantId == null);
         var signed = docs.Where(d => d.ContractDocumentStatus == ContractDocumentStatus.Signed || d.ContractDocumentStatus == ContractDocumentStatus.Completed);
-        if (create && !await signed.AnyAsync(ct)) throw new InternalAppException(409, "Chỉ tạo tài khoản sau khi hai bên đã ký hợp đồng.");
+        if (create && !await signed.AnyAsync(ct) && !await db.ContractReviewRequests.AnyAsync(r => r.CustomerId == customerId && r.ContractReviewRequestStatus == ContractReviewStatus.Approved, ct)) throw new InternalAppException(409, "Khách cần đồng ý hợp đồng trước khi tạo tài khoản.");
         var phone = PhoneNumber.Normalize(customer.CustomerPersonalPhone) ?? throw new InternalAppException(409, "Khách hàng chưa có số điện thoại hợp lệ.");
         // Same address the contract emails went to: the latest (signed first) contract's customer email, else the customer's own.
         var latest = await (await signed.AnyAsync(ct) ? signed : docs).OrderByDescending(d => d.UpdatedDate ?? d.CreatedDate)
@@ -399,7 +434,7 @@ public sealed class ContractReviewRepository(
     }
 }
 
-public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOptions> options) : ICustomerPortalRepository
+public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOptions> options, CustomerContractMailer? accountMail = null) : ICustomerPortalRepository
 {
     private static readonly PasswordHasher<Customer> Hasher = new();
     private static readonly Customer Dummy = new();
@@ -543,13 +578,21 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
 
     public async Task<List<CustomerReviewSummary>> Reviews(long customerId, CancellationToken ct)
     {
+        var signedVersions = CustomerSigningService.CompletedVersions(db);
         var rows = await (from r in db.ContractReviewRequests.AsNoTracking()
             join d in db.ContractDocuments on r.ContractDocumentId equals d.ContractDocumentId
-            join v in db.ContractVersions on r.ContractVersionId equals v.ContractVersionId
+            join v in db.ContractVersions on new { r.ContractDocumentId, r.ContractVersionId } equals new { v.ContractDocumentId, v.ContractVersionId }
             where r.CustomerId == customerId
-            select new CustomerReviewSummary(r.ContractReviewRequestId, d.ContractDocumentName, v.ContractVersionVersionNo, r.ContractReviewRequestStatus, r.SentAt, r.RespondedAt, r.FirstViewedAt))
+            let signed = signedVersions.Any(s => s.ContractDocumentId == r.ContractDocumentId && s.ContractVersionId == r.ContractVersionId)
+            let parentName = (from rel in db.ContractDocumentRelations join p in db.ContractDocuments on rel.ParentDocumentId equals p.ContractDocumentId
+                where rel.ChildDocumentId == d.ContractDocumentId && rel.ContractDocumentRelationType == InternalRepository.ChildRelation
+                select p.ContractDocumentName).FirstOrDefault()
+            orderby r.SentAt descending, r.ContractReviewRequestId descending
+            select new CustomerReviewSummary(r.ContractReviewRequestId, d.ContractDocumentName, v.ContractVersionVersionNo, r.ContractReviewRequestStatus,
+                r.SentAt, r.RespondedAt, r.FirstViewedAt, signed, parentName, d.ContractDocumentType,
+                db.DocumentCategories.Where(c => c.DocumentCategoryId == d.ContractDocumentType).Select(c => c.DocumentCategoryName).FirstOrDefault()))
             .ToListAsync(ct);
-        return rows.OrderByDescending(r => ContractReviewStatus.IsOpen(r.Status)).ThenByDescending(r => r.SentAt).ToList();
+        return rows;
     }
 
     public async Task<CustomerReviewDetail> Review(long customerId, long reviewId, CancellationToken ct)
@@ -619,7 +662,7 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
 
     public async Task<CustomerReviewDetail> Respond(long customerId, long reviewId, CustomerRespondInput input, string? ip, string? userAgent, CancellationToken ct)
     {
-        await ReviewData.InTransaction(db, async () =>
+        var account = await ReviewData.InTransaction(db, async () =>
         {
             var review = await Own(customerId, reviewId, ct);
             ReviewData.Expect(review.Rowversion, input.RowVersion);
@@ -643,25 +686,61 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
             review.RespondedIpAddress = ip is { Length: > 45 } ? ip[..45] : ip; review.RespondedUserAgent = userAgent is { Length: > 1000 } ? userAgent[..1000] : userAgent;
             doc.ContractDocumentStatus = next.Document; doc.UpdatedDate = now;
             var approved = next.Review == ContractReviewStatus.Approved;
+            (string Email, string Name, string Phone, string Password)? credentials = null;
+            var directSigning = false;
+            var paperSigning = false;
             if (approved)
             {
+                var raw = await db.ContractDynamicValues.Where(x => x.ContractDocumentId == doc.ContractDocumentId && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey)
+                    .Select(x => x.FieldValue).SingleAsync(ct);
+                var snapshot = JsonSerializer.Deserialize<DraftContent>(raw, InternalRepository.Json)!;
+                directSigning = await InternalRepository.IsOfficeOrigin(snapshot, doc.ContractDocumentId, db, ct);
+                paperSigning = snapshot.PartyType == "BUSINESS";
+                if (directSigning) doc.ContractDocumentStatus = ContractDocumentStatus.PendingSignature;
+                // Serialize first-time account issuance across simultaneous approvals for one customer.
+                var customer = await db.Customers.FromSqlInterpolated($"SELECT * FROM CUSTOMER WITH (UPDLOCK, ROWLOCK) WHERE customer_id = {customerId}")
+                    .SingleAsync(ct);
+                if (!await ReviewData.HasAccount(db, customerId, ct))
+                {
+                    var password = TemporaryPassword.Generate();
+                    customer.CustomerPasswordHash = new PasswordHasher<Customer>().HashPassword(customer, password);
+                    customer.UpdatedAt = now;
+                    ReviewData.Audit(db, ReviewData.AccountCreatedAction, "CUSTOMER", customerId, "CUSTOMER", customerId, now);
+                    credentials = (customer.CustomerEmail ?? "", customer.CustomerDisplayName, customer.CustomerPersonalPhone, password);
+                }
                 var workflow = await db.ApprovalWorkflows.Where(w => w.ApprovalWorkflowCode == ContractReviewRepository.InternalCheckWorkflow && w.ApprovalWorkflowIsactive)
                     .Select(w => (long?)w.ApprovalWorkflowId).FirstOrDefaultAsync(ct) ?? throw new InvalidOperationException("Missing CONTRACT_INTERNAL_CHECK workflow; seed it in the MASTER database script.");
                 db.ContractApprovalRequests.Add(new ContractApprovalRequest { ContractDocumentId = doc.ContractDocumentId, ContractVersionId = review.ContractVersionId,
-                    ApprovalWorkflowId = workflow, SubmittedByEmployeeId = doc.EmployeeId, SubmittedAt = now, ContractApprovalRequestStatus = 0, ContractReviewRequestId = reviewId });
+                    ApprovalWorkflowId = workflow, SubmittedByEmployeeId = doc.EmployeeId, SubmittedAt = now,
+                    ContractApprovalRequestStatus = directSigning ? 1 : 0, ContractApprovalRequestResolvedAt = directSigning ? now : null,
+                    ContractApprovalRequestDecisioncomment = directSigning ? "Tự động chuyển sang ký sau khi khách đồng ý." : null,
+                    ContractReviewRequestId = reviewId });
             }
             // The Sale in charge and Hành chính both hear of every customer answer: an agreed version is Hành chính's turn,
             // a change request may be revised by either of them.
             var who = await ReviewData.CustomerLabel(db, customerId, ct);
-            var title = next.Review switch { ContractReviewStatus.Approved => $"{who} đã đồng ý hợp đồng — chờ Hành chính duyệt bản chốt",
+            var title = next.Review switch { ContractReviewStatus.Approved => $"{who} đã đồng ý hợp đồng — " + (directSigning ? paperSigning ? "chờ ký giấy" : "chờ Sếp ký" : "chờ Hành chính duyệt bản chốt"),
                 ContractReviewStatus.ChangesRequested => $"{who} yêu cầu sửa hợp đồng", _ => $"{who} từ chối hợp đồng" };
             await ReviewData.Notify(db, doc, $"review:{reviewId}:{next.Review}", "REVIEW_" + next.Review, title,
                 $"{doc.ContractDocumentCode} · {doc.ContractDocumentName}" + (note is { Length: > 0 } ? $". Ghi chú của khách: {note}" : ""),
-                await ReviewData.WithPermission(db, "contract.check", ct), now, ct);
+                await ReviewData.WithPermission(db, directSigning && !paperSigning ? "contract.approve" : "contract.check", ct), now, ct);
             ReviewData.Audit(db, "REVIEW_" + next.Review, "CONTRACT_REVIEW_REQUEST", reviewId, "CUSTOMER", customerId, now);
             await db.SaveChangesAsync(ct);
-            return 0;
+            return credentials;
         }, ct);
+        if (account is { } issued && accountMail is not null)
+        {
+            var delivered = !string.IsNullOrWhiteSpace(issued.Email) &&
+                await accountMail.SendAccount(issued.Email, issued.Name, issued.Phone, issued.Password, options.Value.TemporaryPasswordHours, true, ct);
+            if (!delivered)
+            {
+                var doc = await db.ContractDocuments.SingleAsync(d => db.ContractReviewRequests.Any(r =>
+                    r.ContractReviewRequestId == reviewId && r.ContractDocumentId == d.ContractDocumentId), ct);
+                await ReviewData.Notify(db, doc, $"review:{reviewId}:account-email", "ACCOUNT_EMAIL_FAILED",
+                    "Chưa gửi được email tài khoản khách", "Kiểm tra email khách hàng và dùng Cấp lại mật khẩu tạm.", [], DateTime.UtcNow, ct);
+                await db.SaveChangesAsync(ct);
+            }
+        }
         db.ChangeTracker.Clear();
         return await Detail(await Own(customerId, reviewId, ct), ct);
     }
@@ -680,9 +759,45 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
         content.CustomerId = 0; content.TemplateId = 0; // internal ids stay internal
         var comments = await ReviewData.Comments(db, [review.ContractReviewRequestId], ct);
+        var signed = await CustomerSigningService.CompletedVersions(db)
+            .AnyAsync(v => v.ContractDocumentId == review.ContractDocumentId && v.ContractVersionId == review.ContractVersionId, ct);
         return new(review.ContractReviewRequestId, doc.ContractDocumentName, versionNo, review.ContractReviewRequestStatus, review.SentAt, review.ContractReviewRequestMessage,
             review.ContractReviewRequestCustomerNote, review.RespondedAt, review.ContractReviewRequestDocumentHash, Convert.ToBase64String(review.Rowversion), content,
-            comments.GetValueOrDefault(review.ContractReviewRequestId) ?? []);
+            comments.GetValueOrDefault(review.ContractReviewRequestId) ?? [], signed, await Related(review, ct));
+    }
+
+    /// <summary>The contract this document belongs to and the documents attached to it, each with the customer's latest review of it.</summary>
+    private async Task<List<CustomerRelatedDocument>> Related(ContractReviewRequest review, CancellationToken ct)
+    {
+        var id = review.ContractDocumentId;
+        var links = await db.ContractDocumentRelations.AsNoTracking()
+            .Where(r => r.ContractDocumentRelationType == InternalRepository.ChildRelation && (r.ParentDocumentId == id || r.ChildDocumentId == id))
+            .Select(r => new { r.ParentDocumentId, r.ChildDocumentId }).ToListAsync(ct);
+        if (links.Count == 0) return [];
+        var parentId = links.Where(l => l.ChildDocumentId == id).Select(l => (long?)l.ParentDocumentId).FirstOrDefault();
+        // Siblings too: a handover record opened from the portal shows its contract and the contract's other attachments.
+        if (parentId is { } p)
+            links.AddRange(await db.ContractDocumentRelations.AsNoTracking()
+                .Where(r => r.ContractDocumentRelationType == InternalRepository.ChildRelation && r.ParentDocumentId == p && r.ChildDocumentId != id)
+                .Select(r => new { r.ParentDocumentId, r.ChildDocumentId }).ToListAsync(ct));
+        var ids = links.Select(l => l.ParentDocumentId == id || l.ParentDocumentId == parentId ? l.ChildDocumentId : l.ParentDocumentId)
+            .Append(parentId ?? 0).Where(x => x != 0 && x != id).Distinct().ToList();
+        var docs = await db.ContractDocuments.AsNoTracking()
+            .Where(d => ids.Contains(d.ContractDocumentId) && d.CustomerId == review.CustomerId && d.ContractDocumentStatus != ContractDocumentStatus.Cancelled)
+            .Select(d => new { d.ContractDocumentId, d.ContractDocumentName, d.ContractDocumentType }).ToListAsync(ct);
+        var signedVersions = CustomerSigningService.CompletedVersions(db);
+        var reviews = await db.ContractReviewRequests.AsNoTracking()
+            .Where(r => ids.Contains(r.ContractDocumentId) && r.CustomerId == review.CustomerId)
+            .Select(r => new { r.ContractDocumentId, r.ContractReviewRequestId, r.ContractReviewRequestStatus,
+                Signed = signedVersions.Any(s => s.ContractDocumentId == r.ContractDocumentId && s.ContractVersionId == r.ContractVersionId) })
+            .ToListAsync(ct);
+        var typeNames = await db.DocumentCategories.AsNoTracking().ToDictionaryAsync(x => x.DocumentCategoryId, x => x.DocumentCategoryName, ct);
+        return docs.Select(d =>
+        {
+            var latest = reviews.Where(r => r.ContractDocumentId == d.ContractDocumentId).MaxBy(r => r.ContractReviewRequestId);
+            return new CustomerRelatedDocument(d.ContractDocumentId == parentId ? "PARENT" : "ATTACHMENT", d.ContractDocumentName, d.ContractDocumentType,
+                latest?.ContractReviewRequestId, latest?.ContractReviewRequestStatus, latest?.Signed ?? false, typeNames.GetValueOrDefault(d.ContractDocumentType));
+        }).OrderBy(d => d.Relation == "PARENT" ? 0 : 1).ThenBy(d => d.DocumentType).ToList();
     }
 }
 

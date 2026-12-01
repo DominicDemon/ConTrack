@@ -5,6 +5,7 @@ namespace ContractManagement.Domain.Entities.Master;
 
 public partial class ContractTemplate
 {
+    public string? PrintFormatJson { get; set; }
     public long ContractTemplateId { get; set; }
 
     public string ContractTemplateCode { get; set; } = null!;
@@ -16,6 +17,9 @@ public partial class ContractTemplate
     public string? ContractTemplateDescription { get; set; }
 
     public int ContractTemplateDocumentType { get; set; }
+
+    /// <summary>The contract template (type 1) a child template (types 2-5) is attached to; 019-template-parent.sql.</summary>
+    public long? ParentTemplateId { get; set; }
 
     public int ContractTemplateLanguageMode { get; set; }
 

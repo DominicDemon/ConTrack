@@ -68,6 +68,9 @@ export interface DepartmentStaffDto {
   departmentId?: number | null;
   departmentName?: string | null;
   isManager: boolean;
+  employeePhone?: string | null;
+  /** Open tickets this employee is assigned to. */
+  activeTicketCount?: number;
 }
 
 export interface TicketDto {
@@ -178,13 +181,6 @@ export const ticketApi = {
     }
   },
 
-  replyMessage: async (id: number, payload: ReplyTicketRequestDto) => {
-    const res = await axiosClient.post<unknown, TicketMessageDto>(
-      `/api/admin/tickets/${id}/messages`,
-      payload,
-    );
-    return res;
-  },
 
   updateStatus: async (id: number, payload: UpdateTicketStatusRequestDto) => {
     try {

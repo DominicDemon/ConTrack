@@ -46,7 +46,7 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
         if (reviewStatus is not null && version.ContractVersionIslocked && stage == "APPROVED") stage = "CUSTOMER_" + reviewStatus;
         return new(stage, approval is null ? null : Convert.ToBase64String(approval.ContractApprovalRequestRowversion),
             actor.CanWrite && !version.ContractVersionIslocked && stage is "DRAFT" or "RETURNED",
-            stage == "OFFICE" && actor.CanCheck, history);
+            stage == "OFFICE" && actor.CanReviewLegal || stage == "DIRECTOR" && actor.CanApprove, history);
     }
 
     public async Task Act(long id, string action, ApprovalAction input, InternalUser actor, CancellationToken ct)
@@ -66,8 +66,15 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
                 if (!ContractReviewPolicy.CanEdit(doc.ContractDocumentStatus, version.ContractVersionIslocked)) throw new InternalAppException(409, "Phiên bản đã khóa.");
                 var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == id && x.ContractVersionId == version.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
                 var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+                if (await InternalRepository.IsOfficeOrigin(content, id, db, ct))
+                    throw new InternalAppException(409, "Hợp đồng do Hành chính tạo được gửi trực tiếp cho khách.");
                 DraftValidation.Prepare(content, content.TemplateSnapshot!);
                 if (content.MissingFields.Count > 0) throw new DraftValidationException(DraftValidation.Missing(content));
+                if (!content.UseTimesNewRoman)
+                {
+                    content.UseTimesNewRoman = true;
+                    snapshot.FieldValue = JsonSerializer.Serialize(content, InternalRepository.Json);
+                }
                 var workflow = await db.ApprovalWorkflows.SingleAsync(w => w.ApprovalWorkflowCode == Workflow && w.ApprovalWorkflowIsactive, ct);
                 approval = new() { ContractDocumentId = id, ContractVersionId = version.ContractVersionId, ApprovalWorkflowId = workflow.ApprovalWorkflowId,
                     SubmittedByEmployeeId = actor.Id, SubmittedAt = now, InternalStage = "OFFICE", InternalContentHash = await ContentHash(id, version.ContractVersionId, ct) };
@@ -79,9 +86,8 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
             {
                 if (approval is null) throw new InternalAppException(409, "Hợp đồng chưa trình duyệt.");
                 ReviewData.Expect(approval.ContractApprovalRequestRowversion, input.ApprovalRowVersion);
-                // Only Hành chính decides before the contract goes to the customer; Sếp signs later and does not approve.
-                if (!(approval.InternalStage == "OFFICE" && actor.CanCheck))
-                    throw new InternalAppException(403, "Chỉ Hành chính duyệt hợp đồng trước khi gửi khách.");
+                if (!(approval.InternalStage == "OFFICE" && actor.CanReviewLegal || approval.InternalStage == "DIRECTOR" && actor.CanApprove))
+                    throw new InternalAppException(403, "Không đúng quyền hoặc thứ tự duyệt.");
                 if (approval.InternalContentHash != await ContentHash(id, version.ContractVersionId, ct)) throw new InternalAppException(409, "Nội dung đã thay đổi, cần trình lại.");
                 if (action == "return")
                 {
@@ -118,6 +124,8 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
         }, ct);
     }
 
+    internal Task<byte[]> VerifyWord(TemplateDefinition template, CancellationToken ct) => word.ReadWord(template, ct);
+
     public async Task RequireApproved(long id, long version, CancellationToken ct)
     {
         var approval = await Latest(id, version, ct);
@@ -136,7 +144,7 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
             var now = DateTime.UtcNow;
             if (input.ResolveId is not null)
             {
-                if (!actor.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính được xử lý nhận xét.");
+                if (!actor.CanReviewLegal) throw new InternalAppException(403, "Chỉ Hành chính được xử lý nhận xét.");
                 if (!await db.AuditLogs.AnyAsync(a => a.AuditLogId == input.ResolveId && a.EntityName == Entity && a.EntityId == id.ToString() && a.ActionType == "COMMENT", ct))
                     throw new InternalAppException(404, "Không tìm thấy nhận xét.");
                 Audit(id, actor, "RESOLVE", new { version = version.ContractVersionVersionNo, termKey = (string?)null, note = "", resolveId = input.ResolveId }, now);

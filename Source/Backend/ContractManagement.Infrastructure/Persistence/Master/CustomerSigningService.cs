@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using UglyToad.PdfPig;
+using ContractDocumentFileRoles = ContractManagement.Domain.Internal.Scans.ContractDocumentFileRoles;
+using SignedEvidenceStatus = ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
@@ -19,16 +21,16 @@ public sealed class CustomerSigningService(
     MasterDbContext db,
     InternalTemplateStorage storage,
     IElectronicSigningPdfService signatures,
-    SmsOutboxWriter sms,
+    ICustomerOtpMail otpMail,
     IDataProtectionProvider protection,
     IHostEnvironment environment,
     ILogger<CustomerSigningService> logger,
-    IOptions<EsmsOptions> smsOptions,
     CustomerContractMailer? customerMail = null) : ICustomerSigningService
 {
     private const int CustomerParty = 2;
     private const int Pending = 0;
     private const int Signed = 1;
+    private const int Paid = 1;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string root = Path.GetFullPath(Path.Combine(storage.Root, "..", "signing"));
     private readonly IDataProtector otpProtector = protection.CreateProtector("ConTrack.CustomerSigningOtp.v1");
@@ -56,11 +58,12 @@ public sealed class CustomerSigningService(
 
     public async Task<CustomerSigningOtpResult> RequestPortalOtp(long customerId, long reviewId, CancellationToken ct)
     {
-        if (!environment.IsDevelopment() && !smsOptions.Value.Enabled)
-            throw new InternalAppException(503, "Dịch vụ gửi OTP chưa được cấu hình.");
         var link = await ResolvePortalLink(customerId, reviewId, ct);
         var now = DateTime.UtcNow;
-        if (link.ActivatedAt is DateTime activated && activated > now.AddMinutes(-1))
+        // Opening the review link also sets ActivatedAt. Only a previous signing OTP starts the resend cooldown.
+        var cooldownStart = now.AddMinutes(-1);
+        if (await db.ContractCustomerOtpChallenges.AnyAsync(x => x.ContractAccessLinkId == link.ContractAccessLinkId
+            && x.CreatedAt > cooldownStart, ct))
             throw new InternalAppException(429, "Vui lòng chờ một phút trước khi yêu cầu mã mới.");
         var previous = await db.ContractCustomerOtpChallenges.Where(x => x.ContractAccessLinkId == link.ContractAccessLinkId && x.UsedAt == null).ToListAsync(ct);
         foreach (var challenge in previous) challenge.UsedAt = now;
@@ -74,21 +77,12 @@ public sealed class CustomerSigningService(
             ContractElectronicSignatureId = await CustomerSignatureId(link.ContractDocumentId, link.ContractVersionId, ct),
             PublicChallengeId = challengeId, ProtectedOtp = otpProtector.Protect(otp), ExpiresAt = expires, FailedAttemptCount = 0, CreatedAt = now
         });
-        var phone = await db.ContractPhoneVerifies.AsNoTracking().SingleAsync(x => x.ContractPhoneVerifyId == link.ContractAccessLinkVerificationPhoneId, ct);
-        var document = await db.ContractDocuments.AsNoTracking().SingleAsync(x => x.ContractDocumentId == link.ContractDocumentId, ct);
         if (environment.IsDevelopment())
-        {
-            logger.LogWarning("DEVELOPMENT ONLY: customer signing OTP {Otp} for customer {CustomerId}, contract {ContractId}, phone ending {PhoneSuffix}",
-                otp, document.CustomerId, document.ContractDocumentId,
-                phone.ContractPhoneVerifyPhoneNumberNormalized.Length <= 4 ? phone.ContractPhoneVerifyPhoneNumberNormalized : phone.ContractPhoneVerifyPhoneNumberNormalized[^4..]);
-        }
-        else
-        {
-            sms.Enqueue(db, SmsPurpose.ElectronicSigningOtp, document.CustomerId, document.ContractDocumentId, phone.ContractPhoneVerifyPhoneNumberNormalized,
-                $"ConTrack: Ma OTP ky hop dong cua ban la {otp}. Ma het han sau 5 phut.", now);
-        }
+            logger.LogWarning("DEVELOPMENT ONLY: customer signing OTP {Otp} for contract {ContractId}", otp, link.ContractDocumentId);
+        // Send before saving: a code that never reached the customer must not start the one-minute cooldown.
+        await otpMail.Send(link.ContractDocumentId, otp, expires, ct);
         await db.SaveChangesAsync(ct);
-        return new CustomerSigningOtpResult(challengeId, expires, environment.IsDevelopment() ? "CONSOLE" : "SMS", environment.IsDevelopment() ? otp : null);
+        return new CustomerSigningOtpResult(challengeId, expires, "EMAIL", environment.IsDevelopment() ? otp : null);
     }
 
     public async Task VerifyPortalOtp(long customerId, long reviewId, CustomerSigningOtpVerification request, CancellationToken ct)
@@ -101,7 +95,7 @@ public sealed class CustomerSigningService(
     {
         var link = await ResolvePortalLink(customerId, reviewId, ct);
         await RequireVerifiedChallenge(link.ContractAccessLinkId, challengeId, ct);
-        return (await BuildPortalSigningPdf(link, customerId, ct)).Content;
+        return await BuildPortalSigningPdf(link, customerId, ct);
     }
 
     public async Task<byte[]> PortalFinalDocument(long customerId, long reviewId, CancellationToken ct)
@@ -111,7 +105,133 @@ public sealed class CustomerSigningService(
         var signed = await db.ContractElectronicSignatures.AnyAsync(x => x.ContractDocumentId == review.ContractDocumentId
             && x.ContractVersionId == review.ContractVersionId && x.ContractElectronicPartytype == CustomerParty && x.ContractElectronicStatus == Signed, ct);
         if (!signed) throw new InternalAppException(409, "Khách hàng chưa ký xong hợp đồng.");
-        return await CurrentPdf(review.ContractDocumentId, review.ContractVersionId, ct);
+        return await CurrentPdf(review.ContractDocumentId, review.ContractVersionId, ct, finalOnly: true);
+    }
+
+    private IQueryable<ContractVersion> VisibleSignedVersions(InternalUser user)
+    {
+        bool companyWide = user.CanCheck || user.CanApprove;
+        if (!companyWide && !user.CanWrite) throw new InternalAppException(403, "Bạn không có quyền xem hợp đồng đã ký.");
+        return from v in CompletedVersions(db)
+               join d in db.ContractDocuments on v.ContractDocumentId equals d.ContractDocumentId
+               where d.TenantId == null && (companyWide || d.EmployeeId == user.Id)
+               select v;
+    }
+
+    internal static IQueryable<ContractVersion> CompletedVersions(MasterDbContext db)
+    {
+        var signatures = db.ContractElectronicSignatures.Where(s => s.ContractElectronicStatus == Signed);
+        var paper = AcceptedPaperFiles(db);
+        return db.ContractVersions.AsNoTracking().Where(v =>
+            (signatures.Any(s => s.ContractDocumentId == v.ContractDocumentId && s.ContractVersionId == v.ContractVersionId && s.ContractElectronicPartytype == 1)
+             && signatures.Any(s => s.ContractDocumentId == v.ContractDocumentId && s.ContractVersionId == v.ContractVersionId && s.ContractElectronicPartytype == CustomerParty))
+            || paper.Any(f => f.ContractDocumentId == v.ContractDocumentId && f.ContractVersionId == v.ContractVersionId));
+    }
+
+    private static IQueryable<ContractDocumentFile> AcceptedPaperFiles(MasterDbContext db) =>
+        from file in db.ContractDocumentFiles.AsNoTracking()
+        join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
+        where file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+           && evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.Accepted
+        select file;
+
+    /// <param name="sort">name, customer, employee, version or signed (default); <paramref name="desc"/> flips it.</param>
+    /// <param name="method">PAPER: printed and stamped; ELECTRONIC: signed online; null: both.</param>
+    public async Task<SignedContractPage> SignedContracts(InternalUser user, string? search, int page, CancellationToken ct, long? documentId = null,
+        string? sort = null, bool desc = true, string? method = null)
+    {
+        const int size = 10;
+        if (page < 1 || page > int.MaxValue / size) throw new InternalAppException(400, "Số trang không hợp lệ.");
+        var term = search?.Trim();
+        var paper = AcceptedPaperFiles(db);
+        var query = from v in VisibleSignedVersions(user)
+                    join d in db.ContractDocuments on v.ContractDocumentId equals d.ContractDocumentId
+                    join c in db.Customers on d.CustomerId equals c.CustomerId
+                    join e in db.Employees on d.EmployeeId equals e.EmployeeId
+                    where (!documentId.HasValue || d.ContractDocumentId == documentId) && (string.IsNullOrEmpty(term) || d.ContractDocumentName.Contains(term)
+                        || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(term)) || c.CustomerDisplayName.Contains(term))
+                    let signedAt = v.ContractVersionSigndate ?? db.ContractElectronicSignatures
+                        .Where(s => s.ContractVersionId == v.ContractVersionId && s.ContractElectronicStatus == Signed)
+                        .Max(s => s.ContractElectronicSignedat)
+                    let isPaper = paper.Any(f => f.ContractDocumentId == d.ContractDocumentId && f.ContractVersionId == v.ContractVersionId)
+                    where method == null || (method == "PAPER") == isPaper
+                    select new { d, v, Customer = c.CustomerDisplayName, Employee = e.EmployeeDisplayName, signedAt, isPaper };
+        var total = await query.CountAsync(ct);
+        var ordered = (sort, desc) switch
+        {
+            ("name", false) => query.OrderBy(x => x.d.ContractDocumentName), ("name", true) => query.OrderByDescending(x => x.d.ContractDocumentName),
+            ("customer", false) => query.OrderBy(x => x.Customer), ("customer", true) => query.OrderByDescending(x => x.Customer),
+            ("employee", false) => query.OrderBy(x => x.Employee), ("employee", true) => query.OrderByDescending(x => x.Employee),
+            ("version", false) => query.OrderBy(x => x.v.ContractVersionVersionNo), ("version", true) => query.OrderByDescending(x => x.v.ContractVersionVersionNo),
+            (_, false) => query.OrderBy(x => x.signedAt),
+            _ => query.OrderByDescending(x => x.signedAt),
+        };
+        var rows = await ordered.ThenByDescending(x => x.v.ContractVersionId).Skip((page - 1) * size).Take(size + 1)
+            .Select(x => new SignedContractEntry(x.d.ContractDocumentId, x.v.ContractVersionId, x.d.ContractDocumentCode ?? "",
+                x.d.ContractDocumentName, x.Customer, x.Employee, x.v.ContractVersionVersionNo, x.signedAt) { PaperSigned = x.isPaper })
+            .ToListAsync(ct);
+        var items = rows.Take(size).ToList();
+        if (items.Count == 0) return new(items, false, total);
+        var versions = items.Select(row => row.VersionId).ToArray();
+        var installments = (await db.ContractPaymentMilestones.AsNoTracking()
+            .Where(m => versions.Contains(m.ContractVersionId))
+            .OrderBy(m => m.ContractPaymentMilestoneDisplayorder).ThenBy(m => m.ContractPaymentMilestoneId)
+            .Select(m => new { m.ContractVersionId, m.ContractDocumentId, Paid = m.ContractPaymentMilestonePaymentstatus == Paid })
+            .ToListAsync(ct)).ToLookup(m => (m.ContractDocumentId, m.ContractVersionId));
+        return new(items.Select(row =>
+        {
+            var flags = installments[(row.DocumentId, row.VersionId)].Select(m => m.Paid).ToArray();
+            var paid = flags.Count(value => value);
+            return row with { Payment = new(flags.Length, paid, flags.Length == 2 && paid == 1 ? Array.IndexOf(flags, true) + 1 : null) };
+        }).ToList(), rows.Count > size, total);
+    }
+
+    private async Task RequireSignedVersion(InternalUser user, long documentId, long versionId, CancellationToken ct)
+    {
+        if (!await VisibleSignedVersions(user).AnyAsync(v => v.ContractDocumentId == documentId && v.ContractVersionId == versionId, ct))
+            throw new InternalAppException(404, "Không tìm thấy hợp đồng đã ký.");
+    }
+
+    private IQueryable<ContractPaymentMilestone> PaymentSchedule(long documentId, long versionId) =>
+        db.ContractPaymentMilestones.Where(m => m.ContractDocumentId == documentId && m.ContractVersionId == versionId);
+
+    public async Task<List<SignedPaymentInstallment>> SignedPayments(InternalUser user, long documentId, long versionId, CancellationToken ct)
+    {
+        await RequireSignedVersion(user, documentId, versionId, ct);
+        return await PaymentSchedule(documentId, versionId).AsNoTracking().OrderBy(m => m.ContractPaymentMilestoneDisplayorder)
+            .ThenBy(m => m.ContractPaymentMilestoneId).Select(m => new SignedPaymentInstallment(m.ContractPaymentMilestoneId,
+                m.ContractPaymentMilestoneTitlevi, m.ContractPaymentMilestoneAmount, m.ContractPaymentMilestoneDuedate,
+                m.ContractPaymentMilestonePaymentstatus == Paid, m.ContractPaymentMilestonePaidat)).ToListAsync(ct);
+    }
+
+    public async Task ConfirmSignedPayment(InternalUser user, long documentId, long versionId, long installmentId, CancellationToken ct)
+    {
+        if (!user.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính được xác nhận thanh toán.");
+        await ReviewData.InTransaction(db, async () =>
+        {
+            await RequireSignedVersion(user, documentId, versionId, ct);
+            var installment = PaymentSchedule(documentId, versionId).Where(m => m.ContractPaymentMilestoneId == installmentId);
+            var title = await installment.Select(m => m.ContractPaymentMilestoneTitlevi).SingleOrDefaultAsync(ct)
+                ?? throw new InternalAppException(404, "Không tìm thấy đợt thanh toán của phiên bản này.");
+            var now = DateTime.UtcNow;
+            var changed = await installment.Where(m => m.ContractPaymentMilestonePaymentstatus != Paid).ExecuteUpdateAsync(update => update
+                .SetProperty(m => m.ContractPaymentMilestonePaymentstatus, Paid)
+                .SetProperty(m => m.ContractPaymentMilestonePaidat, now)
+                .SetProperty(m => m.ContractPaymentMilestonePaidbyemployeeid, checked((int)user.Id))
+                .SetProperty(m => m.UpdatedAt, now), ct);
+            if (changed == 0) return false;
+            var document = await db.ContractDocuments.AsNoTracking().SingleAsync(d => d.ContractDocumentId == documentId, ct);
+            ReviewData.Audit(db, "CONFIRM_PAYMENT", "CONTRACT_PAYMENT_MILESTONE", installmentId, "EMPLOYEE", user.Id, now);
+            await ReviewData.Notify(db, document, $"signed-payment:{installmentId}", "SIGNED_PAYMENT_CONFIRMED", "Đã xác nhận thanh toán",
+                $"{document.ContractDocumentCode} · {document.ContractDocumentName} · {title}", [], now, ct);
+            return true;
+        }, ct);
+    }
+
+    public async Task<byte[]> InternalFinalDocument(InternalUser user, long documentId, long versionId, CancellationToken ct)
+    {
+        await RequireSignedVersion(user, documentId, versionId, ct);
+        return await CurrentPdf(documentId, versionId, ct, finalOnly: true);
     }
 
     public async Task<byte[]> PortalSign(long customerId, long reviewId, CustomerSigningRequest request, string? ipAddress, string? userAgent, CancellationToken ct)
@@ -127,16 +247,13 @@ public sealed class CustomerSigningService(
         if (document.ContractDocumentCurrentVersionId != version.ContractVersionId || !version.ContractVersionIslocked
             || document.ContractDocumentStatus != ContractDocumentStatus.PendingSignature)
             throw new InternalAppException(409, "Phiên bản hợp đồng đã thay đổi hoặc không còn được phép ký.");
-        var prepared = await BuildPortalSigningPdf(link, customerId, ct);
-        var source = prepared.Content;
-        var placement = new PdfSignaturePlacement(prepared.SignaturePage, prepared.CustomerSignatureX,
-            prepared.SignatureY, prepared.SignatureWidth, prepared.SignatureHeight);
+        var source = await BuildPortalSigningPdf(link, customerId, ct);
+        var placement = new PdfSignaturePlacement(signer.ContractElectronicPagenumber ?? 1,
+            signer.ContractElectronicPositionx ?? 50, signer.ContractElectronicPositiony ?? 680,
+            signer.ContractElectronicWidth ?? 190, signer.ContractElectronicHeight ?? 54);
         var signed = signatures.StampSignature(source, png, placement);
         var signedKey = $"{link.ContractDocumentId}-{link.ContractVersionId}-final-{Guid.NewGuid():N}.pdf";
-        var companySignedLayoutKey = $"{link.ContractDocumentId}-{link.ContractVersionId}-company-layout-{Guid.NewGuid():N}.pdf";
-        Directory.CreateDirectory(root);
-        await File.WriteAllBytesAsync(Path.Combine(root, signedKey), signed, ct);
-        await File.WriteAllBytesAsync(Path.Combine(root, companySignedLayoutKey), source, ct);
+        await storage.WriteAsync(Path.Combine(root, signedKey), signed, ct);
         try
         {
             var result = await InTransaction(async () =>
@@ -151,11 +268,6 @@ public sealed class CustomerSigningService(
                 signer.ContractElectronicSignatureimagestoragekey = "embedded-in-signed-pdf";
                 signer.ContractElectronicIpaddress = Cut(ipAddress, 45);
                 signer.ContractElectronicUseragent = Cut(userAgent, 1000);
-                signer.ContractElectronicPagenumber = prepared.SignaturePage;
-                signer.ContractElectronicPositionx = prepared.CustomerSignatureX;
-                signer.ContractElectronicPositiony = prepared.SignatureY;
-                signer.ContractElectronicWidth = prepared.SignatureWidth;
-                signer.ContractElectronicHeight = prepared.SignatureHeight;
                 signer.ContractElectronicDocumentHashAtSigning = Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant();
                 challenge.UsedAt = now;
                 document.ContractDocumentStatus = ContractDocumentStatus.Signed;
@@ -163,17 +275,7 @@ public sealed class CustomerSigningService(
                 version.ContractVersionSigndate = now;
                 link.RevokedAt = now;
                 link.ContractAccessLinkRevocationReason = "CUSTOMER_SIGNED";
-                ReviewData.Audit(db, "CUSTOMER_SIGNING_PDF_REFORMATTED", "CONTRACT_DOCUMENTS", document.ContractDocumentId, "CUSTOMER", customerId, now);
-                var companySignedLayout = new FileStorage
-                {
-                    FileStorageObjectid = document.ContractDocumentId, FileStorageObjecttype = "CONTRACT_SIGNING",
-                    FileStorageFiletype = "COMPANY_SIGNED_PDF_REFORMATTED", FileStorageFilename = (document.ContractDocumentCode ?? $"contract-{document.ContractDocumentId}") + "-company-approved-layout.pdf",
-                    FileStorageFilepath = companySignedLayoutKey, FileStorageStoragekey = companySignedLayoutKey, FileStorageContenttype = "application/pdf",
-                    FileStorageFilesize = source.Length, FileStorageSha256 = Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant(),
-                    FileStorageUploadedbyemployeeid = document.EmployeeId, FileStorageUploadeddate = now
-                };
-                db.FileStorages.Add(companySignedLayout);
-                await db.SaveChangesAsync(ct);
+                ReviewData.Audit(db, "CUSTOMER_SIGNED_PDF", "CONTRACT_DOCUMENTS", document.ContractDocumentId, "CUSTOMER", customerId, now);
                 // The customer signs last, so both sides have now signed: the Sale in charge and Hành chính are told at once,
                 // and a prospect (no portal account yet) is flagged so they create the account.
                 var prospect = !await ReviewData.HasAccount(db, customerId, ct);
@@ -181,9 +283,6 @@ public sealed class CustomerSigningService(
                     prospect ? "Hai bên đã ký · tạo tài khoản cho khách" : "Hai bên đã ký hợp đồng",
                     $"{document.ContractDocumentCode} · {document.ContractDocumentName}" + (prospect ? " · Khách tiềm năng chưa có tài khoản: mở hợp đồng và bấm “Tạo tài khoản khách”." : ""),
                     await ReviewData.WithPermission(db, "contract.check", ct), now, ct);
-                db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentId = document.ContractDocumentId, ContractVersionId = version.ContractVersionId,
-                    FileStorageFileid = companySignedLayout.FileStorageFileid, ContractDocumentFileRole = 1, IsPrimary = false, CreatedDate = now, CreatedEmployeeId = document.EmployeeId });
-                await db.SaveChangesAsync(ct);
                 var file = new FileStorage
                 {
                     FileStorageObjectid = document.ContractDocumentId, FileStorageObjecttype = "CONTRACT_SIGNING", FileStorageFiletype = "FULLY_SIGNED_PDF",
@@ -214,52 +313,28 @@ public sealed class CustomerSigningService(
         catch
         {
             File.Delete(Path.Combine(root, signedKey));
-            File.Delete(Path.Combine(root, companySignedLayoutKey));
             throw;
         }
     }
 
-    private async Task<PreparedCustomerSigningPdf> BuildPortalSigningPdf(ContractAccessLink link, long customerId, CancellationToken ct)
+    private async Task<byte[]> BuildPortalSigningPdf(ContractAccessLink link, long customerId, CancellationToken ct)
     {
         var document = await db.ContractDocuments.AsNoTracking().SingleAsync(x => x.ContractDocumentId == link.ContractDocumentId
             && x.CustomerId == customerId && x.TenantId == null, ct);
         var version = await db.ContractVersions.AsNoTracking().SingleAsync(x => x.ContractVersionId == link.ContractVersionId
             && x.ContractDocumentId == document.ContractDocumentId, ct);
-        var customer = await db.Customers.AsNoTracking().SingleAsync(x => x.CustomerId == document.CustomerId, ct);
         var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleOrDefaultAsync(x => x.ContractDocumentId == document.ContractDocumentId
             && x.ContractVersionId == version.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct)
             ?? throw new InternalAppException(409, "Không tìm thấy bản chụp hợp đồng để dựng PDF.");
         if (!SnapshotHash.Compute(snapshot.FieldValue).Equals(version.ContractVersionSnapshothash, StringComparison.OrdinalIgnoreCase))
             throw new InternalAppException(409, "Bản chụp hợp đồng không khớp hash đã duyệt.");
-        var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, Json)
+        _ = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, Json)
             ?? throw new InternalAppException(409, "Bản chụp hợp đồng không hợp lệ.");
         var companySigner = await db.ContractElectronicSignatures.AsNoTracking().SingleOrDefaultAsync(x => x.ContractDocumentId == document.ContractDocumentId
             && x.ContractVersionId == version.ContractVersionId && x.ContractElectronicPartytype == 1 && x.ContractElectronicStatus == Signed, ct)
             ?? throw new InternalAppException(409, "Công ty chưa ký hợp đồng.");
-        var companySignedPdf = await CurrentPdf(document.ContractDocumentId, version.ContractVersionId, ct);
-        var companySignature = ExtractCompanySignature(companySignedPdf, companySigner.ContractElectronicPagenumber ?? 1);
-        var layout = InternalSigningService.RenderContractPdf(document, version, customer, content);
-        var companyPlacement = new PdfSignaturePlacement(layout.SignaturePage, layout.CompanySignatureX, layout.SignatureY,
-            layout.SignatureWidth, layout.SignatureHeight);
-        var companySignedLayout = signatures.StampSignature(layout.Content, companySignature, companyPlacement);
-        return new PreparedCustomerSigningPdf(companySignedLayout, layout.SignaturePage, layout.CompanySignatureX, layout.CustomerSignatureX,
-            layout.SignatureY, layout.SignatureWidth, layout.SignatureHeight);
+        return await CurrentPdf(document.ContractDocumentId, version.ContractVersionId, ct);
     }
-
-    internal static byte[] ExtractCompanySignature(byte[] pdfBytes, int pageNumber)
-    {
-        using var pdf = PdfDocument.Open(pdfBytes);
-        if (pageNumber < 1 || pageNumber > pdf.NumberOfPages)
-            throw new InternalAppException(409, "Không tìm thấy trang có chữ ký công ty trong bản PDF đã ký.");
-        var images = pdf.GetPage(pageNumber).GetImages();
-        var signatures = images.Where(image => image.TryGetPng(out _)).ToList();
-        if (signatures.Count != 1 || !signatures[0].TryGetPng(out var png))
-            throw new InternalAppException(409, "Không thể lấy chữ ký công ty từ bản PDF hiện tại để dựng lại bố cục.");
-        return png;
-    }
-
-    private sealed record PreparedCustomerSigningPdf(byte[] Content, int SignaturePage, int CompanySignatureX, int CustomerSignatureX,
-        int SignatureY, int SignatureWidth, int SignatureHeight);
 
     private async Task VerifyOtpForLink(ContractAccessLink link, CustomerSigningOtpVerification request, CancellationToken ct)
     {
@@ -309,26 +384,25 @@ public sealed class CustomerSigningService(
         .Where(x => x.ContractDocumentId == documentId && x.ContractVersionId == versionId && x.ContractElectronicPartytype == CustomerParty && x.ContractElectronicStatus == Pending)
         .Select(x => x.ContractElectronicSignatureId).SingleAsync(ct);
 
-    private async Task<byte[]> CurrentPdf(long documentId, long versionId, CancellationToken ct)
+    private async Task<byte[]> CurrentPdf(long documentId, long versionId, CancellationToken ct, bool finalOnly = false)
     {
         var file = await (from relation in db.ContractDocumentFiles.AsNoTracking()
             join stored in db.FileStorages.AsNoTracking() on relation.FileStorageFileid equals stored.FileStorageFileid
             where relation.ContractDocumentId == documentId && relation.ContractVersionId == versionId && relation.IsPrimary
+                && (!finalOnly || stored.FileStorageFiletype == "FULLY_SIGNED_PDF")
             select stored).SingleOrDefaultAsync(ct) ?? throw new InternalAppException(404, "Không tìm thấy bản PDF hợp đồng.");
         if (Path.GetFileName(file.FileStorageStoragekey) != file.FileStorageStoragekey) throw new InvalidDataException("Invalid signing storage key.");
-        var bytes = await File.ReadAllBytesAsync(Path.Combine(root, file.FileStorageStoragekey), ct);
+        var path = Path.Combine(root, file.FileStorageStoragekey);
+        if (!File.Exists(path)) throw new InternalAppException(404, "Không tìm thấy tệp PDF đã lưu của phiên bản này.");
+        var bytes = await storage.ReadAsync(path, ct);
         if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(file.FileStorageSha256, StringComparison.OrdinalIgnoreCase))
             throw new InternalAppException(409, "File hợp đồng không khớp mã kiểm tra đã lưu.");
         return bytes;
     }
 
-    private static byte[] DecodeSignature(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input) || input.Length > 1_400_000) throw new ArgumentException("Ảnh chữ ký PNG không hợp lệ.");
-        var comma = input.IndexOf(',');
-        try { return Convert.FromBase64String(comma >= 0 ? input[(comma + 1)..] : input); }
-        catch (FormatException) { throw new ArgumentException("Ảnh chữ ký PNG không hợp lệ."); }
-    }
+    /// <summary>A drawn signature must really be a PNG of at most 1 MB (UploadedImages).</summary>
+    private static byte[] DecodeSignature(string input) =>
+        ContractManagement.Application.Common.Files.UploadedImages.SignaturePng(input, "Ảnh chữ ký PNG không hợp lệ.");
 
     private static string? Cut(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
 

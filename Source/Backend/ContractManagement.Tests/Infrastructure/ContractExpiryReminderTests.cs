@@ -28,6 +28,25 @@ public sealed class ContractExpiryReminderTests
     }
 
     [Fact]
+    public async Task RenewalListsSeparateTodayFromOverdueAndFindLinkedDraft()
+    {
+        await using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        Document(db, 1, ContractDocumentStatus.Signed, -1);
+        Document(db, 2, ContractDocumentStatus.Completed, 0);
+        Document(db, 3, ContractDocumentStatus.Signed, 30);
+        Document(db, 4, ContractDocumentStatus.Signed, 31);
+        Document(db, 5, ContractDocumentStatus.Draft, -1);
+        db.ContractDocumentRelations.Add(new() { ParentDocumentId = 1, ChildDocumentId = 5, ContractDocumentRelationType = "RENEWAL" });
+        await db.SaveChangesAsync();
+        var service = new ContractExpiryReminders(db, new Mailbox(), new ConfigurationBuilder().Build(), NullLogger<ContractExpiryReminders>.Instance);
+        Assert.Equal(new long[] { 2, 3 }, (await service.Expiring(Today, 5, default)).Select(c => c.Id));
+        var old = Assert.Single(await service.Expiring(Today, 5, default, expired: true, includeRenewals: true));
+        Assert.Equal(-1, old.DaysLeft);
+        Assert.Equal(5L, old.RenewalId);
+        Assert.Empty(await service.Expiring(Today, 9, default, expired: true));
+    }
+
+    [Fact]
     public async Task SendsThe30And7DayRemindersOnceToTheOwnerAndTheBoard()
     {
         await using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);

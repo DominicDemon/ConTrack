@@ -1,26 +1,50 @@
 import { requiredPartyFields } from "../../Shared/draft-validation";
-export type InternalUser = { id: string; name: string; username: string; permissions: string[]; canManageAll: boolean; canWrite: boolean; canCheck: boolean; canApprove: boolean; canManageTemplates: boolean; canManageEmployees: boolean; mustChangePassword: boolean; department: string | null; isManager: boolean };
+import type { DocumentRule } from "../../Shared/document-rules";
+export type InternalUser = { id: string; name: string; username: string; permissions: string[]; canManageAll: boolean; canManageLegal: boolean; canWrite: boolean; canCheck: boolean; canApprove: boolean; canManageTemplates: boolean; canManageEmployees: boolean; mustChangePassword: boolean; department: string | null; isManager: boolean };
 export type EmployeeAdminRow = { id: string; code: string; username: string; name: string; email: string | null; phone: string | null; status: "ACTIVE" | "LOCKED" | string; mustChangePassword: boolean; lastLoginAt: string | null; departmentId: string | null; isManager: boolean };
 /** staffPermissions is null when the department has a manager only (Ban Giám Đốc). */
 export type DepartmentOption = { id: string; code: string; name: string; staffPermissions: string[] | null; managerPermissions: string[]; managerId: string | null; managerName: string | null };
 export type TemporaryPasswordResult = { employee: EmployeeAdminRow; temporaryPassword: string };
 export type DraftField = { key: string; label: string; required: boolean; dataType?: "TEXT" | "NUMBER" | "DATE" | "SELECT"; options?: string[]; min?: number | null; max?: number | null };
 export type DraftTerm = { key: string; title: string; content: string; editable: boolean; titleEn?: string | null; contentEn?: string | null };
-export type TemplateDefinition = { id: string; name: string; revision: string; isDemo: boolean; isImported?: boolean; documentType?: number; wordStorageKey?: string | null; wordSha256?: string | null; manualWordContent?: boolean; fields: DraftField[]; terms: DraftTerm[] };
-export type CustomerOption = { id: string; name: string; phone: string; fields: Record<string, string> };
-export type CustomerInput = { name: string; phone: string; email: string; company: string; taxCode: string; address: string };
+export type TemplateDefinition = { printFormat?: ContractFormat | null; id: string; name: string; revision: string; isDemo: boolean; isImported?: boolean; documentType?: number; rule?: DocumentRule | null; wordStorageKey?: string | null; wordSha256?: string | null; manualWordContent?: boolean; fields: DraftField[]; terms: DraftTerm[]; /** The contract template a child template (appendix, handover record…) belongs to. */ parentTemplateId?: string | null };
+/** Document types of a template and of a document made from it (CONTRACT_TEMPLATE / CONTRACT_DOCUMENT document_type). */
+export const DOCUMENT_TYPES = ["Hợp đồng", "Phụ lục", "Biên bản bàn giao", "Biên lai", "Đề nghị thanh toán"] as const;
+/** A document type from the Loại văn bản page (DOCUMENT_CATEGORY) and its sending rule. locked: the contract type, never changed. */
+export type DocumentCategory = { id: number; name: string; active: boolean; builtin: boolean; locked: boolean; templateCount: number; rule: DocumentRule };
+let categoryNames = new Map<number, string>(DOCUMENT_TYPES.map((name, index) => [index + 1, name]));
+/** Name of a document type; the built-in names until loadDocumentCategories has read the list. */
+export const documentTypeLabel = (type: number | undefined) => categoryNames.get(type ?? 1) ?? "Văn bản";
+let categoriesRequest: Promise<DocumentCategory[]> | null = null;
+/** Read once per page load (force after a change on the Loại văn bản page); also refreshes documentTypeLabel. */
+export function loadDocumentCategories(force = false) {
+  if (!categoriesRequest || force)
+    categoriesRequest = internalApi<DocumentCategory[]>("/document-categories").then(list => { categoryNames = new Map(list.map(c => [c.id, c.name])); return list; })
+      .catch(error => { categoriesRequest = null; throw error; });
+  return categoriesRequest;
+}
+/** One row of the template library (Tạo mẫu văn bản): every type, hidden ones included. */
+export type TemplateSummary = { id: string; name: string; documentType: number; parentTemplateId: string | null; parentName: string | null; active: boolean; word: boolean; childCount: number; documentCount: number; createdAt: string; updatedAt: string | null; fields?: { key: string; label: string; required: boolean }[] };
+export type RelatedDocument = { id: string; code: string | null; name: string; documentType: number; status: number; templateId: string; createdAt: string };
+/** A contract and its attached documents: its parent (for a child), its children, and the child templates it can make them from. */
+export type DraftRelations = { parent: RelatedDocument | null; children: RelatedDocument[]; childTemplates: { id: string; name: string; documentType: number }[] };
+export type CustomerOption = { id: string; name: string; phone: string; fields: Record<string, string>; businessId?: string | null };
+export type CustomerInput = { name: string; phone: string; email: string; company: string; taxCode: string; address: string; partyType?: "PERSON" | "BUSINESS" };
 export type ProductOption = { id: string; name: string; price: number };
 export type EmployeeOption = { id: string; name: string };
 export type DraftItem = { productId: string | null; name: string; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
 export type DraftTotals = { subtotal: number; discount: number; vat: number; total: number };
 export type BusinessOption = { id: string; name: string; taxCode: string; address: string; representative: string };
 export type DraftMilestone = { key: string; title: string; termKey: string; percent: number; amount: number; anchor: "DATE" | "SIGNED" | "HANDOVER"; offsetDays: number; dueDate: string | null; condition: string };
-export type DraftContent = { contractNumber?: string | null; paymentMethod?: "BANK_TRANSFER" | "CASH" | "CASH_OR_TRANSFER" | null; formatVersion?: number; partyType?: string; customerBusinessId?: string | null; paymentMode?: "PERCENT" | "AMOUNT"; milestones?: DraftMilestone[]; templateId: string; customerId: string; name: string; fields: Record<string, string>; items: DraftItem[]; terms: DraftTerm[]; vatPercent: number; effectiveDate: string | null; expireDate: string | null; templateSnapshot: TemplateDefinition | null; totals: DraftTotals; missingFields: string[]; languageMode?: "VI_EN" | null; nameEn?: string | null; fieldsEn?: Record<string, string> | null };
+export type DraftContent = { officeOrigin?: boolean; parentMilestoneKey?: string | null; parentMilestoneRequired?: boolean | null; numberingBusinessId?: string | null; contractNumber?: string | null; paymentMethod?: "BANK_TRANSFER" | "CASH" | "CASH_OR_TRANSFER" | null; formatVersion?: number; partyType?: string; customerBusinessId?: string | null; paymentMode?: "PERCENT" | "AMOUNT"; milestones?: DraftMilestone[]; templateId: string; customerId: string; name: string; fields: Record<string, string>; items: DraftItem[]; terms: DraftTerm[]; vatPercent: number; effectiveDate: string | null; expireDate: string | null; templateSnapshot: TemplateDefinition | null; totals: DraftTotals; missingFields: string[]; languageMode?: "VI_EN" | null; nameEn?: string | null; fieldsEn?: Record<string, string> | null };
 export type DraftIssue = { code: string; path: string; message: string };
 export type CarriedDraftComment = { id: string; termKey: string | null; content: string; sourceCommentId: string | null; sourceVersionId: string | null; resolved: boolean };
-export type DraftRecord = { issues?: DraftIssue[]; carriedComments?: CarriedDraftComment[]; id: string; code: string; employeeId: string; employeeName: string; rowVersion: string; versionRowVersion: string; updatedAt: string; content: DraftContent; status: number; versionNo: string; locked: boolean; canEdit: boolean; customerName: string; customerPhoneMasked: string; latestReviewStatus: string | null; sendBlockedReason: string | null; /** False for a prospect: no portal login yet, reads and signs through the emailed link. */ customerHasAccount?: boolean };
-export type DraftSummary = { id: string; code: string; name: string; customerName: string; employeeId: string; employeeName: string; updatedAt: string; missingCount: number; status: number; latestReviewStatus: string | null };
-export type ContractArchiveEntry = { id: string; code: string; name: string; customerName: string; employeeId: string; employeeName: string; createdAt: string; updatedAt: string; status: number; versionNo: string; versionLocked: boolean; signatureCount: number; lastSignedAt: string | null; totalAmount: number; currencyCode: string; effectiveDate: string | null; expireDate: string | null };
+export type DraftRecord = { renewalSourceId?: string | null; renewalSourceCode?: string | null; paperEvidencePending?: boolean; issues?: DraftIssue[]; carriedComments?: CarriedDraftComment[]; id: string; code: string; employeeId: string; employeeName: string; rowVersion: string; versionRowVersion: string; updatedAt: string; content: DraftContent; status: number; versionNo: string; locked: boolean; canEdit: boolean; customerName: string; customerPhoneMasked: string; latestReviewStatus: string | null; sendBlockedReason: string | null; /** False for a prospect: no portal login yet, reads and signs through the emailed link. */ customerHasAccount?: boolean };
+export type DraftSummary = { id: string; code: string; name: string; customerName: string; employeeId: string; employeeName: string; updatedAt: string; missingCount: number; status: number; latestReviewStatus: string | null; templateId: string; documentType: number };
+export type ContractArchiveEntry = { id: string; code: string; name: string; customerName: string; employeeId: string; employeeName: string; createdAt: string; updatedAt: string; status: number; versionNo: string; versionLocked: boolean; signatureCount: number; lastSignedAt: string | null; totalAmount: number; currencyCode: string; effectiveDate: string | null; expireDate: string | null; payments: ArchivePayments };
+/** Payment schedule of the current version: scheduled, received (confirmed by Hành chính), overdue, next due date. */
+export type ArchivePayments = { installments: number; paidInstallments: number; scheduled: number; paid: number; overdue: number; nextDue: string | null;
+  lastPaidAt: string | null; received: { amount: number; paidAt: string }[] };
 export type SigningMonitorEntry = { id: string; code: string; name: string; customerName: string; employeeId: string; employeeName: string; updatedAt: string; status: number; versionNo: string; signatureCount: number; signedCount: number; companySigned: boolean; customerSigned: boolean; latestReviewStatus: string | null; lastSignedAt: string | null; paper?: boolean };
 export type SigningTimelineEvent = { at: string; category: string; title: string; detail: string | null; state: string };
 export type SigningSignerProgress = { id: string; versionNo: string; party: string; role: string; name: string; title: string | null; email: string | null; status: number; signedAt: string | null; documentHash: string | null; rejectReason: string | null };
@@ -114,3 +138,10 @@ export type ServiceRow = { id: string; name: string; unit: string | null; price:
 export type DepartmentRow = { id: string; code: string; name: string; description: string | null; status: string; managerName: string | null; memberCount: number; staffRoleName: string | null; managerRoleName: string };
 
 export type CustomerLookupResult = { customer: CustomerOption; businessId: string | null; businessName: string | null };
+
+/** The company's contract print format (Thiết lập tham số hợp đồng); sizes in points, margins in millimetres. */
+export type ContractFormat = { fontFamily: string; titleFontSize: number; headingFontSize: number; bodyFontSize: number; marginTopMm: number; marginBottomMm: number;
+  marginLeftMm: number; marginRightMm: number; lineSpacing: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
+export function loadContractFormat(id: string) {
+  return internalApi<{ name: string; word: boolean; format: ContractFormat; fonts: string[] }>(`/contract-templates/${id}/format`);
+}

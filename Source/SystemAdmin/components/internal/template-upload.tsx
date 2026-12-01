@@ -1,26 +1,91 @@
 "use client";
-import WordDocumentLayout, { type DocumentBlock } from "./word-document-layout";
+import WordDocumentLayout, { type DocumentBlock, type WordTextFormat } from "./word-document-layout";
 import { createPortal } from "react-dom";
 import WordClauseForm, { wordCards, wordCustomerValues, type Card } from "./word-clause-form";
 import WordPdfViewer from "./word-pdf-viewer";
 import WordTableEditor, { createTable, type AddedTable } from "./word-table-editor";
 import WordContentEditor, { type AddedContent } from "./word-content-editor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import styles from "./template-workspace.module.css";
-import { internalApi, type DraftContent, type TemplateDefinition } from "@/services/internal-api";
+import { internalApi, loadDocumentCategories, type DocumentCategory, type DraftContent, type TemplateDefinition } from "@/services/internal-api";
+import { typeOptions, useDocumentCategories } from "./use-document-categories";
 
 type Block = DocumentBlock;
+// Keep pending formats attached to their text when the user edits before or inside a selection.
+function withText(block: Block, text: string): Block {
+  if (!block.formatting?.length) return { ...block, text };
+  let left = 0;
+  while (left < Math.min(text.length, block.text.length) && text[left] === block.text[left]) left++;
+  let end = block.text.length;
+  const delta = text.length - end;
+  while (end > left && end + delta > left && block.text[end - 1] === text[end + delta - 1]) end--;
+  const formatting = block.formatting.map(f => ({
+    ...f,
+    start: f.start <= left ? f.start : Math.max(left, f.start >= end ? f.start + delta : left),
+    end: f.end <= left ? f.end : f.end >= end ? f.end + delta : end + delta,
+  })).filter(f => f.end > f.start);
+  return { ...block, text, formatting };
+}
+function formattedText(block: Block) {
+  const formats = block.formatting ?? [];
+  const cuts = [...new Set([0, block.text.length, ...formats.flatMap(f => [f.start, f.end])])].sort((a, b) => a - b);
+  return cuts.slice(1).map((end, i) => {
+    const start = cuts[i];
+    const applicable = formats.filter(f => f.start <= start && f.end >= end);
+    const bold = applicable.filter(f => f.bold !== undefined).at(-1)?.bold;
+    const size = applicable.filter(f => f.size !== undefined).at(-1)?.size;
+    return <span key={start} style={{ fontWeight: bold === undefined ? undefined : bold ? 700 : 400, fontSize: size && `${size}pt` }}>{block.text.slice(start, end)}</span>;
+  });
+}
 type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string };
 export function wordBlob(base64: string, type: string) {
   return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
 }
-const documentTypes = ["Hợp đồng", "Phụ lục", "Biên bản bàn giao", "Biên lai", "Đề nghị thanh toán"];
-export default function TemplateUpload({ onImported, disabled, draft, locate, inline }: { inline?: { readOnly?:boolean; templateId:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined} }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string} }) {
-  const endpoint = draft ? `/contract-drafts/${draft.id}/word` : inline ? `/contract-drafts/from-template/${inline.templateId}/word` : "/contract-templates/word";
+/**
+ * parent: the new template is a child (appendix, handover record…) of this contract template.
+ * replace: new Word content for this existing template; drafts already made keep their own copy.
+ * editTemplate: opens this template's own Word content in the editor (no new file), saved in place.
+ * trigger: the page's own button; without it a default "Tạo mẫu văn bản" button opens the editor.
+ */
+export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined} }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
+  parent?: { id: string; name: string }; replace?: { id: string; name: string; documentType: number }; trigger?: (open: () => void) => ReactNode;
+  editTemplate?: Pick<TemplateDefinition, "id" | "name">; onClose?: () => void; startOpen?: boolean }) {
+  const categories = useDocumentCategories();
+  const [updatedCategories, setUpdatedCategories] = useState<DocumentCategory[] | null>(null);
+  const [otherCategory, setOtherCategory] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  async function chooseCategory() {
+    const name = categoryName.trim();
+    if (!name || busy) return;
+    setBusy(true); setError("");
+    const find = (list: DocumentCategory[]) => list.find(c => c.name.trim().toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi"));
+    try {
+      let list = await loadDocumentCategories(true);
+      let category = find(list);
+      if (!category) {
+        try {
+          category = await internalApi<DocumentCategory>("/document-categories", "POST", {
+            name, active: true, effectiveLabel: "Ngày văn bản", effectiveRequired: false,
+            expireShown: false, itemsLabel: "Nội dung"
+          });
+        } catch (e) {
+          list = await loadDocumentCategories(true);
+          category = find(list);
+          if (!category) throw e;
+        }
+      }
+      if (!category.active) throw new Error("Loại văn bản đã bị ẩn. Hãy bật lại trong danh mục Loại văn bản.");
+      if (parent && category.id === 1) throw new Error("Mẫu con cần loại văn bản khác Hợp đồng.");
+      setUpdatedCategories([...list.filter(c => c.id !== category.id), category]);
+      setDocumentType(category.id); setOtherCategory(false); setCategoryName(""); invalidate();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  const endpoint = draft ? `/contract-drafts/${draft.id}/word` : inline ? (inline.renewalId ? `/contract-drafts/from-renewal/${inline.renewalId}/word` : `/contract-drafts/from-template/${inline.templateId}/word`) : editTemplate ? `/template-library/${editTemplate.id}` : "/contract-templates/word";
   const [mobile, setMobile] = useState(false);
   const [tab, setTab] = useState("edit");
   const [previewCurrent, setPreviewCurrent] = useState(false);
@@ -31,7 +96,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!editTemplate || !!startOpen);
+  const [stamp, setStamp] = useState("");
+  const [editFields, setEditFields] = useState<TemplateDefinition["fields"]>([]);
+  const [manual, setManual] = useState(true);
+  function closeEditor() { setOtherCategory(false); setCategoryName(""); setOpen(false); onClose?.(); }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -39,10 +108,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [name, setName] = useState("");
   const [documentType, setDocumentType] = useState(1);
-  const [checklistRules, setChecklistRules] = useState<string[]>([]);
-  const [checklistConfirmed, setChecklistConfirmed] = useState(false);
-  const [checklistOptions, setChecklistOptions] = useState<{key:string;label:string}[]>([]);
-  useEffect(() => { if (open && !draft && !inline) internalApi<{key:string;label:string}[]>("/checklist-rules").then(setChecklistOptions).catch(e=>setError(e.message)); }, [open, !!draft]);
   const [cards,setCards] = useState<Card[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [tables, setTables] = useState<AddedTable[]>([]);
@@ -103,7 +168,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   async function extract(file?: File) {
     if (!file) return;
     invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]);
-    setChecklistRules([]); setChecklistConfirmed(false);
     if (!/\.(doc|docx)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024) {
       setError("Chọn Word .doc hoặc .docx có nội dung, tối đa 10 MB."); return;
     }
@@ -117,15 +181,17 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       });
       const original = { fileName: file.name, base64 };
       const result = await internalApi<Extraction>("/contract-templates/word/extract", "POST", original);
-      setSource(original); setExtraction(result); setName(result.name); setBlocks(result.blocks);
+      setSource(original); setExtraction(result); setName(editTemplate ? name : replace?.name ?? result.name); setBlocks(result.blocks);
       setActive("");
-      const type = /ĐNTT/i.test(file.name) ? 5 : /BienBan|Biên bản/i.test(file.name) ? 3 : /PLHD|PLHĐ/i.test(file.name) ? 2 : 1;
+      const guessed = /ĐNTT|DNTT/i.test(file.name) ? 5 : /BienBan|Biên bản/i.test(file.name) ? 3 : /PLHD|PLHĐ|PhuLuc|Phụ lục/i.test(file.name) ? 2 : 1;
+      // Editing or replacing keeps the template's type; a child template is never a contract.
+      const type = editTemplate ? documentType : replace ? replace.documentType : parent && guessed === 1 ? 2 : guessed;
       setDocumentType(type);
       await render({
         ...original, documentBase64: result.documentBase64, sourceToken: result.sourceToken,
-        name: result.name, documentType: type,
+        name: editTemplate ? name : replace?.name ?? result.name, documentType: type,
         blocks: result.blocks.map(({ images, ...block }) => { void images; return block; }),
-        fields: [], tables: [], additions: [], sampleValues: {}, manualContent: true, checklistRules: null,
+        fields: editFields, tables: [], additions: [], sampleValues: {}, manualContent: manual,
       }, false);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -135,7 +201,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     const byId = new Map(blocks.map(b=>[b.id,b]));
     const bodyOrder = inline ? [...new Set(cards.flatMap(c=>c.ids.map(id=>byId.get(id)!.bodyUnit!)))].map(id=>({id,text:original.has(id)?undefined:byId.get(id)!.text,heading:cards.some(c=>c.title===id&&!c.fixed)})) : undefined;
     return { ...source!, documentBase64: extraction!.documentBase64, sourceToken: extraction!.sourceToken,
-      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: [], tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), sampleValues: {}, manualContent: true, checklistRules: !draft && documentType === 1 && checklistConfirmed ? checklistRules : null };
+      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), sampleValues: {}, manualContent: manual };
   }
   async function render(input: ReturnType<typeof payload> | Omit<ReturnType<typeof payload>,"bodyOrder"> = payload(), showPreview = true) {
     const version = revision.current; setBusy(true); invalidate(false);
@@ -149,16 +215,41 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   async function activate() {
-    if (!preview || !previewCurrent || !confirmed) return;
-    if (!draft && documentType === 1 && !checklistConfirmed) {setError("Xác nhận danh sách điều khoản cần rà soát trước khi kích hoạt."); return;}
+    if (otherCategory || !preview || !previewCurrent || !confirmed) return;
     setBusy(true); setError("");
     try {
-      const template = await internalApi<TemplateDefinition>("/contract-templates/word/activate", "POST", { input: payload(), previewToken: preview.token });
-      if (documentType === 1) onImported(template);
-      setMessage("Đã kích hoạt mẫu " + name + ".");
-      setOpen(false); invalidate();
+      const template = editTemplate
+        ? await internalApi<TemplateDefinition>(`/template-library/${editTemplate.id}?stamp=${stamp}`, "PUT", { input: payload(), previewToken: preview.token })
+        : await internalApi<TemplateDefinition>("/contract-templates/word/activate", "POST",
+          { input: payload(), previewToken: preview.token, parentTemplateId: parent?.id ?? null, replaceTemplateId: replace?.id ?? null });
+      onImported(template);
+      setMessage((editTemplate ? "Đã lưu thay đổi mẫu " : replace ? "Đã thay file Word của mẫu " : "Đã kích hoạt mẫu ") + name + ".");
+      closeEditor(); invalidate();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  useEffect(() => {
+    if (!editTemplate) return;
+    let active = true;
+    async function load(id: string) {
+      setBusy(true);
+      try {
+        const { extraction: result, stamp, template } = await internalApi<{extraction: Extraction & {coreFields:{key:string}[]}; stamp:string; template:TemplateDefinition}>(`/template-library/${id}/editor`);
+        const type = template.documentType ?? 1;
+        if (!active) return;
+        const original = {fileName:"template.docx", base64:result.documentBase64};
+        const fields = template.fields.filter(f => !result.coreFields.some(core => core.key === f.key));
+        const manualContent = template.manualWordContent ?? false;
+        setStamp(stamp); setEditFields(fields); setManual(manualContent); setSource(original); setExtraction(result);
+        setBlocks(result.blocks); setName(template.name); setDocumentType(type);
+        await render({...original, documentBase64:result.documentBase64, sourceToken:result.sourceToken,
+          name:template.name, documentType:type, blocks:result.blocks.map(({images,...b})=>b), fields, tables:[], additions:[],
+          sampleValues:{}, manualContent}, false);
+      } catch(e) { if (active) setError((e as Error).message); }
+      finally { if (active) setBusy(false); }
+    }
+    void load(editTemplate.id);
+    return () => {active=false;};
+  }, [editTemplate?.id]);
   async function openEditor() {
     setOpen(true); setMessage("");
     if (!draft && !inline) return;
@@ -167,21 +258,34 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       const result = inline?.readOnly ? await internalApi<Extraction>(`${endpoint}/content`) : await internalApi<Extraction>(`${endpoint}/extract`, "POST", {});
       setCards(wordCards(result.blocks));
       setSource({fileName:"hop-dong.docx",base64:result.documentBase64});
-      setExtraction(result); setName(result.name); setBlocks(result.blocks); setDocumentType(1); setActive("");
-      if (inline && !inline.readOnly) await render({fileName:"hop-dong.docx", base64:result.documentBase64, documentBase64:result.documentBase64, sourceToken:result.sourceToken, name:result.name, documentType:1, blocks:result.blocks.map(({images,...b}) => b), fields:[], tables:[], additions:[], sampleValues:{}, manualContent:true, checklistRules:null}, false);
+      setExtraction(result); setName(editTemplate ? name : result.name); setBlocks(result.blocks); setDocumentType(1); setActive("");
+      if (inline && !inline.readOnly) await render({fileName:"hop-dong.docx", base64:result.documentBase64, documentBase64:result.documentBase64, sourceToken:result.sourceToken, name:result.name, documentType:1, blocks:result.blocks.map(({images,...b}) => b), fields:[], tables:[], additions:[], sampleValues:{}, manualContent:true}, false);
     } catch(e) { setError((e as Error).message); } finally {setBusy(false);}
   }
   useEffect(() => { if (inline) void openEditor(); }, [endpoint]);
   const located = useRef<number | null>(null);
   useEffect(() => { if (!open || !locate?.location || busy || located.current === locate.request) return; const input = inputs.current[locate.location] ?? document.querySelector<HTMLElement>(`[data-word-ids~="${CSS.escape(locate.location)}"]`); if(input){input.scrollIntoView({block:"center"}); input.focus(); located.current=locate.request;} }, [open, busy, blocks, locate]);
   const activeBlock = blocks.find(b => b.id === active);
+  function formatSelection(change: Pick<WordTextFormat, "bold" | "size">) {
+    if (!activeBlock) return;
+    const input = inputs.current[activeBlock.id];
+    if (!input) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    if (start === end) { setError("Bôi đen phần chữ cần định dạng trước."); return; }
+    setBlocks(current => current.map(b => b.id === activeBlock.id
+      ? { ...b, formatting: [...(b.formatting ?? []), { start, end, ...change }] } : b));
+    invalidate();
+    input.focus();
+    input.setSelectionRange(start, end);
+  }
   function insertContractValue(key: string) {
     if (!activeBlock || !key) return;
     const input = inputs.current[activeBlock.id];
     const start = input?.selectionStart ?? activeBlock.text.length;
     const end = input?.selectionEnd ?? start;
     const text = activeBlock.text.slice(0, start) + "{{" + key + "}}" + activeBlock.text.slice(end);
-    setBlocks(current => current.map(block => block.id === activeBlock.id ? { ...block, text } : block));
+    setBlocks(current => current.map(block => block.id === activeBlock.id ? withText(block, text) : block));
     invalidate();
     input?.focus();
   }
@@ -225,7 +329,15 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         const target = inputs.current[e.target.value]; target?.focus(); target?.scrollIntoView({ block: "center", behavior: "smooth" });
       }}><option value="">Đi tới mục…</option>{headings.map(b => <option value={b.id} key={b.id}>{b.text.slice(0, 100)}</option>)}</select>
       {extraction && <>
-        <span className={styles.selection}>Bấm vào nội dung để sửa trực tiếp. Chọn một đoạn để chèn nội dung bên dưới.</span>
+        <span className={styles.selection}>Bôi đen chữ để chỉnh độ đậm và cỡ chữ. Chọn một đoạn để chèn nội dung.</span>
+        <div className={styles.formatBar} role="group" aria-label="Định dạng chữ đã chọn">
+          <Button type="button" variant="outline" disabled={busy || !activeBlock} onMouseDown={e => e.preventDefault()} onClick={() => formatSelection({ bold: true })}><strong>In đậm</strong></Button>
+          <Button type="button" variant="outline" disabled={busy || !activeBlock} onMouseDown={e => e.preventDefault()} onClick={() => formatSelection({ bold: false })}>Bỏ đậm</Button>
+          <label className={styles.toolField}>Cỡ chữ <select className={styles.select} disabled={busy || !activeBlock} value="" onChange={e => formatSelection({ size: Number(e.target.value) })}>
+            <option value="" disabled>— pt</option>{[8,9,10,11,12,13,14,15,16,18,20,22,24,26,28,32,36,48,72].map(n => <option key={n} value={n}>{n} pt</option>)}
+          </select></label>
+        </div>
+        {activeBlock?.formatting?.length ? <div className={styles.formatSample}><small>Định dạng đoạn đang chọn</small><p>{formattedText(activeBlock)}</p></div> : null}
         {documentType === 1 && <label>Điền từ hồ sơ <select disabled={busy || !activeBlock} value="" onChange={e => insertContractValue(e.target.value)}>
           <option value="">Chọn chữ trong Word rồi chọn giá trị</option>
           <option value="CONTRACT_NUMBER">Số hợp đồng</option>
@@ -234,12 +346,12 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <option value="PAYMENT_METHOD">Phương thức thanh toán</option>
           <option value="PAYMENT_SCHEDULE">Lịch thanh toán</option>
         </select></label>}
-        <div className="flex w-full flex-wrap gap-2">
+        <div className={styles.insertTools}>
           <select aria-label="Thêm mục sau vị trí chọn" className={styles.select} disabled={!canInsert} value="" onChange={e => {
             const kind = e.target.value;
             if (kind === "paragraph" || kind === "clause" || kind === "definition" || kind === "appendix") addContent(kind);
           }}>
-            <option value="">Thêm mục sau vị trí chọn</option>
+            <option value="">Thêm mục</option>
             <option value="paragraph">Đoạn văn</option>
             <option value="clause">Điều khoản</option>
             <option value="definition">Định nghĩa</option>
@@ -248,10 +360,10 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <Button type="button" variant="outline" disabled={!canInsert} onClick={() => imageInput.current?.click()}>Chèn ảnh</Button>
           <input ref={imageInput} type="file" aria-label="Ảnh chèn thêm" accept="image/png,image/jpeg" hidden disabled={!canInsert} onChange={e => void addImage(e.target.files?.[0])}/>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <label>Hàng <input aria-label="Số hàng bảng mới" className="w-14 rounded border px-1" type="number" min={1} max={50} value={tableRows} disabled={busy} onChange={e => setTableRows(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}/></label>
-          <label>Cột <input aria-label="Số cột bảng mới" className="w-14 rounded border px-1" type="number" min={1} max={12} value={tableColumns} disabled={busy} onChange={e => setTableColumns(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}/></label>
-          <Button type="button" variant="outline" disabled={busy || tables.length >= 20 || !activeBlock?.location.startsWith("Nội dung")} onClick={addTable}>Chèn bảng sau vị trí chọn</Button>
+        <div className={styles.insertTools} role="group" aria-label="Chèn bảng">
+          <label className={styles.toolField}>Hàng <input aria-label="Số hàng bảng mới" className={styles.tableDimension} type="number" min={1} max={50} value={tableRows} disabled={busy} onChange={e => setTableRows(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}/></label>
+          <label className={styles.toolField}>Cột <input aria-label="Số cột bảng mới" className={styles.tableDimension} type="number" min={1} max={12} value={tableColumns} disabled={busy} onChange={e => setTableColumns(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}/></label>
+          <Button type="button" variant="outline" disabled={busy || tables.length >= 20 || !activeBlock?.location.startsWith("Nội dung")} onClick={addTable}>Chèn bảng</Button>
         </div>
       </>}
     </div>
@@ -266,7 +378,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           className={/^(Điều\s+\d|HỢP ĐỒNG|BIÊN BẢN|CỘNG HOÀ|CỘNG HÒA)/i.test(block.text.trim()) ? styles.heading : ""}
           ref={el => {inputs.current[block.id] = el;}} value={block.text} rows={1} maxLength={20000} disabled={busy}
           onFocus={() => setActive(block.id)}
-          onChange={e => {setBlocks(old => old.map(b => b.id === block.id ? {...b,text:e.target.value} : b)); invalidate();}}/>
+          onChange={e => {setBlocks(old => old.map(b => b.id === block.id ? withText(b, e.target.value) : b)); invalidate();}}/>
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
@@ -291,22 +403,23 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {inline.previewHost && createPortal(previewPane, inline.previewHost)}
   </>;
   return <>
-    <Button type="button" variant="outline" disabled={disabled} onClick={() => void openEditor()}>Tải mẫu Word</Button>
-    {message && <p role="status">{message}</p>}
-    <Dialog open={open} onOpenChange={value => {if (!busy) setOpen(value);}}>
+    {!editTemplate && (trigger ? trigger(() => void openEditor()) : <Button type="button" variant="outline" disabled={disabled} onClick={() => void openEditor()}>Tạo mẫu văn bản</Button>)}
+    {message && !trigger && !editTemplate && <p role="status">{message}</p>}
+    <Dialog open={open} onOpenChange={value => {if (busy) return; if (value) setOpen(true); else closeEditor();}}>
       <DialogContent className={styles.dialog} style={{width:"98vw",maxWidth:"98vw",height:"96dvh",display:"flex",overflow:"hidden"}} onInteractOutside={e => e.preventDefault()}>
-        <DialogHeader><DialogTitle>Soạn mẫu Word</DialogTitle><DialogDescription>Bên trái sửa nội dung trực tiếp, thêm điều khoản, bảng và ảnh. Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái sửa nội dung trực tiếp, thêm điều khoản, bảng và ảnh. Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
         <fieldset disabled={busy} className={styles.metadata} hidden={!!draft}>
           <label><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
           <label><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input value={name} maxLength={500} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm 2026" onChange={e => {setName(e.target.value); invalidate();}}/></label>
-          <label><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={styles.select} value={documentType} onChange={e => {setDocumentType(Number(e.target.value)); invalidate();}}>
-            {documentTypes.map((label,index) => <option value={index+1} key={label}>{label}</option>)}
+          <label><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={styles.select} value={otherCategory ? "other" : documentType} onChange={e => {if (e.target.value === "other") setOtherCategory(true); else { setOtherCategory(false); setDocumentType(Number(e.target.value)); } invalidate();}}>
+            {typeOptions(updatedCategories ?? categories, documentType).map(c => <option value={c.id} key={c.id} disabled={!!parent && c.id === 1}>{c.name}</option>)}
+            <option value="other">Khác…</option>
           </select></label>
+          {otherCategory && <div>
+            <label>Tên loại văn bản<Input value={categoryName} maxLength={200} onChange={e => setCategoryName(e.target.value)}/></label>
+            <Button type="button" disabled={!categoryName.trim()} onClick={() => void chooseCategory()}>Dùng loại này</Button>
+          </div>}
         </fieldset>
-        {!draft && documentType === 1 && <details className={styles.checklist} data-done={checklistConfirmed}><summary>Điều khoản cần rà soát · {checklistConfirmed ? "Đã xác nhận" : "Cần xác nhận trước khi kích hoạt"}</summary>
-          <fieldset disabled={busy} style={{display:"flex",flexWrap:"wrap",gap:12}}>{checklistOptions.map(rule=><label key={rule.key}><input type="checkbox" checked={checklistRules.includes(rule.key)} onChange={e=>{setChecklistRules(old=>e.target.checked?[...old,rule.key]:old.filter(key=>key!==rule.key));setChecklistConfirmed(false);invalidate();}}/> {rule.label}</label>)}</fieldset>
-          <label><input type="checkbox" disabled={busy || checklistOptions.length===0} checked={checklistConfirmed} onChange={e=>{setChecklistConfirmed(e.target.checked);invalidate();}}/> Xác nhận lựa chọn (có thể bỏ chọn tất cả nếu không áp dụng)</label>
-        </details>}
         <div className={styles.tabs}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
         <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editor}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
           <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editor}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={50} minSize={30}>{previewPane}</Panel></PanelGroup>}
@@ -315,8 +428,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         {error && <p role="alert" className="text-red-600">{error}</p>}
         <div className={styles.footer}>
           {preview && <label><input type="checkbox" checked={confirmed} disabled={busy || !previewCurrent} onChange={e => setConfirmed(e.target.checked)}/> Tôi đã kiểm tra nội dung và bố cục PDF đối chiếu.</label>}
-          <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Đóng</Button>
-          <Button type="button" disabled={busy || !preview || !previewCurrent || !confirmed} onClick={() => void activate()}>Kích hoạt mẫu</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={closeEditor}>Đóng</Button>
+          <Button type="button" disabled={busy || otherCategory || !preview || !previewCurrent || !confirmed} onClick={() => void activate()}>{editTemplate ? "Lưu thay đổi" : "Kích hoạt mẫu"}</Button>
         </div>
       </DialogContent>
     </Dialog>

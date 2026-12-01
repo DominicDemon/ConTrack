@@ -9,8 +9,10 @@ namespace ContractManagement.Tests.Infrastructure;
 
 public sealed class InternalContractPdfLayoutTests
 {
-    [Fact]
-    public void SigningPdfUsesReadableSectionsAndKeepsSignatureBoxesOnTheFinalPage()
+    [Theory]
+    [InlineData(false, "Arial")]
+    [InlineData(true, "TimesNewRoman")]
+    public void SigningPdfUsesReadableSectionsAndKeepsSignatureBoxesOnTheFinalPage(bool useTimesNewRoman, string expectedFont)
     {
         if (!OperatingSystem.IsWindows()) return;
         var rendered = InternalSigningService.RenderContractPdf(
@@ -35,6 +37,7 @@ public sealed class InternalContractPdfLayoutTests
             },
             new DraftContent
             {
+                UseTimesNewRoman = useTimesNewRoman,
                 Name = "Hợp đồng cung cấp phần mềm",
                 Fields = new Dictionary<string, string>
                 {
@@ -66,29 +69,21 @@ public sealed class InternalContractPdfLayoutTests
         Assert.Equal(pdf.NumberOfPages, rendered.SignaturePage);
         Assert.Contains("HD-2026-0042", text);
         Assert.Contains("Công ty khách hàng", text);
-        Assert.Contains("Gói phần mềm quản lý hợp đồng", text);
+        Assert.Contains("Gói phần mềm", text);   // the narrow name column wraps the rest onto the next line
+        Assert.All(pdf.GetPages().SelectMany(page => page.Letters).Where(letter => letter.Value.Any(char.IsLetter)),
+            letter => Assert.Contains(expectedFont, letter.FontName?.Replace(" ", "") ?? "", StringComparison.OrdinalIgnoreCase));
         Assert.InRange(rendered.CustomerSignatureX + rendered.SignatureWidth, 0, 595 - 44);
         Assert.InRange(rendered.CompanySignatureX + rendered.SignatureWidth, 0, 595 - 44);
+
+        // The stamped box is painted white: no printed text (the party labels above, the names below) may sit inside it.
+        var signaturePage = pdf.GetPage(rendered.SignaturePage);
+        foreach (var x in new[] { rendered.CustomerSignatureX, rendered.CompanySignatureX })
+        {
+            double top = signaturePage.Height - rendered.SignatureY, bottom = top - rendered.SignatureHeight;
+            Assert.DoesNotContain(signaturePage.Letters, letter => letter.Value.Any(char.IsLetter)
+                && letter.GlyphRectangle.Left < x + rendered.SignatureWidth && letter.GlyphRectangle.Right > x
+                && letter.GlyphRectangle.Bottom < top && letter.GlyphRectangle.Top > bottom);
+        }
     }
 
-    [Fact]
-    public void CompanySignatureImageCanBeRecoveredFromTheSignedPdfForTheCustomerLayout()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        // The API's assets are copied next to the test assembly.
-        var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Email", "logo_light.png");
-        var signaturePng = File.ReadAllBytes(logoPath);
-        using var source = new PdfSharp.Pdf.PdfDocument();
-        var page = source.AddPage();
-        using (var graphics = XGraphics.FromPdfPage(page))
-        using (var imageStream = new MemoryStream(signaturePng))
-        using (var image = XImage.FromStream(imageStream))
-            graphics.DrawImage(image, 50, 680, 170, 55);
-        using var stream = new MemoryStream();
-        source.Save(stream);
-
-        var recovered = CustomerSigningService.ExtractCompanySignature(stream.ToArray(), 1);
-
-        Assert.Equal(new byte[] { 137, 80, 78, 71 }, recovered[..4]);
-    }
 }

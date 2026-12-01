@@ -16,8 +16,8 @@ public class MasterDatabaseTests
         using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>()
             .UseSqlServer("Server=unused;Database=unused;Integrated Security=True").Options);
         var entities = db.Model.GetEntityTypes().ToList();
-        Assert.Equal(75, entities.Count); // +2: CUSTOMER_ENCRYPTION_KEY, CUSTOMER_FILE_KEY (017)
-        Assert.Equal(848, entities.Sum(entity => entity.GetProperties().Count())); // +1 (016), +14 (017)
+        Assert.Equal(79, entities.Count); // +2: CUSTOMER_ENCRYPTION_KEY, CUSTOMER_FILE_KEY (017), +1 DOCUMENT_CATEGORY (020), +1 CONTRACT_FORMAT_SETTING (021), +2 CUSTOMER_VAULT_FILE, CUSTOMER_VAULT_KEYWORD (022)
+        Assert.Equal(890, entities.Sum(entity => entity.GetProperties().Count())); // +1 (016), +14 (017), +1 (019), +17 (020), +4 (021), +13 (022), +6 (023), +1 (023 template print format)
         Assert.All(entities, entity => Assert.NotNull(entity.FindPrimaryKey()));
         Assert.Empty(entities.SelectMany(entity => entity.GetForeignKeys()));
         Assert.Equal(new[] { "EmployeeId", "DepartmentId" },
@@ -59,8 +59,9 @@ public class MasterDatabaseTests
             var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
             return entity.GetProperties().Select(property => $"{table.Name}.{property.GetColumnName(table)}");
         }).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(833, columns.Count);
-        Assert.True(columns.SetEquals(mapped), "EF mappings must match all live table and column names.");
+        // Every mapped column exists in the live database. The database also keeps tables the code reads with plain SQL
+        // (TENANT, PRODUCTS…), so it is not required to equal the model.
+        Assert.Empty(mapped.Except(columns).Order());
 
         // Every SELECT is compiled and executed by SQL Server, including column types.
         foreach (var entity in db.Model.GetEntityTypes())

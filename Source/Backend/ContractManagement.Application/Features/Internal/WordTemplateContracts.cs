@@ -4,7 +4,8 @@ namespace ContractManagement.Application.Features.Internal;
 
 public sealed record WordBlock(string Id, string Location, string Text,
     int? TableId = null, int? Row = null, int? Cell = null, int ColSpan = 1, string? VerticalMerge = null,
-    List<WordImagePreview>? Images = null, bool Heading = false, string? BodyUnit = null, bool ClauseTitle = false);
+    List<WordImagePreview>? Images = null, bool Heading = false, string? BodyUnit = null, bool ClauseTitle = false, List<WordTextFormat>? Formatting = null);
+public sealed record WordTextFormat(int Start, int End, bool? Bold = null, int? Size = null);
 public sealed record WordImagePreview(string Mime, string Base64);
 public sealed record WordExtraction(string Name, string DocumentBase64, List<WordBlock> Blocks, List<DraftField> CoreFields)
 {
@@ -17,9 +18,11 @@ public sealed record WordContent(string Id, string AfterBlockId, string Kind, st
 public sealed record WordBodyEntry(string Id, string? Text = null, bool Heading = false);
 public sealed record WordTemplateInput(string FileName, string Base64, string DocumentBase64, string Name,
     int DocumentType, List<WordBlock> Blocks, List<DraftField> Fields, Dictionary<string, string> SampleValues, string SourceToken,
-    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, string[]? ChecklistRules = null, List<WordBodyEntry>? BodyOrder = null);
+    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, List<WordBodyEntry>? BodyOrder = null);
 public sealed record WordPreview(string PdfBase64, string PreviewToken);
-public sealed record WordActivation(WordTemplateInput Input, string PreviewToken);
+/// <param name="ParentTemplateId">Attach the new child template (types 2-5) to this contract template.</param>
+/// <param name="ReplaceTemplateId">Replace the Word content of this existing template instead of creating one.</param>
+public sealed record WordActivation(WordTemplateInput Input, string PreviewToken, long? ParentTemplateId = null, long? ReplaceTemplateId = null);
 public sealed record WordDraftPreview(long? DraftId, DraftContent Content, bool Pdf = true);
 public sealed record WordEditorPreview(WordTemplateInput Document, DraftContent Content);
 public sealed record WordStoredPreview(bool Pdf = true);

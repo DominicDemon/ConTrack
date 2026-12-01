@@ -38,7 +38,7 @@ public static class CustomerPortalEndpoints
                 // A prospect has no portal account, so they also sign this one contract through the link (signing still asks its own OTP).
                 if (!(path is "/auth/me" or "/auth/logout" || path == $"/reviews/{linkReview}" || path.StartsWith($"/reviews/{linkReview}/")
                     || path == $"/signing/{linkReview}" || path.StartsWith($"/signing/{linkReview}/")))
-                    throw new InternalAppException(403, "Link này chỉ dùng để xem một hợp đồng.");
+                    throw new InternalAppException(403, "Vui lòng đăng nhập bằng số điện thoại và mật khẩu để quản lý tài khoản.", "REVIEW_LINK_SESSION");
             }
             else if (customer.MustChangePassword && !OpenDuringPasswordChange.Contains(path))
                 throw new InternalAppException(403, "Bạn cần đổi mật khẩu tạm trước khi tiếp tục.", "PASSWORD_CHANGE_REQUIRED");
@@ -103,7 +103,11 @@ public static class CustomerPortalEndpoints
             c.Session.Clear(); c.Session.SetString(CustomerKey, link.CustomerId.ToString()); c.Session.SetString(LinkReviewKey, link.ReviewId.ToString());
             return Results.Ok(new { reviewId = link.ReviewId });
         }).RequireRateLimiting("customer-login");
-        api.MapGet("/auth/me", (HttpContext c) => Results.Ok(Current(c)));
+        api.MapGet("/auth/me", (HttpContext c) =>
+        {
+            var customer = Current(c);
+            return Results.Ok(new { customer.Id, customer.Name, customer.MustChangePassword, linkReviewId = c.Session.GetString(LinkReviewKey) });
+        });
         api.MapPost("/auth/logout", (HttpContext c) => { c.Session.Clear(); return Results.NoContent(); });
         api.MapPost("/auth/change-password", async (CustomerChangePasswordInput input, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) =>
         {
@@ -131,6 +135,43 @@ public static class CustomerPortalEndpoints
             c.Response.Headers.CacheControl = "no-store";
             return Results.File(file.Content, file.ContentType, file.FileName);
         });
+        // The customer's own vault (022): documents they keep with us; no employee can open them.
+        api.MapGet("/vault", async (string? q, string? from, string? to, string? category, bool? trash, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+            Results.Ok(await vault.ListAsync(Current(c).Id, q, from, to, category, trash == true, ct)));
+        api.MapGet("/vault/categories", async (HttpContext c, CustomerVaultService vault, CancellationToken ct) => Results.Ok(await vault.CategoriesAsync(Current(c).Id, ct)));
+        api.MapGet("/vault/usage", async (HttpContext c, CustomerVaultService vault, CancellationToken ct) => Results.Ok(await vault.UsageAsync(Current(c).Id, ct)));
+        api.MapPost("/vault", async (HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        {
+            var form = await c.Request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file is null || file.Length == 0 || file.Length > CustomerVaultService.MaxFileBytes)
+                throw new ArgumentException("Chọn tệp có nội dung, tối đa 20 MB.");
+            await using var stream = new MemoryStream();
+            await file.CopyToAsync(stream, ct);
+            return Results.Ok(await vault.UploadAsync(Current(c).Id, file.FileName, stream.ToArray(), form["title"], form["note"], form["category"], form["expiresOn"], ct));
+        }).WithMetadata(new RequestSizeLimitAttribute(21 * 1024 * 1024));
+        api.MapPut("/vault/{id:long}", async (long id, CustomerVaultEditInput input, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.UpdateAsync(Current(c).Id, id, new CustomerVaultEdit(input.Title, input.Note, input.Category, input.ExpiresOn, input.RemindDays), ct); return Results.NoContent(); });
+        api.MapDelete("/vault/{id:long}", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.TrashAsync(Current(c).Id, id, ct); return Results.NoContent(); });
+        api.MapPost("/vault/{id:long}/restore", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.RestoreAsync(Current(c).Id, id, ct); return Results.NoContent(); });
+        api.MapDelete("/vault/trash/{id:long}", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.PurgeAsync(Current(c).Id, id, ct); return Results.NoContent(); });
+        api.MapPost("/vault/{id:long}/keywords", async (long id, CustomerVaultKeywordInput input, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.AddKeywordAsync(Current(c).Id, id, input.Type, input.Value, ct); return Results.NoContent(); });
+        api.MapDelete("/vault/{id:long}/keywords/{keywordId:long}", async (long id, long keywordId, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.RemoveKeywordAsync(Current(c).Id, id, keywordId, ct); return Results.NoContent(); });
+        api.MapGet("/vault/{id:long}/file", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        {
+            var file = await vault.OpenAsync(Current(c).Id, id, c.Request.Headers["X-File-Key"].FirstOrDefault(), ct);
+            c.Response.Headers.CacheControl = "no-store";
+            return Results.File(file.Content, file.ContentType, file.FileName);
+        });
+        api.MapPost("/vault/{id:long}/reread", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+        { await vault.RereadAsync(Current(c).Id, id, c.Request.Headers["X-File-Key"].FirstOrDefault(), ct); return Results.NoContent(); });
+        api.MapPost("/vault/{id:long}/email", async (long id, CustomerVaultEmailInput input, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
+            Results.Ok(new { sent = await vault.EmailAsync(Current(c).Id, id, c.Request.Headers["X-File-Key"].FirstOrDefault(), input.Recipients, input.Note, ct) }));
         api.MapGet("/file-key", async (HttpContext c, CustomerScanService scans, CancellationToken ct) => Results.Ok(await scans.KeyStatusAsync(Current(c).Id, ct)));
         api.MapPost("/file-key/code", async (CustomerKeyCodeInput input, HttpContext c, CustomerScanService scans, CancellationToken ct) =>
             Results.Ok(new { sentTo = await scans.SendKeyCodeAsync(Current(c).Id, input.Password, ct) }));
@@ -189,10 +230,11 @@ public static class CustomerPortalEndpoints
             var customer = Current(c);
             return Results.Ok(await s.CreateCustomerTicketAsync(0, "", "", TicketId(customer.Id), customer.Name, input, ct));
         });
-        api.MapPost("/support/tickets/{id:int}/messages", async (int id, CustomerReplyTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+        // Not satisfied with the result: the customer reopens their closed ticket with a reason.
+        api.MapPost("/support/tickets/{id:int}/reopen", async (int id, TicketReopenInput input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
         {
             var customer = Current(c);
-            return await s.AddCustomerMessageAsync(id, 0, "", "", TicketId(customer.Id), customer.Name, input, ct) is { } m ? Results.Ok(m) : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ.");
+            return await s.ReopenByCustomerAsync(id, TicketId(customer.Id), customer.Name, input.Reason, ct) is { } t ? Results.Ok(t) : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ.");
         });
         api.MapGet("/notifications", async (string? status, int? limit, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
         {
@@ -223,10 +265,14 @@ public static class CustomerPortalEndpoints
     public sealed record CustomerEmailCodeInput(string? Password, string? NewEmail);
     public sealed record CustomerForgotInput(string? Phone);
     public sealed record CustomerKeyCodeInput(string? Password);
+    public sealed record CustomerVaultEditInput(string? Title, string? Note, string? Category, string? ExpiresOn, int? RemindDays);
+    public sealed record CustomerVaultKeywordInput(string? Type, string? Value);
+    public sealed record CustomerVaultEmailInput(List<string?>? Recipients, string? Note);
     public sealed record CustomerSetKeyInput(string? Password, string? Code, string? NewKey);
     public sealed record CustomerChangeKeyInput(string? CurrentKey, string? NewKey);
     public sealed record CustomerResetInput(string? Phone, string? Code, string? NewPassword);
     public sealed record CustomerEmailConfirmInput(string? Code);
     /// <summary>The ticket service (from main) keys people by int.</summary>
     internal static int TicketId(long id) => checked((int)id);
+    public sealed record TicketReopenInput(string? Reason);
 }

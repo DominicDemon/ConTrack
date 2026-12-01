@@ -4,12 +4,17 @@ using System.Text.Json.Nodes;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
+using ContractDocumentFileRoles = ContractManagement.Domain.Internal.Scans.ContractDocumentFileRoles;
+using SignedEvidenceStatus = ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
-public sealed class InternalRepository(MasterDbContext db, InternalTemplateStorage storage, InternalWordTemplates? word = null) : IInternalRepository
+public sealed class InternalRepository(MasterDbContext db, InternalTemplateStorage storage, InternalWordTemplates? word = null,
+    IConfiguration? configuration = null, IHostEnvironment? environment = null) : IInternalRepository
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string SnapshotKey = "__draft.v1";
@@ -53,7 +58,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             else
                 permissions = permissions.Append("ticket.handle").Distinct().ToArray();
         }
-        else
+        else if (!CanUseLocalSupport(employee.EmployeeUsername))
         {
             permissions = permissions.Where(p => p != "ticket.handle" && p != "ticket.manage.all").Distinct().ToArray();
         }
@@ -61,30 +66,57 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         return new(id, employee.EmployeeDisplayName, employee.EmployeeUsername, permissions, employee.EmployeeMustChangePassword,
             departmentRow?.DepartmentName, isManager || isSysAdmin);
     }
-    public async Task<List<TemplateDefinition>> Templates(CancellationToken ct)
+    private bool CanUseLocalSupport(string username) =>
+        environment?.IsDevelopment() == true &&
+        (configuration?["LocalTesting:SupportUsers"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(username, StringComparer.OrdinalIgnoreCase);
+
+    public Task<List<TemplateDefinition>> Templates(CancellationToken ct) => TemplateLibrary(false, ct);
+    public Task<List<TemplateDefinition>> TemplateLibrary(bool allTypes, CancellationToken ct) => TemplateLibrary(allTypes, ct, null);
+
+    internal async Task<List<TemplateDefinition>> TemplateLibrary(bool allTypes, CancellationToken ct, long? editorTemplateId)
     {
-        var templates = await db.ContractTemplates.AsNoTracking().Where(t => t.IsActive && t.ContractTemplateDocumentType == 1).ToListAsync(ct);
+        // Every document type (contract, appendix, handover record, receipt, payment request): drafts are made from any of them.
+        var templates = await db.ContractTemplates.AsNoTracking()
+            .Where(t => t.IsActive && (!editorTemplateId.HasValue || t.ContractTemplateId == editorTemplateId.Value))
+            .ToListAsync(ct);
+        _ = allTypes;
         var result = new List<TemplateDefinition>();
         foreach (var t in templates)
         {
             var id = t.ContractTemplateId;
             var file = await db.FileStorages.AsNoTracking().Where(f => f.FileStorageObjecttype == "INTERNAL_TEMPLATE" && f.FileStorageObjectid == id)
                 .OrderByDescending(f => f.FileStorageFileid).FirstOrDefaultAsync(ct);
-            if (file is not null) { result.Add(DraftCompletionPolicy.UpgradeTemplate((await storage.Read(file, ct)) with { Name = t.ContractTemplateName })); continue; }
+            // The table's type wins over the stored definition, which older files wrote without one (read back as 1).
+            if (file is not null)
+            {
+                var stored = await storage.Read(file, ct);
+                // Hành chính changes which fields are required on the template page (CONTRACT_TEMPLATE_FIELDS); the row wins over the stored file.
+                var flags = (await db.ContractTemplateFields.AsNoTracking().Where(f => f.ContractTemplateId == id && f.ContractTemplateFieldDataType != "TERM")
+                    .Select(f => new { f.ContractTemplateFieldKey, f.IsRequired }).ToListAsync(ct))
+                    .GroupBy(f => f.ContractTemplateFieldKey).ToDictionary(g => g.Key, g => g.Last().IsRequired);
+                var fields = stored.Fields.Select(f => flags.TryGetValue(f.Key, out var required) ? f with { Required = required } : f).ToList();
+                fields.AddRange(DraftCompletionPolicy.PartyFields.Where(f => flags.ContainsKey(f.Key) && fields.All(x => x.Key != f.Key)).Select(f => f with { Required = flags[f.Key] }));
+                result.Add(DraftCompletionPolicy.UpgradeTemplate(stored with { Name = t.ContractTemplateName, DocumentType = t.ContractTemplateDocumentType,
+                    PrintFormat = stored.WordStorageKey is null ? ContractFormatSettings.Parse(t.PrintFormatJson) : ContractFormatSettings.ForWord(t.PrintFormatJson), ParentTemplateId = t.ParentTemplateId, Fields = fields }));
+                continue;
+            }
             // An uploaded template whose definition file is missing is skipped, as before; only SQL-defined templates have no stored files.
             if (await db.FileStorages.AnyAsync(f => f.FileStorageObjecttype.StartsWith("INTERNAL_TEMPLATE") && f.FileStorageObjectid == id, ct)) continue;
-            if (await FromDatabase(t, ct) is { } defined) result.Add(DraftCompletionPolicy.UpgradeTemplate(defined));
+            if (await FromDatabase(t, ct, allowEmpty: editorTemplateId.HasValue) is { } defined) result.Add(DraftCompletionPolicy.UpgradeTemplate(defined with { PrintFormat = ContractFormatSettings.Parse(t.PrintFormatJson), DocumentType = t.ContractTemplateDocumentType, ParentTemplateId = t.ParentTemplateId }));
         }
-        return result;
+        // Each template carries its type's sending rule; a draft made from it keeps that rule in its snapshot.
+        var rules = await DocumentCategories.Rules(db, ct);
+        return result.Select(t => t with { Rule = rules.GetValueOrDefault(t.DocumentType) }).ToList();
     }
     /// <summary>Database first: a template written by SQL (Artifacts/Database/Master/010-demo-template.sql) is CONTRACT_TEMPLATE plus
     /// CONTRACT_TEMPLATE_FIELDS; rows with data type TERM are its terms in id order (label = title, extra_options = default content).</summary>
-    private async Task<TemplateDefinition?> FromDatabase(ContractTemplate t, CancellationToken ct)
+    private async Task<TemplateDefinition?> FromDatabase(ContractTemplate t, CancellationToken ct, bool allowEmpty)
     {
         var rows = await db.ContractTemplateFields.AsNoTracking().Where(f => f.ContractTemplateId == t.ContractTemplateId)
             .OrderBy(f => f.ContractTemplateFieldId).ToListAsync(ct);
         var terms = rows.Where(f => f.ContractTemplateFieldDataType == "TERM").Select(f => new DraftTerm(f.ContractTemplateFieldKey, f.ContractTemplateFieldLabel, f.ExtraOptions ?? "")).ToList();
-        if (terms.Count == 0) return null;
+        if (terms.Count == 0 && !allowEmpty) return null;
         var fields = rows.Where(f => f.ContractTemplateFieldDataType != "TERM")
             .Select(f => new DraftField(f.ContractTemplateFieldKey, f.ContractTemplateFieldLabel, f.IsRequired, f.ContractTemplateFieldDataType)).ToList();
         return new(t.ContractTemplateId, t.ContractTemplateName, $"db-{(t.UpdatedDate ?? t.CreatedDate).Ticks}", true, fields, terms);
@@ -97,8 +129,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (string.IsNullOrEmpty(name) || name.Length > 500)
             throw new ArgumentException("Tên mẫu phải có từ 1 đến 500 ký tự.");
         var template = await db.ContractTemplates.SingleOrDefaultAsync(
-            t => t.ContractTemplateId == id && t.IsActive && t.ContractTemplateDocumentType == 1, ct)
-            ?? throw new InternalAppException(404, "Không tìm thấy mẫu hợp đồng đang hoạt động.");
+            t => t.ContractTemplateId == id && t.IsActive, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang hoạt động.");
         if (template.ContractTemplateName == name) return name;
 
         var now = DateTime.UtcNow;
@@ -117,6 +149,150 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         template.UpdatedDate = now;
         await db.SaveChangesAsync(ct);
         return name;
+    }
+
+    /// <summary>
+    /// Takes a template out of use. Drafts and signed documents keep their own snapshot of it, so the row and its files stay
+    /// (they are the history of what was used); the template only leaves the template list and the draft editor.
+    /// </summary>
+    public async Task DeleteTemplate(long id, InternalUser actor, CancellationToken ct)
+    {
+        if (!actor.CanManageTemplates)
+            throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang hoạt động.");
+        var now = DateTime.UtcNow;
+        db.AuditLogs.Add(new AuditLog
+        {
+            ActionType = "DELETE_TEMPLATE",
+            EntityName = "CONTRACT_TEMPLATE",
+            EntityId = id.ToString(),
+            ActorType = "EMPLOYEE",
+            ActorId = actor.Id,
+            CreatedAt = now,
+            OldData = JsonSerializer.Serialize(new { name = template.ContractTemplateName, documentType = template.ContractTemplateDocumentType, isActive = true }, Json),
+            NewData = JsonSerializer.Serialize(new { isActive = false }, Json)
+        });
+        template.IsActive = false;
+        template.UpdatedDate = now;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The template library: every template of every type, hidden ones included, with its parent and how often it is used.</summary>
+    public async Task<List<TemplateSummary>> TemplateLibrary(CancellationToken ct)
+    {
+        var rows = await db.ContractTemplates.AsNoTracking().OrderByDescending(t => t.ContractTemplateId).ToListAsync(ct);
+        var words = await db.FileStorages.AsNoTracking().Where(f => f.FileStorageObjecttype == "INTERNAL_TEMPLATE_WORD")
+            .Select(f => f.FileStorageObjectid).Distinct().ToListAsync(ct);
+        var used = await db.ContractDocuments.AsNoTracking().GroupBy(d => d.ContractTemplateId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var names = rows.ToDictionary(t => t.ContractTemplateId, t => t.ContractTemplateName);
+        var fieldRows = (await db.ContractTemplateFields.AsNoTracking().Where(f => f.ContractTemplateFieldDataType != "TERM")
+            .OrderBy(f => f.ContractTemplateFieldId).ToListAsync(ct)).ToLookup(f => f.ContractTemplateId);
+        return rows.Select(t => new TemplateSummary(t.ContractTemplateId, t.ContractTemplateName, t.ContractTemplateDocumentType,
+            t.ParentTemplateId, t.ParentTemplateId is long p ? names.GetValueOrDefault(p) : null, t.IsActive, words.Contains(t.ContractTemplateId),
+            rows.Count(c => c.ParentTemplateId == t.ContractTemplateId), used.GetValueOrDefault(t.ContractTemplateId), t.CreatedDate, t.UpdatedDate,
+            TemplateFields(fieldRows[t.ContractTemplateId]))).ToList();
+    }
+
+    /// <summary>The template's own field rows, plus the party fields every document has (UpgradeTemplate) when it has no row for them.</summary>
+    private static List<TemplateFieldOption> TemplateFields(IEnumerable<ContractTemplateField> rows)
+    {
+        var own = rows.Select(f => new TemplateFieldOption(f.ContractTemplateFieldKey, f.ContractTemplateFieldLabel, f.IsRequired)).ToList();
+        return own.Concat(DraftCompletionPolicy.PartyFields.Where(f => own.All(x => x.Key != f.Key)).Select(f => new TemplateFieldOption(f.Key, f.Label, f.Required))).ToList();
+    }
+
+    /// <summary>Name, document type and parent of a template; its Word content is replaced through the Word preview and activation.</summary>
+    public async Task<TemplateSummary> UpdateTemplate(long id, TemplateInfoInput input, InternalUser actor, CancellationToken ct)
+    {
+        if (!actor.CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
+        var name = input.Name?.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 500) throw new ArgumentException("Tên mẫu phải có từ 1 đến 500 ký tự.");
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang dùng.");
+        await TemplateHierarchy.Validate(db, id, input.DocumentType, input.ParentTemplateId, ct);
+        var now = DateTime.UtcNow;
+        db.AuditLogs.Add(new AuditLog
+        {
+            ActionType = "UPDATE_TEMPLATE", EntityName = "CONTRACT_TEMPLATE", EntityId = id.ToString(), ActorType = "EMPLOYEE", ActorId = actor.Id, CreatedAt = now,
+            OldData = JsonSerializer.Serialize(new { name = template.ContractTemplateName, documentType = template.ContractTemplateDocumentType, parentTemplateId = template.ParentTemplateId }, Json),
+            NewData = JsonSerializer.Serialize(new { name, documentType = input.DocumentType, parentTemplateId = input.ParentTemplateId }, Json)
+        });
+        template.ContractTemplateName = name;
+        template.ContractTemplateDocumentType = input.DocumentType;
+        template.ParentTemplateId = input.ParentTemplateId;
+        if (input.RequiredFields is { } required)
+        {
+            // Documents already made keep the flags of their own snapshot; new ones take these.
+            var keys = required.ToHashSet(StringComparer.Ordinal);
+            var rows = await db.ContractTemplateFields.Where(f => f.ContractTemplateId == id && f.ContractTemplateFieldDataType != "TERM").ToListAsync(ct);
+            if (keys.Any(k => rows.All(r => r.ContractTemplateFieldKey != k) && DraftCompletionPolicy.PartyFields.All(f => f.Key != k)))
+                throw new ArgumentException("Có trường không thuộc mẫu này.");
+            foreach (var row in rows) row.IsRequired = keys.Contains(row.ContractTemplateFieldKey);
+            // A party field the template has no row for is stored once it is given its own flag.
+            foreach (var party in DraftCompletionPolicy.PartyFields.Where(f => rows.All(r => r.ContractTemplateFieldKey != f.Key) && keys.Contains(f.Key) != f.Required))
+                db.ContractTemplateFields.Add(new() { ContractTemplateId = id, ContractTemplateFieldKey = party.Key, ContractTemplateFieldLabel = party.Label,
+                    ContractTemplateFieldDataType = party.DataType, IsRequired = keys.Contains(party.Key) });
+        }
+        template.UpdatedDate = now;
+        template.ModifiedEmployeeId = checked((int)actor.Id);
+        await db.SaveChangesAsync(ct);
+        return (await TemplateLibrary(ct)).Single(t => t.Id == id);
+    }
+
+    /// <summary>Puts a hidden template back in the template list and the draft editor.</summary>
+    public async Task<TemplateSummary> RestoreTemplate(long id, InternalUser actor, CancellationToken ct)
+    {
+        if (!actor.CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && !t.IsActive, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đã ẩn.");
+        // A child whose parent is hidden comes back attached: the parent check would refuse it, so only the type is checked.
+        TemplateHierarchy.ValidateType(template.ContractTemplateDocumentType);
+        var now = DateTime.UtcNow;
+        db.AuditLogs.Add(new AuditLog { ActionType = "RESTORE_TEMPLATE", EntityName = "CONTRACT_TEMPLATE", EntityId = id.ToString(),
+            ActorType = "EMPLOYEE", ActorId = actor.Id, CreatedAt = now,
+            OldData = JsonSerializer.Serialize(new { isActive = false }, Json), NewData = JsonSerializer.Serialize(new { isActive = true }, Json) });
+        template.IsActive = true;
+        template.UpdatedDate = now;
+        await db.SaveChangesAsync(ct);
+        return (await TemplateLibrary(ct)).Single(t => t.Id == id);
+    }
+
+    public const string ChildRelation = "ATTACHMENT";
+
+    /// <summary>A child document goes with a contract the actor works on, is made from a child template of that contract's template, for the same customer.</summary>
+    internal async Task CheckChildDocument(long parentId, DraftContent content, InternalUser actor, CancellationToken ct)
+    {
+        var parent = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == parentId && d.TenantId == null, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy hợp đồng cha.");
+        InternalDraftService.RequireAccess(actor, parent.EmployeeId);
+        if (parent.ContractDocumentType != TemplateHierarchy.Contract)
+            throw new ArgumentException("Chỉ gắn văn bản đi kèm vào một hợp đồng.");
+        if (!await db.ContractTemplates.AnyAsync(t => t.ContractTemplateId == content.TemplateId && t.IsActive && t.ParentTemplateId == parent.ContractTemplateId, ct))
+            throw new ArgumentException("Chọn một mẫu con của mẫu hợp đồng này.");
+        if (content.CustomerId != parent.CustomerId)
+            throw new ArgumentException("Văn bản đi kèm phải cùng khách hàng với hợp đồng.");
+    }
+
+    public Task<long?> ParentDocument(long id, CancellationToken ct) => db.ContractDocumentRelations.AsNoTracking()
+        .Where(r => r.ChildDocumentId == id && r.ContractDocumentRelationType == ChildRelation).Select(r => (long?)r.ParentDocumentId).FirstOrDefaultAsync(ct);
+    public async Task<DraftRelations> Related(long id, InternalUser actor, CancellationToken ct)
+    {
+        var document = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy hồ sơ.");
+        InternalDraftService.RequireAccess(actor, document.EmployeeId);
+        var parentId = await db.ContractDocumentRelations.AsNoTracking().Where(r => r.ChildDocumentId == id && r.ContractDocumentRelationType == ChildRelation)
+            .Select(r => (long?)r.ParentDocumentId).FirstOrDefaultAsync(ct);
+        var childIds = await db.ContractDocumentRelations.AsNoTracking().Where(r => r.ParentDocumentId == id && r.ContractDocumentRelationType == ChildRelation)
+            .Select(r => r.ChildDocumentId).ToListAsync(ct);
+        var ids = childIds.Append(parentId ?? 0).ToList();
+        var related = await db.ContractDocuments.AsNoTracking().Where(d => ids.Contains(d.ContractDocumentId))
+            .Select(d => new RelatedDocument(d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, d.ContractDocumentType,
+                d.ContractDocumentStatus, d.ContractTemplateId, d.CreatedDate)).ToListAsync(ct);
+        var childTemplates = document.ContractDocumentType != TemplateHierarchy.Contract ? [] : await db.ContractTemplates.AsNoTracking()
+            .Where(t => t.IsActive && t.ParentTemplateId == document.ContractTemplateId).OrderBy(t => t.ContractTemplateDocumentType).ThenBy(t => t.ContractTemplateName)
+            .Select(t => new ChildTemplateOption(t.ContractTemplateId, t.ContractTemplateName, t.ContractTemplateDocumentType)).ToListAsync(ct);
+        return new(related.SingleOrDefault(d => d.Id == parentId), related.Where(d => childIds.Contains(d.Id)).OrderBy(d => d.CreatedAt).ToList(), childTemplates);
     }
 
     public async Task<List<CustomerOption>> Customers(string? search, CancellationToken ct, long? owner = null)
@@ -160,8 +336,14 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         var contact = CustomerProfile(customer);
         contact.Fields["CUSTOMER_COMPANY"] = b.CustomerBusinessLegalName;
-        contact.Fields["CUSTOMER_ADDRESS"] = b.CustomerBusinessOfficeAddress ?? b.CustomerBusinessHeadOfficeAddress ?? "";
-        contact.Fields["CUSTOMER_CONTACT_NAME"] = b.CustomerBusinessRepresentativeName ?? "";
+        contact.Fields["CUSTOMER_ADDRESS"] = !string.IsNullOrWhiteSpace(b.CustomerBusinessOfficeAddress)
+            ? b.CustomerBusinessOfficeAddress
+            : !string.IsNullOrWhiteSpace(b.CustomerBusinessHeadOfficeAddress)
+                ? b.CustomerBusinessHeadOfficeAddress
+                : (customer.CustomerAddress ?? "");
+        contact.Fields["CUSTOMER_CONTACT_NAME"] = !string.IsNullOrWhiteSpace(b.CustomerBusinessRepresentativeName)
+            ? b.CustomerBusinessRepresentativeName
+            : customer.CustomerDisplayName;
         contact.Fields["CUSTOMER_CONTACT_PHONE"] = b.CustomerBusinessPhone ?? customer.CustomerPersonalPhone;
         contact.Fields["CUSTOMER_EMAIL"] = b.CustomerBusinessEmail ?? customer.CustomerEmail ?? "";
         contact.Fields["CUSTOMER_TAX_CODE"] = b.CustomerBusinessCompanyTaxIdentifier;
@@ -205,6 +387,12 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (email.Length > 0 && !System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new ArgumentException("Email không hợp lệ.");
         var company = InternalDraftPolicy.Text(input.Company, 1000);
         var tax = InternalDraftPolicy.Text(input.TaxCode, 20);
+        if (input.PartyType is not (null or InternalDraftPolicy.Person or InternalDraftPolicy.Business))
+            throw new ArgumentException("Chọn loại khách hàng: Cá nhân hoặc Doanh nghiệp.");
+        if (input.PartyType == InternalDraftPolicy.Person && (company.Length > 0 || tax.Length > 0))
+            throw new ArgumentException("Hồ sơ cá nhân không nhận thông tin pháp nhân khi tạo.");
+        if (input.PartyType == InternalDraftPolicy.Business && (company.Length == 0 || tax.Length == 0))
+            throw new ArgumentException("Nhập tên pháp lý và mã số thuế doanh nghiệp.");
         if (company.Length > 0 && tax.Length == 0) throw new ArgumentException("Thông tin doanh nghiệp cần mã số thuế.");
         if (await db.Customers.AnyAsync(c => c.CustomerPersonalPhone == phone || c.CustomerDisplayName == name || (email != "" && c.CustomerEmail == email), ct))
             throw new InternalAppException(409, "Khách hàng đã có trong hệ thống (trùng tên, SĐT hoặc email). Không thấy trong danh sách của bạn thì liên hệ Phòng Hành Chính - Pháp Chế để được chuyển khách.");
@@ -218,13 +406,21 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             customer.CustomerPasswordHash = new PasswordHasher<Customer>().HashPassword(customer, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
             db.Customers.Add(customer);
             await db.SaveChangesAsync(ct);
-            if (company.Length > 0) db.CustomerBusinesses.Add(new CustomerBusiness { CustomerId = customer.CustomerId,
-                CustomerBusinessLegalName = company, CustomerBusinessCompanyTaxIdentifier = tax, CustomerBusinessOfficeAddress = customer.CustomerAddress,
-                CreatedAt = DateTime.UtcNow, CreatedBy = actor });
+            CustomerBusiness? business = null;
+            if (company.Length > 0)
+            {
+                business = new CustomerBusiness { CustomerId = customer.CustomerId,
+                    CustomerBusinessLegalName = company, CustomerBusinessCompanyTaxIdentifier = tax, CustomerBusinessOfficeAddress = customer.CustomerAddress,
+                    CustomerBusinessRepresentativeName = input.PartyType == InternalDraftPolicy.Business ? name : null,
+                    CreatedAt = DateTime.UtcNow, CreatedBy = actor };
+                db.CustomerBusinesses.Add(business);
+            }
             db.AuditLogs.Add(new AuditLog { ActionType = "CREATE", EntityName = "CUSTOMER", EntityId = customer.CustomerId.ToString(), ActorType = "EMPLOYEE", ActorId = actor, CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return (await Customer(customer.CustomerId, ct))!;
+            return input.PartyType == InternalDraftPolicy.Business && business is not null
+                ? BusinessProfile(customer, business).Customer with { BusinessId = business.CustomerBusinessId }
+                : CustomerProfile(customer);
         });
     }
     public Task<List<ProductOption>> Products(string? search, CancellationToken ct) => db.Products.AsNoTracking()
@@ -275,7 +471,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 DraftValidation.Recheck(content);
             return new DraftSummary(x.d.ContractDocumentId, x.d.ContractDocumentCode!, x.d.ContractDocumentName,
             x.CustomerDisplayName, x.d.EmployeeId, x.EmployeeDisplayName, x.d.UpdatedDate ?? x.d.CreatedDate,
-            content.MissingFields.Count, x.d.ContractDocumentStatus, x.Latest); }).ToList();
+            content.MissingFields.Count, x.d.ContractDocumentStatus, x.Latest, x.d.ContractTemplateId, x.d.ContractDocumentType); }).ToList();
     }
     /// <summary>Documents whose current version's snapshot is of the given party type (all when party is null).</summary>
     private IQueryable<ContractDocument> OfParty(string? party) => party == null ? db.ContractDocuments.AsNoTracking()
@@ -295,7 +491,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                     || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(search))
                     || c.CustomerDisplayName.Contains(search))
             orderby d.UpdatedDate ?? d.CreatedDate descending
-            select new { d, e.EmployeeDisplayName, c.CustomerDisplayName, v.ContractVersionVersionNo,
+            select new { d, e.EmployeeDisplayName, c.CustomerDisplayName, v.ContractVersionId, v.ContractVersionVersionNo,
                 v.ContractVersionIslocked, v.ContractVersionTotalamount, v.ContractVersionCurrencycode,
                 v.ContractVersionEffectiveDate, v.ContractVersionExpireDate };
         var rows = await query.Take(Math.Clamp(limit, 1, 5000)).ToListAsync(ct);
@@ -305,15 +501,26 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             .GroupBy(s => s.ContractDocumentId)
             .Select(g => new { Id = g.Key, Count = g.Count(), LastSignedAt = g.Max(x => x.ContractElectronicSignedat) })
             .ToDictionaryAsync(x => x.Id, ct);
+        // The schedule of each contract's current version: amounts, which were received (status 1) and when they fall due.
+        var versionIds = rows.Select(x => x.ContractVersionId).ToArray();
+        var schedule = (await db.ContractPaymentMilestones.AsNoTracking().Where(m => versionIds.Contains(m.ContractVersionId))
+            .Select(m => new { m.ContractVersionId, Amount = m.ContractPaymentMilestoneAmount, Paid = m.ContractPaymentMilestonePaymentstatus == 1,
+                PaidAt = m.ContractPaymentMilestonePaidat, Due = m.ContractPaymentMilestoneDuedate }).ToListAsync(ct)).ToLookup(m => m.ContractVersionId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         return rows.Select(x =>
         {
             signatures.TryGetValue(x.d.ContractDocumentId, out var signing);
+            var items = schedule[x.ContractVersionId].ToList();
+            var payments = items.Count == 0 ? ArchivePayments.None : new ArchivePayments(items.Count, items.Count(m => m.Paid),
+                items.Sum(m => m.Amount), items.Where(m => m.Paid).Sum(m => m.Amount), items.Where(m => !m.Paid && m.Due < today).Sum(m => m.Amount),
+                items.Where(m => !m.Paid && m.Due != null).Min(m => m.Due), items.Max(m => m.PaidAt),
+                items.Where(m => m.Paid && m.PaidAt != null).Select(m => new ArchiveReceipt(m.Amount, m.PaidAt!.Value)).ToList());
             return new ContractArchiveEntry(x.d.ContractDocumentId, x.d.ContractDocumentCode ?? "",
                 x.d.ContractDocumentName, x.CustomerDisplayName, x.d.EmployeeId, x.EmployeeDisplayName,
                 x.d.CreatedDate, x.d.UpdatedDate ?? x.d.CreatedDate, x.d.ContractDocumentStatus, x.ContractVersionVersionNo,
                 x.ContractVersionIslocked, signing?.Count ?? 0, signing?.LastSignedAt,
                 x.ContractVersionTotalamount, x.ContractVersionCurrencycode,
-                x.ContractVersionEffectiveDate, x.ContractVersionExpireDate);
+                x.ContractVersionEffectiveDate, x.ContractVersionExpireDate) { Payments = payments };
         }).ToList();
     }
     public async Task<List<SigningMonitorEntry>> SigningMonitor(string? search, int? status, CancellationToken ct, string? partyType = null)
@@ -456,6 +663,38 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             version?.ContractVersionVersionNo ?? 0, version?.ContractVersionIslocked ?? false, version?.ContractVersionSnapshothash,
             events, signers, artifacts);
     }
+    internal static bool ResolveOfficeOrigin(bool? snapshotOrigin, string? creationAudit)
+    {
+        if (snapshotOrigin is { } origin) return origin;
+        if (string.IsNullOrWhiteSpace(creationAudit)) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(creationAudit);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("officeOrigin", out var source)
+                && source.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    internal static async Task<bool> IsOfficeOrigin(DraftContent content, long documentId, MasterDbContext db, CancellationToken ct)
+    {
+        if (content.OfficeOrigin is { } origin) return origin;
+        var creationAudit = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.EntityName == "CONTRACT_DOCUMENTS" && a.ActionType == "CREATE" && a.EntityId == documentId.ToString())
+            .OrderBy(a => a.AuditLogId).Select(a => a.NewData).FirstOrDefaultAsync(ct);
+        return ResolveOfficeOrigin(null, creationAudit);
+    }
+
+    internal static string? OfficeSendBlockedReason(DraftContent content, int status, string? latestReview, bool locked, string? phone, string? email)
+    {
+        if (ContractReviewPolicy.CanSend(status, latestReview, locked, 0) is { } stateReason) return stateReason;
+        if (content.ExpireDate is null || content.EffectiveDate > content.ExpireDate) return "Kiểm tra thời hạn hợp đồng.";
+        if (content.FormatVersion < 2 || content.TemplateSnapshot is null) return "Mở và lưu lại nháp trước khi gửi khách.";
+        if (DraftValidation.SendIssues(content).Count > 0) return "Còn thiếu thông tin bắt buộc.";
+        if (ReviewLink.ContactPhone(content.Fields, phone) is null) return "Khách hàng chưa có số điện thoại hợp lệ.";
+        return ReviewLink.ContactEmail(content.Fields, email) is null ? "Nhập email khách hàng trong hợp đồng để gửi link xem." : null;
+    }
     public async Task<DraftRecord?> Draft(long id, CancellationToken ct)
     {
         var d = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null, ct);
@@ -469,10 +708,22 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         var latest = await db.ContractReviewRequests.AsNoTracking().Where(r => r.ContractDocumentId == id).OrderByDescending(r => r.ContractReviewRequestId)
             .Select(r => r.ContractReviewRequestStatus).FirstOrDefaultAsync(ct);
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, Json)!;
+        if (content.TemplateSnapshot is { WordStorageKey: null, PrintFormat: null } legacyTemplate)
+            content.TemplateSnapshot = legacyTemplate with { PrintFormat = await ContractFormatSettings.Read(db, content.TemplateId, ct) };
+        if (ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked)
+            && content.TemplateSnapshot is { WordStorageKey: not null, PrintFormat: null } legacyWord)
+        {
+            var json = await db.ContractTemplates.Where(t => t.ContractTemplateId == content.TemplateId)
+                .Select(t => t.PrintFormatJson).FirstOrDefaultAsync(ct);
+            content.TemplateSnapshot = legacyWord with { PrintFormat = ContractFormatSettings.ForWord(json) };
+        }
+        content.OfficeOrigin = await IsOfficeOrigin(content, id, db, ct);
         if (!v.ContractVersionIslocked) DraftValidation.Recheck(content);
         var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone);
         var internallyApproved = await db.ContractApprovalRequests.AnyAsync(a => a.ContractDocumentId == id && a.ContractVersionId == v.ContractVersionId && (a.InternalStage == "APPROVED" || a.InternalStage == "DIRECTOR"), ct);
-        var blocked = !internallyApproved ? "Cần Hành chính duyệt trước khi gửi khách." : ContractReviewPolicy.CanSend(d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? ContractDocumentStatus.Draft : d.ContractDocumentStatus, latest, d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? false : v.ContractVersionIslocked, content.MissingFields.Count)
+        var blocked = content.OfficeOrigin == true
+            ? OfficeSendBlockedReason(content, d.ContractDocumentStatus, latest, v.ContractVersionIslocked, customer.CustomerPersonalPhone, customer.CustomerEmail)
+            : !internallyApproved ? "Cần Hành chính duyệt trước khi gửi khách." : ContractReviewPolicy.CanSend(d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? ContractDocumentStatus.Draft : d.ContractDocumentStatus, latest, d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? false : v.ContractVersionIslocked, content.MissingFields.Count)
             ?? (phone is null ? "Khách hàng chưa có số điện thoại hợp lệ." : null)
             ?? (ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail) is null ? "Nhập email khách hàng trong hợp đồng để gửi link xem." : null);
         var carried = await (from comment in db.ContractNegotiationComments.AsNoTracking()
@@ -481,29 +732,41 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             where comment.ContractDocumentId == id && comment.ContractVersionId == v.ContractVersionId && comment.ContractNegotiationCommentCarriedforwardfromcommentid != null
             select new CarriedDraftComment(comment.ContractNegotiationCommentId, term == null ? null : term.ContractTermTermcode, comment.ContractNegotiationCommentContent,
                 comment.ContractNegotiationCommentCarriedforwardfromcommentid, comment.ContractNegotiationCommentCarriedforwardfromversionid, comment.ContractNegotiationCommentState == 1)).ToListAsync(ct);
+        var paperEvidencePending = content.PartyType == "BUSINESS" && d.ContractDocumentStatus == ContractDocumentStatus.PendingSignature
+            && await (from file in db.ContractDocumentFiles
+                      join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
+                      where file.ContractDocumentId == id && file.ContractVersionId == v.ContractVersionId
+                          && file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+                          && evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
+                      select evidence.ContractSignedEvidenceId).AnyAsync(ct);
+        var renewalSource = await (from rel in db.ContractDocumentRelations
+            join origin in db.ContractDocuments on rel.ParentDocumentId equals origin.ContractDocumentId
+            where rel.ChildDocumentId == id && rel.ContractDocumentRelationType == "RENEWAL"
+            select new { origin.ContractDocumentId, origin.ContractDocumentCode }).FirstOrDefaultAsync(ct);
         return new(id, d.ContractDocumentCode!, d.EmployeeId, name, Convert.ToBase64String(d.RowVersion), Convert.ToBase64String(v.ContractVersionRowversion),
             d.UpdatedDate ?? d.CreatedDate, content, d.ContractDocumentStatus, v.ContractVersionVersionNo, v.ContractVersionIslocked,
             ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked), customer.CustomerDisplayName,
-            PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried, await ReviewData.HasAccount(db, d.CustomerId, ct));
+            PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried,
+            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode);
     }
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct)
     {
+        request.Content.UseTimesNewRoman = true;
         string? wordKey = null;
         byte[]? edited = null;
         try
         {
-            if (request.WordPreviewToken is { } token)
+            if (request.WordPreviewToken != null || (!id.HasValue && request.RenewalSourceId.HasValue && request.Content.TemplateSnapshot?.WordStorageKey != null))
             {
                 var source = request.Content.TemplateSnapshot ?? throw new ArgumentException("Thiếu mẫu Word.");
-                edited = word!.ReviewedDocument(token, actor.Id, source, id, request.Content);
+                edited = request.WordPreviewToken is { } token ? word!.ReviewedDocument(token, actor.Id, source, id, request.Content) : await word!.ReadWord(source, ct);
                 wordKey = Guid.NewGuid().ToString("N") + ".docx";
                 var terms = InternalWordTemplates.Sections(InternalWordDocument.Blocks(edited));
                 if (terms.Count > 100) throw new ArgumentException("Nội dung vượt quá giới hạn 100 điều khoản.");
                 request.Content.Terms = terms;
                 request.Content.TemplateSnapshot = source with { WordStorageKey = wordKey, WordSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(edited)), Terms = terms };
                 DraftValidation.Recheck(request.Content);
-                Directory.CreateDirectory(storage.Root);
-                await File.WriteAllBytesAsync(Path.Combine(storage.Root, wordKey), edited, ct);
+                await storage.WriteAsync(Path.Combine(storage.Root, wordKey), edited, ct);
             }
             return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
@@ -511,9 +774,12 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
                 var now = DateTime.UtcNow;
                 var content = request.Content;
+                content.OfficeOrigin = actor.CanCheck && !actor.CanWrite;
                 ContractDocument document;
                 ContractVersion version;
                 string? oldData = null;
+                if (request.RenewalSourceId == null && content.TemplateSnapshot is { WordStorageKey: null } template)
+                    content.TemplateSnapshot = template with { PrintFormat = await ContractFormatSettings.Read(db, content.TemplateId, ct) };
                 var serialized = JsonSerializer.Serialize(content, Json);
                 var commentTerms = new Dictionary<long, string>();
                 var pendingComments = new List<ContractNegotiationComment>();
@@ -528,8 +794,13 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                         throw new InternalAppException(409, "Nháp đã được người khác sửa. Tải lại bản mới trước khi lưu.");
                     var values = await db.ContractDynamicValues.Where(x => x.ContractDocumentId == id && x.ContractVersionId == version.ContractVersionId).ToListAsync(ct);
                     oldData = values.FirstOrDefault(x => x.FieldKey == SnapshotKey)?.FieldValue;
-                    content.ContractNumber = document.ContractDocumentCode?.StartsWith("HD-", StringComparison.Ordinal) == true
-                        ? document.ContractDocumentCode : null;
+                    var savedContent = oldData == null ? null : JsonSerializer.Deserialize<DraftContent>(oldData, Json);
+                    content.OfficeOrigin = savedContent is not null && await IsOfficeOrigin(savedContent, document.ContractDocumentId, db, ct);
+                    if (savedContent?.TemplateSnapshot?.PrintFormat is { } frozen && savedContent.TemplateId == content.TemplateId && content.TemplateSnapshot is { } currentTemplate)
+                        content.TemplateSnapshot = currentTemplate with { PrintFormat = frozen };
+                    content.NumberingBusinessId = savedContent?.NumberingBusinessId;
+                    content.ContractNumber = savedContent?.ContractNumber ?? (document.ContractDocumentCode?.StartsWith("HD-", StringComparison.Ordinal) == true
+                        ? document.ContractDocumentCode : null);
                     serialized = JsonSerializer.Serialize(content, Json);
                     var contentChanged = oldData is not null && !SameDraftSnapshot(oldData, serialized);
                     if (contentChanged && !ContractVersionNotes.IsWorking(version.ContractVersionChangenote))
@@ -554,7 +825,6 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                         db.ContractVersions.Add(version);
                         await db.SaveChangesAsync(ct);
                         document.ContractDocumentCurrentVersionId = version.ContractVersionId;
-                        await ContractChecklistService.Capture(db, document.ContractTemplateId, version.ContractVersionId, previous.ContractVersionId, ct);
                     }
                     else
                     {
@@ -572,29 +842,54 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 }
                 else
                 {
+                    if (request.RenewalSourceId is long sourceId)
+                    {
+                        var lockName = $"renew-contract-{sourceId}";
+                        await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @rc int; EXEC @rc=sys.sp_getapplock @Resource={lockName}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @rc < 0 THROW 50001, 'Renewal lock unavailable', 1;", ct);
+                        var source = await db.ContractDocuments.SingleAsync(d => d.ContractDocumentId == sourceId && d.TenantId == null, ct);
+                        InternalDraftService.RequireAccess(actor, source.EmployeeId);
+                        if (source.ContractDocumentStatus is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed))
+                            throw new InternalAppException(409, "Trạng thái hợp đồng gốc đã thay đổi.");
+                        if (await (from rel in db.ContractDocumentRelations join child in db.ContractDocuments on rel.ChildDocumentId equals child.ContractDocumentId
+                            where rel.ParentDocumentId == sourceId && rel.ContractDocumentRelationType == "RENEWAL" && child.ContractDocumentStatus != ContractDocumentStatus.Cancelled && child.ContractDocumentStatus != ContractDocumentStatus.Rejected select child).AnyAsync(ct))
+                            throw new InternalAppException(409, "Đã có hồ sơ gia hạn. Mở lại danh sách để xem hồ sơ.");
+                    }
+                    if (request.ParentDocumentId is long parentId) await CheckChildDocument(parentId, content, actor, ct);
                     // The contract register follows Vietnam's calendar, including the New Year boundary.
                     var date = now.AddHours(7);
-                    var allocation = await db.Database.SqlQuery<long>($"EXEC dbo.AllocateContractNumber @contract_year={date.Year}").ToListAsync(ct);
-                    var code = FormattableString.Invariant($"HD-{date:yyyyMMdd}-{allocation.Single():D6}");
+                    var owner = content.NumberingBusinessId ?? 0;
+                    if (content.NumberingBusinessId.HasValue)
+                    {
+                        if (owner <= 0 || owner != content.CustomerBusinessId || content.PartyType != "BUSINESS")
+                            throw new InternalAppException(400, "Quy tắc không khớp pháp nhân đang chọn.");
+                        var rules = new ContractNumberRules(db);
+                        await rules.CheckOwner(owner, content.CustomerId, ct);
+                        if (await rules.Read(owner, ct) == null) throw new InternalAppException(400, "Pháp nhân chưa thiết lập quy tắc.");
+                    }
+                    var numbers = await db.Database.SqlQuery<string>($"EXEC dbo.AllocateFormattedContractNumber @owner={owner}, @day={date.Date}").ToListAsync(ct);
+                    var code = numbers.Single();
                     document = new ContractDocument { CustomerId = content.CustomerId, EmployeeId = actor.Id, ContractTemplateId = content.TemplateId,
-                        ContractDocumentName = content.Name, ContractDocumentCode = code, ContractDocumentType = 1,
+                        ContractDocumentName = content.Name, ContractDocumentCode = code, ContractDocumentType = content.TemplateSnapshot?.DocumentType ?? 1,
                         ContractDocumentStatus = 0, CreatedDate = now };
                     db.ContractDocuments.Add(document);
                     await db.SaveChangesAsync(ct);
+                    if (request.RenewalSourceId is long renewed)
+                        db.ContractDocumentRelations.Add(new ContractDocumentRelation { ParentDocumentId = renewed, ChildDocumentId = document.ContractDocumentId, ContractDocumentRelationType = "RENEWAL", CreatedDate = now });
+                    if (request.ParentDocumentId is long attachedTo)
+                        db.ContractDocumentRelations.Add(new ContractDocumentRelation { ParentDocumentId = attachedTo, ChildDocumentId = document.ContractDocumentId,
+                            ContractDocumentRelationType = ChildRelation, CreatedDate = now });
                     version = new ContractVersion { ContractDocumentId = document.ContractDocumentId, ContractTemplateId = content.TemplateId,
                         ContractVersionVersionNo = 1, ContractVersionCurrencycode = "VND", ContractVersionCreatedDate = now };
                     db.ContractVersions.Add(version);
                     await db.SaveChangesAsync(ct);
                     document.ContractDocumentCurrentVersionId = version.ContractVersionId;
-                    await ContractChecklistService.Capture(db, content.TemplateId, version.ContractVersionId, null, ct);
                 }
                 if (wordKey != null) db.FileStorages.Add(new() { FileStorageObjecttype = "CONTRACT_VERSION", FileStorageObjectid = version.ContractVersionId,
                     FileStorageStoragekey = wordKey, FileStorageSha256 = content.TemplateSnapshot!.WordSha256!, FileStorageContenttype = InternalWordDocument.Mime,
                     FileStorageFilesize = edited!.Length, FileStorageFilename = "hop-dong.docx", FileStorageFilepath = wordKey, FileStorageFiletype = "DOCX",
                     FileStorageUploadedbyemployeeid = actor.Id, FileStorageUploadeddate = now });
                 document.ContractDocumentName = content.Name;
-                content.ContractNumber = document.ContractDocumentCode?.StartsWith("HD-", StringComparison.Ordinal) == true
-                    ? document.ContractDocumentCode : null;
+                if (!id.HasValue) content.ContractNumber = document.ContractDocumentCode;
                 serialized = JsonSerializer.Serialize(content, Json);
                 document.UpdatedDate = now;
                 version.ContractVersionSubtotal = content.Totals.Subtotal; version.ContractVersionTotaldiscount = content.Totals.Discount;
@@ -655,9 +950,27 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     }
 }
 
-public sealed class InternalTemplateStorage(string root)
+/// <summary>
+/// Folder of templates and Word copies of drafts; the signing PDFs live in its sibling "signing" folder. Every file is
+/// written and read through <see cref="WriteAsync"/> and <see cref="ReadAsync"/>, which encrypt at rest when a
+/// <see cref="ContractFileCipher"/> is given (internal host) and pass bytes through otherwise (tests, legacy host).
+/// </summary>
+public sealed class InternalTemplateStorage(string root, ContractFileCipher? cipher = null)
 {
     public string Root { get; } = Path.GetFullPath(root);
+
+    /// <summary>Folder of the contract PDFs of each signing step.</summary>
+    public string SigningRoot => Path.GetFullPath(Path.Combine(Root, "..", "signing"));
+
+    public async Task WriteAsync(string path, byte[] plain, CancellationToken ct)
+    {
+        if (cipher is not null) { await cipher.WriteAsync(path, plain, ct); return; }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, plain, ct);
+    }
+
+    public async Task<byte[]> ReadAsync(string path, CancellationToken ct) =>
+        cipher is not null ? await cipher.ReadAsync(path, ct) : await File.ReadAllBytesAsync(path, ct);
     public static string ResolveRoot(string? configuredRoot, string contentRoot, string assemblyDirectory)
     {
         if (!string.IsNullOrWhiteSpace(configuredRoot))
@@ -676,7 +989,7 @@ public sealed class InternalTemplateStorage(string root)
     public async Task<TemplateDefinition> Read(FileStorage file, CancellationToken ct)
     {
         if (Path.GetFileName(file.FileStorageStoragekey) != file.FileStorageStoragekey) throw new InvalidOperationException("Invalid template storage key.");
-        var bytes = await File.ReadAllBytesAsync(Path.Combine(Root, file.FileStorageStoragekey), ct);
+        var bytes = await ReadAsync(Path.Combine(Root, file.FileStorageStoragekey), ct);
         if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(file.FileStorageSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Template checksum mismatch.");
         return JsonSerializer.Deserialize<TemplateDefinition>(bytes, InternalRepository.Json) ?? throw new InvalidOperationException("Invalid template definition.");
     }

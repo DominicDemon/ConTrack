@@ -173,11 +173,15 @@ public sealed class InternalWordDocument(IConfiguration configuration)
             if (blocks.Count != paragraphs.Count || blocks.Select(b => b.Id).Distinct().Count() != blocks.Count
                 || blocks.Sum(b => b.Text.Length) > 100000)
                 throw new ArgumentException("Danh sách đoạn văn không khớp với file.");
+            var sizeBookmarkId = Roots(doc).SelectMany(r => r.Root.Descendants<BookmarkStart>())
+                .Select(b => int.TryParse(b.Id, out var id) ? id : 0).DefaultIfEmpty().Max();
             for (var i = 0; i < paragraphs.Count; i++)
             {
                 if (blocks[i].Id != paragraphs[i].Block.Id || blocks[i].Text.Length > 20000)
                     throw new ArgumentException("Đoạn văn không hợp lệ.");
                 Replace(paragraphs[i].Paragraph, paragraphs[i].Block.Text, blocks[i].Text);
+                if (blocks[i].Formatting is { Count: > 0 } changes)
+                    ApplyTextFormatting(paragraphs[i].Paragraph, blocks[i].Text.Length, changes, ref sizeBookmarkId);
             }
             if (bodyOrder != null)
             {
@@ -405,6 +409,64 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     }
 
     // Keep unchanged prefix/suffix runs, including their formatting. Replacement inherits the first affected run.
+    private static void ApplyTextFormatting(Paragraph paragraph, int length, List<WordTextFormat> changes, ref int bookmarkId)
+    {
+        if (changes.Count > 256 || changes.Any(f => f is null || f.Start < 0 || f.End <= f.Start ||
+            f.End > length || f.Size is < 8 or > 72 || (f.Bold is null && f.Size is null)))
+            throw new ArgumentException("Vùng chữ hoặc cỡ chữ không hợp lệ.");
+
+        var offset = 0;
+        foreach (var node in TextNodes(paragraph).ToList())
+        {
+            var start = offset;
+            var text = node.Text;
+            offset += text.Length;
+            var edits = changes.Where(f => f.Start < offset && f.End > start).ToList();
+            if (edits.Count == 0 || node.Parent is not Run run || text.Length == 0) continue;
+            // Split around the text node, preserving tabs, drawings and field characters in their original order.
+            var prefix = (Run)run.CloneNode(false);
+            prefix.RunProperties = (RunProperties?)run.RunProperties?.CloneNode(true);
+            foreach (var child in run.ChildElements.TakeWhile(c => c != node).Where(c => c is not RunProperties).ToList())
+            {
+                child.Remove();
+                prefix.Append(child);
+            }
+            if (prefix.ChildElements.Any(c => c is not RunProperties)) run.InsertBeforeSelf(prefix);
+            var cuts = edits.SelectMany(f => new[] { Math.Max(start, f.Start), Math.Min(offset, f.End) })
+                .Append(start).Append(offset).Distinct().Order().ToArray();
+            for (var i = 1; i < cuts.Length; i++)
+            {
+                var part = (Run)run.CloneNode(false);
+                var props = part.RunProperties = (RunProperties?)run.RunProperties?.CloneNode(true) ?? new RunProperties();
+                foreach (var edit in edits.Where(f => f.Start <= cuts[i-1] && f.End >= cuts[i]))
+                {
+                    if (edit.Bold is bool bold)
+                    {
+                        props.Bold = new Bold { Val = bold };
+                        props.BoldComplexScript = new BoldComplexScript { Val = bold };
+                    }
+                    if (edit.Size is int size)
+                    {
+                        var value = (size * 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        props.FontSize = new FontSize { Val = value };
+                        props.FontSizeComplexScript = new FontSizeComplexScript { Val = value };
+
+                    }
+                }
+                part.Append(new Text(text[(cuts[i-1]-start)..(cuts[i]-start)]) { Space = SpaceProcessingModeValues.Preserve });
+                if (edits.Any(f => f.Size.HasValue && f.Start <= cuts[i-1] && f.End >= cuts[i]))
+                {
+                    var id = (++bookmarkId).ToString();
+                    run.InsertBeforeSelf(new BookmarkStart { Id = id, Name = "ConTrackSize_" + id });
+                    run.InsertBeforeSelf(part);
+                    run.InsertBeforeSelf(new BookmarkEnd { Id = id });
+                }
+                else run.InsertBeforeSelf(part);
+            }
+            node.Remove();
+            if (!run.ChildElements.Any(c => c is not RunProperties)) run.Remove();
+        }
+    }
     private static void Replace(Paragraph paragraph, string oldText, string newText)
     {
         if (oldText == newText) return;
@@ -433,6 +495,131 @@ public sealed class InternalWordDocument(IConfiguration configuration)
             }
             offset = nodeEnd;
         }
+    }
+
+    internal static byte[] StandardizeContractFont(byte[] bytes, string font = DraftContent.ContractFont)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using (var doc = WordprocessingDocument.Open(stream, true))
+        {
+            var main = doc.MainDocumentPart!;
+            var stylePart = main.StyleDefinitionsPart ?? main.AddNewPart<StyleDefinitionsPart>();
+            var styles = stylePart.Styles ??= new Styles();
+            var defaults = styles.GetFirstChild<DocDefaults>() ?? styles.PrependChild(new DocDefaults());
+            var defaultRun = defaults.GetFirstChild<RunPropertiesDefault>() ?? defaults.PrependChild(new RunPropertiesDefault());
+            var defaultsBase = defaultRun.GetFirstChild<RunPropertiesBaseStyle>() ?? defaultRun.AppendChild(new RunPropertiesBaseStyle());
+            defaultsBase.RunFonts = ContractFonts(font);
+
+            var parts = new List<OpenXmlPart> { main, stylePart };
+            parts.AddRange(main.HeaderParts);
+            parts.AddRange(main.FooterParts);
+            parts.AddRange(new OpenXmlPart?[] { main.FootnotesPart, main.EndnotesPart, main.WordprocessingCommentsPart, main.NumberingDefinitionsPart }.OfType<OpenXmlPart>());
+            foreach (var part in parts)
+            {
+                if (part.RootElement is not { } root) continue;
+                foreach (var fonts in root.Descendants<RunFonts>().ToList())
+                {
+                    // A bullet label can be a private-use character mapped by Symbol or Wingdings.
+                    if (part is NumberingDefinitionsPart && fonts.Ancestors<Level>().FirstOrDefault() is { } level
+                        && level.NumberingFormat?.Val?.Value == NumberFormatValues.Bullet
+                        && (level.LevelText?.Val?.Value?.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.PrivateUse) == true
+                            || fonts.GetAttributes().Any(a => Regex.IsMatch(a.Value ?? "", @"\A(?:Symbol|Webdings|Wingdings(?: [23])?)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))))
+                        continue;
+                    fonts.InsertAfterSelf(ContractFonts(font));
+                    fonts.Remove();
+                }
+                foreach (var run in root.Descendants<Run>().Where(r => r.Elements<Text>().Any()))
+                {
+                    run.RunProperties ??= new RunProperties();
+                    run.RunProperties.RunFonts ??= ContractFonts(font);
+                }
+            }
+        }
+        return stream.ToArray();
+    }
+
+    private static RunFonts ContractFonts(string font) => new()
+    {
+        Ascii = font, HighAnsi = font, EastAsia = font, ComplexScript = font
+    };
+
+    internal static byte[] ApplyPrintFormat(byte[] bytes, ContractFormat format)
+    {
+        var overrides = format.WordOverrides ?? [];
+        if (overrides.Contains("font")) bytes = StandardizeContractFont(bytes, format.FontFamily);
+        if (!overrides.Any(key => key != "font")) return bytes;
+
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using (var doc = WordprocessingDocument.Open(stream, true))
+        {
+            var main = doc.MainDocumentPart!;
+            var document = main.Document!;
+            if (overrides.Contains("margins"))
+            {
+                int Twips(double mm) => (int)Math.Round(ContractFormat.MmToPoints(mm) * 20);
+                if (document.Body is { } body && body.GetFirstChild<SectionProperties>() is null)
+                    body.AppendChild(new SectionProperties());
+                foreach (var section in document.Descendants<SectionProperties>())
+                {
+                    var margin = section.GetFirstChild<PageMargin>();
+                    if (margin is null) section.AddChild(margin = new PageMargin());
+                    margin.Top = Twips(format.MarginTopMm);
+                    margin.Bottom = Twips(format.MarginBottomMm);
+                    margin.Left = (uint)Twips(format.MarginLeftMm);
+                    margin.Right = (uint)Twips(format.MarginRightMm);
+                }
+            }
+            var roots = new List<OpenXmlPartRootElement> { document };
+            roots.AddRange(main.HeaderParts.Select(p => p.Header).OfType<Header>());
+            roots.AddRange(main.FooterParts.Select(p => p.Footer).OfType<Footer>());
+            var styles = main.StyleDefinitionsPart?.Styles?.Elements<Style>()
+                .Where(s => s.StyleId?.Value is not null).ToDictionary(s => s.StyleId!.Value!) ?? [];
+            foreach (var paragraph in roots.SelectMany(root => root.Descendants<Paragraph>()))
+            {
+                var styleId = paragraph.ParagraphProperties?.ParagraphStyleId?.Val?.Value ?? "";
+                var styleName = styles.GetValueOrDefault(styleId)?.StyleName?.Val?.Value ?? styleId;
+                var title = styleName.Equals("Title", StringComparison.OrdinalIgnoreCase)
+                    || Regex.IsMatch(paragraph.InnerText, @"^\s*HỢP ĐỒNG\s*$", RegexOptions.IgnoreCase);
+                var heading = Regex.IsMatch(styleName, @"^Heading\s*\d", RegexOptions.IgnoreCase)
+                    || Regex.IsMatch(paragraph.InnerText, @"^\s*Điều\s+\d", RegexOptions.IgnoreCase);
+                if (overrides.Contains("spacing"))
+                {
+                    paragraph.ParagraphProperties ??= new ParagraphProperties();
+                    var spacing = paragraph.ParagraphProperties.SpacingBetweenLines ??= new SpacingBetweenLines();
+                    spacing.LineRule = LineSpacingRuleValues.Auto;
+                    spacing.Line = ((int)Math.Round(format.LineSpacing * 240)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                if (title && overrides.Contains("title"))
+                {
+                    foreach (var run in paragraph.Descendants<Run>())
+                    {
+                        run.RunProperties ??= new RunProperties();
+                        run.RunProperties.Caps = new Caps { Val = format.TitleUppercase };
+                    }
+                }
+                if (overrides.Contains("size"))
+                {
+                    var size = title ? format.TitleFontSize : heading ? format.HeadingFontSize : format.BodyFontSize;
+                    var localSizes = new HashSet<string>();
+                    foreach (var element in paragraph.Descendants())
+                    {
+                        if (element is BookmarkStart mark && mark.Name?.Value?.StartsWith("ConTrackSize_", StringComparison.Ordinal) == true)
+                            localSizes.Add(mark.Id!.Value!);
+                        if (element is BookmarkEnd end && end.Id?.Value is string id) localSizes.Remove(id);
+                        if (element is not Run run || localSizes.Count > 0 || !run.Elements<Text>().Any()) continue;
+                        run.RunProperties ??= new RunProperties();
+                        var halfPoints = ((int)Math.Round(size * 2)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        run.RunProperties.FontSize = new FontSize { Val = halfPoints };
+                        run.RunProperties.FontSizeComplexScript = new FontSizeComplexScript { Val = halfPoints };
+                    }
+                }
+            }
+        }
+        return stream.ToArray();
     }
 
     public static byte[] Fill(byte[] bytes, IReadOnlyDictionary<string, string> values, bool preserveUnknown = false)

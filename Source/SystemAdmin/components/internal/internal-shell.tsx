@@ -1,9 +1,11 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, Clock, FileText, ListFilter, LogOut, MessageSquare, ShieldCheck, UserPlus, UserRound } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Menu, FileText, ListFilter, LogOut, ShieldCheck, UserPlus, UserRound } from "lucide-react";
 import { screensFor, type NavItem } from "./internal-nav";
+import { signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, InternalApiError, type InternalUser } from "@/services/internal-api";
 import { InternalTheme, internalStyles as ui } from "./internal-theme";
@@ -13,9 +15,10 @@ import s from "./workspace.module.css";
 const UserContext = createContext<InternalUser | null>(null);
 export const useInternalUser = () => useContext(UserContext)!;
 
-export type SupportTicketTabKey = "assign" | "resolve" | "chat" | "history";
+export type SupportTicketTabKey = "assign" | "resolve" | "history";
 
 export default function InternalShell({ children }: { children: ReactNode }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<InternalUser | null>(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -24,6 +27,10 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
 
+  const hideSidebar = !menuOpen;
+  useEffect(() => { setMenuOpen(false); }, [path]);
+  const [contractMenuOpen, setContractMenuOpen] = useState(false);
+  useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts")); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets");
   const ticketDetailMatch = path.match(/^\/workspace\/support-tickets\/(\d+)/);
   const currentTicketId = ticketDetailMatch ? ticketDetailMatch[1] : null;
@@ -63,6 +70,28 @@ export default function InternalShell({ children }: { children: ReactNode }) {
       });
   }, [router, path, attempt]);
 
+  // One session cookie serves every tab: signing in as someone else in another tab changes who this tab acts as.
+  // Coming back to the tab re-checks the account, so nobody sends or approves under a name the header no longer shows.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let checking = false;
+    const check = () => {
+      if (document.visibilityState !== "visible" || checking) return;
+      checking = true;
+      void internalApi<InternalUser>("/auth/me").then((u) => {
+        if (u.id === userId) return;
+        window.alert(`Trình duyệt này vừa đăng nhập tài khoản khác (${u.name}). Trang sẽ tải lại theo tài khoản ${u.name}.`);
+        window.location.reload();
+      }).catch((e) => {
+        if (e instanceof InternalApiError && e.status === 401) router.replace(`/internal-login?next=${encodeURIComponent(window.location.pathname)}`);
+      }).finally(() => { checking = false; });
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => { window.removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
+  }, [userId, router]);
+
   async function logout() {
     try {
       await internalApi("/auth/logout", "POST");
@@ -97,7 +126,6 @@ export default function InternalShell({ children }: { children: ReactNode }) {
       label: user?.isManager ? "Xử lý & Báo khách hàng" : "Báo cáo kết quả xử lý",
       icon: CheckCircle2,
     },
-    { key: "chat", label: "Nhắn tin với Khách hàng", icon: MessageSquare, managerOnly: true },
     { key: "history", label: "Lịch sử & Thông tin", icon: Clock },
   ];
 
@@ -122,29 +150,27 @@ export default function InternalShell({ children }: { children: ReactNode }) {
         <ChangePassword user={user} onChanged={setUser} onLogout={logout} />
       ) : (
         <UserContext.Provider value={user}>
-          <div className={s.shell}>
-            <aside className={s.sidebar}>
-              <div className={s.brand}>
-                <span className={s.brandMark}>
-                  <FileText size={21} />
-                </span>
-                {APP_NAME}
-              </div>
+          <div className={`${s.shell} ${s.salesShell}`}>
+            <aside id="workspace-sidebar" inert={hideSidebar} className={`${s.sidebar} ${s.salesSidebar} ${hideSidebar ? s.hiddenSidebar : ""}`}>
               <nav>
-                <span className={s.eyebrow} style={{ padding: "0 12px 8px" }}>
-                  {user.department ?? "Không gian nội bộ"}
-                </span>
                 {screensFor(user.permissions).map((item) => {
                   const Icon = item.icon;
+                  if (item.href === "/workspace/contracts") {
+                    const links = signingLinks.filter(link => link.permissions.some(p => user.permissions.includes(p)));
+                    if (links.length) return <div key={item.href}>
+                      <div className={nav(item)}>
+                        <Link href={item.href} className={s.contractMenuLabel}><Icon size={19}/>{item.label}</Link>
+                        <button type="button" className={s.iconButton} aria-label="Mở hoặc đóng menu Quản lý hợp đồng" aria-expanded={contractMenuOpen} onClick={() => setContractMenuOpen(open => !open)}>
+                          <ChevronDown size={16} style={{ transform: contractMenuOpen ? "rotate(180deg)" : undefined }}/>
+                        </button>
+                      </div>
+                      {contractMenuOpen && <div className={s.contractSubmenu}>{links.map(link => {
+                        const current = path === link.href || path.startsWith(link.href + "/");
+                        return <Link key={link.href} href={link.href} aria-current={current ? "page" : undefined} className={current ? s.navActive : s.navLink}>{link.label}</Link>;
+                      })}</div>}
+                    </div>;
+                  }
                   if (item.href === "/workspace/support-tickets") {
-                    const isSupportDept = Boolean(
-                      user.department &&
-                      (user.department.includes("Kỹ Thuật") ||
-                       user.department.includes("Kế Toán") ||
-                       user.department.includes("Hành Chính") ||
-                       user.department.includes("Pháp Chế"))
-                    );
-                    if (!isSupportDept) return null;
 
                     const visibleSections = supportSubItems.filter(
                       (sub) => !sub.managerOnly || user.isManager,
@@ -306,10 +332,15 @@ export default function InternalShell({ children }: { children: ReactNode }) {
             </aside>
             <div className={s.main}>
               <header className={s.header}>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>
-                  Quản lý hợp đồng <span className={s.muted}> / Không gian nội bộ</span>
-                </span>
+                <div className={s.menuBrand}>
+                  <button type="button" className={s.iconButton} aria-label={menuOpen ? "Đóng menu" : "Mở menu"} aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={() => setMenuOpen(open => !open)}><Menu size={20} aria-hidden="true"/></button>
+                  <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`} onClick={() => setMenuOpen(false)}>
+                    <span className={s.brandMark}><FileText size={20} aria-hidden="true" /></span>
+                    {APP_NAME}
+                  </Link>
+                </div>
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                  <ThemeToggle />
                   <AdminNotificationBell tickets={user.permissions.some((p) => p.startsWith("ticket."))} />
                   <Link href="/workspace/profile" className={s.muted} title="Hồ sơ của tôi" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <UserRound size={16} />

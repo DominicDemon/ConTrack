@@ -5,6 +5,11 @@ namespace ContractManagement.Application.Features.Internal;
 public sealed record InternalUser(long Id, string Name, string Username, string[] Permissions, bool MustChangePassword = false,
     string? Department = null, bool IsManager = false)
 {
+    public bool CanManageLegal => Permissions.Contains("legal.manage");
+    public bool CanReviewLegal => CanCheck || CanManageLegal;
+    public bool CanManageContractWorkflow => CanManageAll || CanManageLegal;
+    public bool CanAccessCompanySigning => CanManageContractWorkflow || CanSignCompany;
+    public bool CanSignCompany => CanApprove;
     public bool CanCheck => Permissions.Contains("contract.check");
     public bool CanApprove => Permissions.Contains("contract.approve");
     public bool CanManageTemplates => Permissions.Contains("template.manage");
@@ -74,17 +79,29 @@ public static class EmployeeAdminRules
         + System.Security.Cryptography.RandomNumberGenerator.GetString("23456789", 4);
 }
 public sealed record CustomerLookupResult(CustomerOption Customer, long? BusinessId, string? BusinessName);
-public sealed record CustomerOption(long Id, string Name, string Phone, Dictionary<string, string> Fields);
-public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address);
+public sealed record CustomerOption(long Id, string Name, string Phone, Dictionary<string, string> Fields, long? BusinessId = null);
+public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address, string? PartyType = null);
 public sealed record BusinessInput(string Name, string TaxCode, string Address, string Representative);
 public sealed record BusinessOption(long Id, string Name, string TaxCode, string Address, string Representative);
 public sealed record ProductOption(long Id, string Name, decimal Price);
 public sealed record EmployeeOption(long Id, string Name);
 public sealed record DraftSummary(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName, DateTime UpdatedAt, int MissingCount,
-    int Status, string? LatestReviewStatus);
+    int Status, string? LatestReviewStatus, long TemplateId = 0, int DocumentType = 1);
 public sealed record ContractArchiveEntry(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName,
     DateTime CreatedAt, DateTime UpdatedAt, int Status, long VersionNo, bool VersionLocked, int SignatureCount, DateTime? LastSignedAt,
-    decimal TotalAmount, string CurrencyCode, DateTime? EffectiveDate, DateTime? ExpireDate);
+    decimal TotalAmount, string CurrencyCode, DateTime? EffectiveDate, DateTime? ExpireDate)
+{
+    /// <summary>The payment schedule of the current version (Báo cáo hợp đồng): what was confirmed as received and what is still due.</summary>
+    public ArchivePayments Payments { get; init; } = ArchivePayments.None;
+}
+/// <param name="Scheduled">Sum of the instalments; Paid: those Hành chính confirmed as received; Overdue: unpaid ones past their due date.</param>
+/// <param name="Received">Each confirmed instalment and when it was received, for the money-over-time chart.</param>
+public sealed record ArchivePayments(int Installments, int PaidInstallments, decimal Scheduled, decimal Paid, decimal Overdue, DateOnly? NextDue,
+    DateTime? LastPaidAt, List<ArchiveReceipt> Received)
+{
+    public static readonly ArchivePayments None = new(0, 0, 0, 0, 0, null, null, []);
+}
+public sealed record ArchiveReceipt(decimal Amount, DateTime PaidAt);
 public sealed record SigningMonitorEntry(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName,
     DateTime UpdatedAt, int Status, long VersionNo, int SignatureCount, int SignedCount, bool CompanySigned, bool CustomerSigned,
     string? LatestReviewStatus, DateTime? LastSignedAt, bool Paper = false);
@@ -98,10 +115,25 @@ public sealed record SigningSignerProgress(long Id, long VersionNo, string Party
 public sealed record SigningArtifactInfo(string FileName, string ContentType, long Size, string Sha256, int Role, bool Primary, DateTime AddedAt);
 public sealed record DraftRecord(long Id, string Code, long EmployeeId, string EmployeeName, string RowVersion, string VersionRowVersion, DateTime UpdatedAt, DraftContent Content,
     int Status, long VersionNo, bool Locked, bool CanEdit, string CustomerName, string CustomerPhoneMasked, string? LatestReviewStatus, string? SendBlockedReason,
-    List<DraftIssue>? Issues = null, List<CarriedDraftComment>? CarriedComments = null, bool CustomerHasAccount = false);
+    List<DraftIssue>? Issues = null, List<CarriedDraftComment>? CarriedComments = null, bool CustomerHasAccount = false, bool PaperEvidencePending = false, long? RenewalSourceId = null, string? RenewalSourceCode = null);
+/// <summary>One row of the template library (Tạo mẫu văn bản): every type, hidden ones included.</summary>
+public sealed record TemplateSummary(long Id, string Name, int DocumentType, long? ParentTemplateId, string? ParentName, bool Active,
+    bool Word, int ChildCount, int DocumentCount, DateTime CreatedAt, DateTime? UpdatedAt, List<TemplateFieldOption>? Fields = null);
+/// <summary>A document type and its sending rule. Builtin = one of the five original types; Locked = the contract type, never changed.</summary>
+public sealed record DocumentCategoryRow(int Id, string Name, bool Active, bool Builtin, bool Locked, int TemplateCount, DocumentRule Rule);
+public sealed record DocumentCategoryInput(string? Name, string? EffectiveLabel, bool EffectiveRequired, bool ExpireShown, string? ExpireLabel, bool ExpireRequired,
+    string? ItemsLabel, bool ItemsRequired, bool ItemPrices, bool AmountRequired, bool Milestones, bool? MilestonesRequired, bool ParentMilestone, bool Active = true);
+/// <summary>A field a document made from the template fills in; Required = it must be filled before sending.</summary>
+public sealed record TemplateFieldOption(string Key, string Label, bool Required);
+/// <param name="RequiredFields">Keys of the template's fields that must be filled before sending; null leaves them as they are.</param>
+public sealed record TemplateInfoInput(string? Name, int DocumentType, long? ParentTemplateId, List<string>? RequiredFields = null);
 public sealed record CarriedDraftComment(long Id, string? TermKey, string Content, long? SourceCommentId, long? SourceVersionId, bool Resolved);
-public sealed record SaveDraftRequest(DraftContent Content, string? RowVersion, string? VersionRowVersion, string? WordPreviewToken = null);
-public sealed record SigningDemoDraftResult(DraftRecord Draft, string CustomerPortalPhone, string CustomerPortalPassword);
+/// <param name="ParentDocumentId">On create: attach the new document (appendix, handover record…) to this contract.</param>
+public sealed record SaveDraftRequest(DraftContent Content, string? RowVersion, string? VersionRowVersion, string? WordPreviewToken = null, long? ParentDocumentId = null, long? RenewalSourceId = null);
+public sealed record RelatedDocument(long Id, string? Code, string Name, int DocumentType, int Status, long TemplateId, DateTime CreatedAt);
+public sealed record ChildTemplateOption(long Id, string Name, int DocumentType);
+/// <summary>A contract and the documents attached to it: its parent (for a child), its children, and the child templates of its template.</summary>
+public sealed record DraftRelations(RelatedDocument? Parent, List<RelatedDocument> Children, List<ChildTemplateOption> ChildTemplates);
 public sealed class InternalAppException(int status, string message, string? code = null) : Exception(message)
 {
     public int Status { get; } = status;
@@ -129,13 +161,15 @@ public interface IInternalRepository
     Task<SigningMonitorDetail?> SigningMonitorDetail(long id, CancellationToken ct);
     Task<DraftRecord?> Draft(long id, CancellationToken ct);
     Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct);
+    /// <summary>The contract a document is attached to, if any.</summary>
+    Task<long?> ParentDocument(long id, CancellationToken ct) => Task.FromResult<long?>(null);
 }
 
 public sealed class InternalDraftService(IInternalRepository repository)
 {
     public static void RequireAccess(InternalUser user, long owner)
     {
-        if ((!user.CanWrite && !user.CanCheck && !user.CanApprove) || (!user.CanManageAll && user.Id != owner))
+        if ((!user.CanWrite && !user.CanCheck && !user.CanApprove && !user.CanManageLegal) || (!user.CanManageContractWorkflow && user.Id != owner))
             throw new InternalAppException(403, "Bạn không có quyền thao tác bản nháp này.");
     }
 
@@ -143,7 +177,22 @@ public sealed class InternalDraftService(IInternalRepository repository)
     {
         var draft = await repository.Draft(id, ct) ?? throw new InternalAppException(404, "Không tìm thấy bản nháp.");
         RequireAccess(user, draft.EmployeeId);
-        return draft with { CanEdit = draft.CanEdit && (user.CanWrite || user.CanCheck), SendBlockedReason = user.CanWrite ? draft.SendBlockedReason : "Chỉ kinh doanh được gửi khách." };
+        // A contract Hành chính created goes to the customer from that Hành chính employee; any other from Sale.
+        var blocked = draft.Content.OfficeOrigin == true
+            ? user.CanCheck && user.Id == draft.EmployeeId ? draft.SendBlockedReason : "Chỉ Hành chính phụ trách hợp đồng này được gửi khách."
+            : user.CanWrite ? draft.SendBlockedReason : "Chỉ kinh doanh được gửi khách.";
+        return draft with { CanEdit = draft.CanEdit && (user.CanWrite || user.CanCheck), SendBlockedReason = blocked };
+    }
+
+    public async Task<DraftRecord> RenewalSource(long id, InternalUser user, CancellationToken ct)
+    {
+        if (!user.CanWrite && !user.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+        var source = await Get(id, user, ct);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (source.Status is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed)
+            || source.Content.TemplateSnapshot?.DocumentType != 1 || source.Content.ExpireDate is not DateOnly expiry || expiry > today.AddDays(30))
+            throw new InternalAppException(409, "Hợp đồng chưa đủ điều kiện gia hạn.");
+        return source;
     }
 
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser user, CancellationToken ct)
@@ -156,6 +205,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
         TemplateDefinition template;
         if (id.HasValue)
         {
+            if (request.RenewalSourceId.HasValue) throw new ArgumentException("Chỉ chọn hợp đồng gốc khi tạo hồ sơ gia hạn.");
             var old = await Get(id.Value, user, ct);
             if (old.Content.TemplateId != content.TemplateId || old.Content.CustomerId != content.CustomerId)
                 throw new ArgumentException("Không đổi mẫu hoặc khách hàng sau khi tạo nháp; hãy tạo nháp mới.");
@@ -166,7 +216,12 @@ public sealed class InternalDraftService(IInternalRepository repository)
         }
         else
         {
-            template = (await repository.Templates(ct)).SingleOrDefault(t => t.Id == content.TemplateId)
+            var renewal = request.RenewalSourceId is long sourceId ? await RenewalSource(sourceId, user, ct) : null;
+            if (renewal != null && (request.ParentDocumentId != null || content.TemplateId != renewal.Content.TemplateId ||
+                content.CustomerId != renewal.Content.CustomerId || content.CustomerBusinessId != renewal.Content.CustomerBusinessId ||
+                content.EffectiveDate == null || content.ExpireDate == null || content.ExpireDate <= renewal.Content.ExpireDate))
+                throw new ArgumentException("Kiểm tra khách hàng, mẫu và thời hạn mới của hợp đồng gia hạn.");
+            template = renewal?.Content.TemplateSnapshot ?? (await repository.Templates(ct)).SingleOrDefault(t => t.Id == content.TemplateId)
                 ?? throw new ArgumentException("Mẫu không tồn tại hoặc đã ngừng sử dụng.");
             var customer = await repository.Customer(content.CustomerId, ct) ?? throw new ArgumentException("Khách hàng không tồn tại.");
             if (template.WordStorageKey is not null) content.Terms = template.Terms.Select(t => t with { }).ToList();
@@ -175,9 +230,24 @@ public sealed class InternalDraftService(IInternalRepository repository)
                 if (!content.Fields.ContainsKey(pair.Key)) content.Fields[pair.Key] = pair.Value;
         }
         template = DraftCompletionPolicy.UpgradeTemplate(template);
+        // Keys the template does not have (company defaults an editor filled in, an older client) are dropped, not refused:
+        // they are never printed, and refusing them blocked a plain re-save.
+        var known = template.Fields.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in content.Fields.Keys.Where(k => !known.Contains(k)).ToList()) content.Fields.Remove(key);
+        content.FieldsEn = content.FieldsEn?.Where(p => known.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
         if (template.WordStorageKey is null)
             template = template with { Terms = content.Terms.Select(t => t with { Editable = true }).ToList() };
-        DraftValidation.RequireContractDates(content);
+        DraftValidation.RequireContractDates(content, template);
+        if (DocumentRules.For(template).ParentMilestone)
+        {
+            // A payment request names one instalment of its contract; the flag is the server's, never the client's.
+            var parentId = id.HasValue ? await repository.ParentDocument(id.Value, ct) : request.ParentDocumentId;
+            var milestones = parentId is long p ? (await repository.Draft(p, ct))?.Content.Milestones ?? [] : [];
+            content.ParentMilestoneRequired = milestones.Count > 0 ? true : null;
+            if (milestones.Count == 0) content.ParentMilestoneKey = null;
+            else if (!string.IsNullOrWhiteSpace(content.ParentMilestoneKey) && milestones.All(m => m.Key != content.ParentMilestoneKey))
+                throw new ArgumentException("Đợt thanh toán không thuộc hợp đồng này.");
+        }
         DraftValidation.Prepare(content, template);
         if (content.CustomerBusinessId.HasValue && !(await repository.Businesses(content.CustomerId, ct)).Any(b => b.Id == content.CustomerBusinessId))
             throw new ArgumentException("Pháp nhân không thuộc khách hàng đã chọn.");

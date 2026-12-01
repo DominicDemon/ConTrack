@@ -53,7 +53,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var document = InternalWordDocument.Decode(input.DocumentBase64);
         if (receipt.Fingerprint != input.FileName || receipt.SourceHash != Hash(original) || receipt.DocumentHash != Hash(document))
             throw new ArgumentException("File đã thay đổi. Hãy tải file lên lại.");
-        if (input.DocumentType is < 1 or > 5 || string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 500)
+        if (input.DocumentType < 1 || string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 500)
             throw new ArgumentException("Nhập tên và chọn loại mẫu hợp lệ.");
         if (input.Fields is null || input.Blocks is null || input.SampleValues is null
             || input.Fields.Any(f => f is null || CoreFields.Any(c => c.Key == f.Key))
@@ -83,7 +83,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         return edited;
     }
 
-    public async Task<WordPreview> Preview(WordTemplateInput input, long actor, CancellationToken ct)
+    public async Task<WordPreview> Preview(WordTemplateInput input, long actor, CancellationToken ct, ContractFormat? format = null)
     {
         var document = Prepare(input, actor);
         var sample = new Dictionary<string, string>
@@ -100,16 +100,46 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
                 sample.Keys.Any(key => block.Text.Contains("{{" + key + "}}", StringComparison.Ordinal)))
                 ? InternalWordDocument.Fill(document, sample, preserveUnknown: true)
                 : document;
-        var pdf = await word.Pdf(previewDocument, ct);
+        var output = format?.WordOverrides is not null
+            ? InternalWordDocument.ApplyPrintFormat(previewDocument, format)
+            : InternalWordDocument.StandardizeContractFont(previewDocument);
+        var pdf = await word.Pdf(output, ct);
         var receipt = new Receipt(actor, Fingerprint(input), Hash(InternalWordDocument.Decode(input.Base64)), Hash(document), DateTime.UtcNow.AddHours(2));
         var token = protector.Protect(JsonSerializer.Serialize(receipt));
         return new(Convert.ToBase64String(pdf), token);
     }
 
-    public async Task<TemplateDefinition> Activate(WordActivation request, long actor, CancellationToken ct)
+    public async Task<WordExtraction> OpenTemplate(TemplateDefinition template, long actor, CancellationToken ct)
+    {
+        byte[] bytes;
+        if (template.WordStorageKey != null) bytes = await ReadWord(template, ct);
+        else
+        {
+            using var stream = new MemoryStream();
+            using (var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Create(stream, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+            {
+                var body = new DocumentFormat.OpenXml.Wordprocessing.Body();
+                doc.AddMainDocumentPart().Document = new DocumentFormat.OpenXml.Wordprocessing.Document(body);
+                void Paragraph(string text) => body.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.Paragraph(
+                    new DocumentFormat.OpenXml.Wordprocessing.Run(new DocumentFormat.OpenXml.Wordprocessing.Text(text))));
+                Paragraph(template.Name);
+                foreach (var field in template.Fields) Paragraph(field.Label + ": {{" + field.Key + "}}");
+                foreach (var term in template.Terms)
+                {
+                    Paragraph(term.Title);
+                    foreach (var line in term.Content.Replace("\r", "").Split('\n')) Paragraph(line);
+                }
+            }
+            bytes = stream.ToArray();
+        }
+        var hash = Hash(bytes);
+        var receipt = new Receipt(actor, "template.docx", hash, hash, DateTime.UtcNow.AddHours(8));
+        return new(template.Name, Convert.ToBase64String(bytes), InternalWordDocument.Blocks(bytes, true), CoreFields.ToList())
+        { SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)) };
+    }
+    public async Task<TemplateDefinition> Activate(WordActivation request, long actor, CancellationToken ct, long? editId = null, string? expectedStamp = null)
     {
         var input = request.Input;
-        if (input.DocumentType == 1) ContractChecklistService.ValidateRules(input.ChecklistRules);
         var receipt = ReadReceipt(request.PreviewToken, actor);
         if (receipt.Fingerprint != Fingerprint(input)) throw new ArgumentException("Nội dung đã thay đổi. Hãy xem trước lại trước khi kích hoạt.");
         var document = Prepare(input, actor);
@@ -121,30 +151,48 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
             var existing = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateCode == code, ct);
-            if (existing is not null)
+            // Editing in the Word editor (editId, with its stamp) and replacing the Word file (ReplaceTemplateId) both update one template in place.
+            var targetId = editId ?? request.ReplaceTemplateId;
+            if (targetId is null && existing is not null)
             {
-                var metadata = await db.FileStorages.SingleAsync(f => f.FileStorageObjecttype == "INTERNAL_TEMPLATE" && f.FileStorageObjectid == existing.ContractTemplateId, ct);
+                var metadata = await db.FileStorages.Where(f => f.FileStorageObjecttype == "INTERNAL_TEMPLATE" && f.FileStorageObjectid == existing.ContractTemplateId).OrderByDescending(f => f.FileStorageFileid).FirstAsync(ct);
                 return await storage.Read(metadata, ct);
             }
             var paths = new List<string>();
             var commitAttempted = false;
             try
             {
-                var template = new ContractTemplate { ContractTemplateCode = code, ContractTemplateName = input.Name.Trim(),
-                    ContractTemplateDocumentType = input.DocumentType, ContractTemplateLanguageMode = 1, IsActive = true,
-                    CreatedEmployeeId = checked((int)actor), CreatedDate = DateTime.UtcNow };
-                db.ContractTemplates.Add(template);
+                ContractTemplate template;
+                if (targetId is long replaceId)
+                {
+                    // New Word content for an existing template: drafts keep the snapshot they were made from.
+                    template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == replaceId && t.IsActive, ct)
+                        ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang dùng.");
+                    if (expectedStamp is not null && (template.UpdatedDate ?? template.CreatedDate).Ticks.ToString() != expectedStamp)
+                        throw new InternalAppException(409, "Mẫu đã thay đổi. Hãy mở lại trước khi sửa.");
+                    await TemplateHierarchy.Validate(db, replaceId, input.DocumentType, template.ParentTemplateId, ct);
+                    template.ContractTemplateName = input.Name.Trim();
+                    template.ContractTemplateDocumentType = input.DocumentType;
+                    template.UpdatedDate = DateTime.UtcNow;
+                    template.ModifiedEmployeeId = checked((int)actor);
+                    db.ContractTemplateFields.RemoveRange(await db.ContractTemplateFields.Where(f => f.ContractTemplateId == replaceId).ToListAsync(ct));
+                }
+                else
+                {
+                    await TemplateHierarchy.Validate(db, null, input.DocumentType, request.ParentTemplateId, ct);
+                    template = new ContractTemplate { ContractTemplateCode = code, ContractTemplateName = input.Name.Trim(),
+                        ContractTemplateDocumentType = input.DocumentType, ContractTemplateLanguageMode = 1, IsActive = true,
+                        CreatedEmployeeId = checked((int)actor), CreatedDate = DateTime.UtcNow, ParentTemplateId = request.ParentTemplateId };
+                    db.ContractTemplates.Add(template);
+                }
                 await db.SaveChangesAsync(ct);
                 Directory.CreateDirectory(storage.Root);
-                if (input.DocumentType == 1)
-                    db.Set<ContractChecklist>().Add(new() { TemplateId = template.ContractTemplateId, Configured = true,
-                        Rules = JsonSerializer.Serialize(input.ChecklistRules) });
                 async Task<string> Store(byte[] bytes, string extension, string objectType, string mime, string filename)
                 {
                     var key = Guid.NewGuid().ToString("N") + extension;
                     var path = Path.Combine(storage.Root, key);
                     paths.Add(path);
-                    await File.WriteAllBytesAsync(path, bytes, ct);
+                    await storage.WriteAsync(path, bytes, ct);
                     db.FileStorages.Add(new FileStorage { FileStorageObjecttype = objectType, FileStorageObjectid = template.ContractTemplateId,
                         FileStorageFiletype = objectType, FileStorageFilename = filename, FileStorageFilepath = key, FileStorageStoragekey = key,
                         FileStorageContenttype = mime, FileStorageFilesize = bytes.Length, FileStorageSha256 = Hash(bytes),
@@ -171,14 +219,14 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
                     terms = grouped;
                 }
                 var definition = new TemplateDefinition(template.ContractTemplateId, template.ContractTemplateName, code, false,
-                    fields, terms, true, input.DocumentType, key, Hash(document), input.ManualContent);
+                    fields, terms, true, input.DocumentType, key, Hash(document), input.ManualContent, template.ParentTemplateId);
                 await Store(JsonSerializer.SerializeToUtf8Bytes(definition, InternalRepository.Json), ".json", "INTERNAL_TEMPLATE", "application/json", input.Name + ".json");
                 foreach (var field in fields) db.ContractTemplateFields.Add(new() { ContractTemplateId = template.ContractTemplateId,
                     ContractTemplateFieldKey = field.Key, ContractTemplateFieldLabel = field.Label, ContractTemplateFieldDataType = field.DataType,
                     IsRequired = field.Required, ExtraOptions = JsonSerializer.Serialize(new { field.Options, field.Min, field.Max }, InternalRepository.Json) });
-                db.AuditLogs.Add(new() { ActionType = "CREATE", EntityName = "CONTRACT_TEMPLATE", EntityId = template.ContractTemplateId.ToString(),
-                    ActorType = "EMPLOYEE", ActorId = actor, CreatedAt = DateTime.UtcNow,
-                    NewData = JsonSerializer.Serialize(new { checklistRules = input.ChecklistRules }) });
+                db.AuditLogs.Add(new() { ActionType = targetId is null ? "CREATE" : editId.HasValue ? "UPDATE" : "REPLACE_TEMPLATE_WORD", EntityName = "CONTRACT_TEMPLATE",
+                    EntityId = template.ContractTemplateId.ToString(), ActorType = "EMPLOYEE", ActorId = actor, CreatedAt = DateTime.UtcNow,
+                    NewData = JsonSerializer.Serialize(new { parentTemplateId = template.ParentTemplateId, documentType = input.DocumentType }) });
                 await db.SaveChangesAsync(ct);
                 commitAttempted = true;
                 await tx.CommitAsync(ct);
@@ -187,6 +235,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             catch
             {
                 // A lost commit response can mean the rows are already durable. Verify before removing their files.
+                if (commitAttempted && targetId.HasValue) throw;
                 if (commitAttempted)
                 {
                     await tx.DisposeAsync();
@@ -248,6 +297,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
             throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
         var bytes = Prepare(input.Document, actor);
+        input.Content.UseTimesNewRoman = true;
         input.Content.Terms = source.Terms.ToList();
         var pdf = await RenderBytes(input.Content, source with { WordSha256 = Hash(bytes) }, bytes, true, ct);
         var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, DraftSignature(input.Content, source, draftId), extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddMinutes(30))));
@@ -256,7 +306,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     }
 
     private static string DraftSignature(DraftContent content, TemplateDefinition template, long? draftId) =>
-        Hash(JsonSerializer.SerializeToUtf8Bytes(new { draftId, template.Id, Values = PrintValues(content, template).OrderBy(p => p.Key, StringComparer.Ordinal) }));
+        Hash(JsonSerializer.SerializeToUtf8Bytes(new { draftId, template.Id, template.PrintFormat, content.UseTimesNewRoman, Values = PrintValues(content, template).OrderBy(p => p.Key, StringComparer.Ordinal) }));
 
     internal byte[] ReviewedDocument(string token, long actor, TemplateDefinition template, long? draftId, DraftContent content)
     {
@@ -278,8 +328,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (receipt.DocumentHash != Hash(bytes)) throw new ArgumentException("Nội dung không khớp bản đã xem trước.");
         var key = Guid.NewGuid().ToString("N") + ".docx";
         var path = Path.Combine(storage.Root, key);
-        Directory.CreateDirectory(storage.Root);
-        await File.WriteAllBytesAsync(path, bytes, ct);
+        await storage.WriteAsync(path, bytes, ct);
         try
         {
             await ReviewData.InTransaction(db, async () =>
@@ -297,6 +346,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
                 if (template.WordStorageKey is null || !string.Equals(template.WordSha256, receipt.SourceHash, StringComparison.OrdinalIgnoreCase))
                     throw new InternalAppException(409, "Bản Word đã thay đổi. Mở lại trình sửa để lấy bản mới.");
                 var terms = Sections(InternalWordDocument.Blocks(bytes));
+                content.UseTimesNewRoman = true;
                 content.TemplateSnapshot = template with { WordStorageKey = key, WordSha256 = Hash(bytes), ManualWordContent = true, Terms = terms };
                 content.Terms = terms;
                 var storedTerms = await db.ContractTerms.Where(t => t.ContractDocumentId == id && t.ContractVersionId == version.ContractVersionId).ToListAsync(ct);
@@ -354,13 +404,14 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     {
         if (template.WordStorageKey is null || Path.GetFileName(template.WordStorageKey) != template.WordStorageKey)
             throw new ArgumentException("Mẫu này không có bản Word.");
-        var bytes = await File.ReadAllBytesAsync(Path.Combine(storage.Root, template.WordStorageKey), ct);
+        var bytes = await storage.ReadAsync(Path.Combine(storage.Root, template.WordStorageKey), ct);
         if (Hash(bytes) != template.WordSha256) throw new ArgumentException("File mẫu không khớp bản đã lưu.");
         return bytes;
     }
     public async Task<byte[]> PreviewStoredWord(TemplateDefinition template, bool pdf, CancellationToken ct)
     {
-        var bytes = await ReadWord(template, ct);
+        var raw = await ReadWord(template, ct);
+        var bytes = FormatWord(raw, template, standardizeLegacy: true);
         return pdf ? await word.Pdf(bytes, ct) : bytes;
     }
     public async Task<byte[]> Render(DraftContent content, TemplateDefinition template, bool pdf, CancellationToken ct)
@@ -375,7 +426,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (string.IsNullOrWhiteSpace(content.ContractNumber)) values["CONTRACT_NUMBER"] = "Chờ cấp số khi lưu nháp";
         // Manual Word content keeps its own text; only placeholders that have a draft value are filled.
         var filled = InternalWordDocument.Fill(bytes, values, preserveUnknown: template.ManualWordContent);
-        if (!pdf) return filled;
+        if (!pdf) return FormatWord(filled, template, content.UseTimesNewRoman);
         // The print depends only on the placeholders the file uses: an edit to anything else reuses the last PDF of this
         // template instead of starting LibreOffice (~2-3 s). One entry per template keeps memory bounded while typing.
         var used = cache.GetOrCreate("word-placeholders:" + template.WordSha256, entry =>
@@ -384,13 +435,18 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             return InternalWordDocument.Blocks(bytes).SelectMany(b => Placeholder.Matches(b.Text).Select(m => m.Groups[1].Value)).ToHashSet();
         })!;
         // The contract number is also stamped on the "Số: …" line without a placeholder, so it always belongs to the signature.
-        var signature = template.ManualWordContent + "|" + string.Join("\u0001", used.Append("CONTRACT_NUMBER").Distinct().Order().Select(k => k + "\u0002" + values.GetValueOrDefault(k)));
+        var signature = $"{template.ManualWordContent}|{content.UseTimesNewRoman}|{JsonSerializer.Serialize(template.PrintFormat)}|" + string.Join("\u0001", used.Append("CONTRACT_NUMBER").Distinct().Order().Select(k => k + "\u0002" + values.GetValueOrDefault(k)));
         var lastKey = "word-pdf-last:" + template.WordSha256;
         if (cache.TryGetValue(lastKey, out (string Signature, byte[] Pdf) last) && last.Signature == signature) return last.Pdf;
+        filled = FormatWord(filled, template, content.UseTimesNewRoman);
         var result = await word.Pdf(filled, ct);
         cache.Set(lastKey, (signature, result), new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
         return result;
     }
+    private static byte[] FormatWord(byte[] bytes, TemplateDefinition template, bool standardizeLegacy) =>
+        template.PrintFormat?.WordOverrides is not null ? InternalWordDocument.ApplyPrintFormat(bytes, template.PrintFormat)
+            : standardizeLegacy ? InternalWordDocument.StandardizeContractFont(bytes) : bytes;
+
     private static Dictionary<string,string> PrintValues(DraftContent content, TemplateDefinition template)
     {
         var culture = CultureInfo.GetCultureInfo("vi-VN");

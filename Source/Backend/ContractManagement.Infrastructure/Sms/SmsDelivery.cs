@@ -68,7 +68,7 @@ public sealed class FakeSmsSender(ILogger<FakeSmsSender> logger) : ISmsSender
     }
 }
 
-public sealed class SmsOutboxWriter(IDataProtectionProvider protection, IOptions<EsmsOptions> options)
+public sealed class SmsOutboxWriter(IDataProtectionProvider protection, IOptions<EsmsOptions> options, IOptions<SmsGateOptions> smsGateOptions)
 {
     public const string ProtectorPurpose = "ConTrack.SmsOutbox.v1";
     private readonly IDataProtector protector = protection.CreateProtector(ProtectorPurpose);
@@ -76,14 +76,16 @@ public sealed class SmsOutboxWriter(IDataProtectionProvider protection, IOptions
     /// <summary>Adds the row to the context; the caller saves it in its own transaction.</summary>
     public SmsOutbox Enqueue(MasterDbContext db, string purpose, long customerId, long? documentId, string phone, string content, DateTime now)
     {
+        var useSmsGate = smsGateOptions.Value.Enabled;
         var expires = purpose == SmsPurpose.TemporaryPassword ? now.AddHours(options.Value.TemporaryPasswordHours) : now.AddHours(72);
         var row = new SmsOutbox
         {
             SmsOutboxPurpose = purpose, CustomerId = customerId, ContractDocumentId = documentId,
             SmsOutboxPhoneCiphertext = protector.Protect(Encoding.UTF8.GetBytes(phone)), SmsOutboxContentCiphertext = protector.Protect(Encoding.UTF8.GetBytes(content)),
             SmsOutboxPhoneMasked = PhoneNumber.Mask(phone), SmsOutboxDeliveryExpiresAt = expires, SmsOutboxStatus = "PENDING", SmsOutboxAttemptCount = 0,
-            SmsOutboxProvider = "ESMS", SmsOutboxRequestId = Guid.NewGuid().ToString("N"), SmsOutboxBrandname = options.Value.Brandname,
-            SmsOutboxIsSandbox = options.Value.Sandbox, CreatedAt = now
+            SmsOutboxProvider = useSmsGate ? "SMSGATE" : "ESMS", SmsOutboxRequestId = Guid.NewGuid().ToString("N"),
+            SmsOutboxBrandname = useSmsGate ? null : options.Value.Brandname,
+            SmsOutboxIsSandbox = !useSmsGate && options.Value.Sandbox, CreatedAt = now
         };
         db.SmsOutboxes.Add(row);
         return row;
@@ -144,8 +146,8 @@ public sealed class SmsOutboxWorker(IServiceScopeFactory scopes, ILogger<SmsOutb
                 row.SmsOutboxCodeResult = Truncate(result.CodeResult, 10); row.SmsOutboxProviderSmsId = Truncate(result.SmsId, 100);
                 if (result.CodeResult == "100") { Finish(row, "ACCEPTED", DateTime.UtcNow, null); row.SmsOutboxSentAt = DateTime.UtcNow; }
                 else Finish(row, "FAILED", DateTime.UtcNow, Truncate($"eSMS {result.CodeResult}: {result.ErrorMessage}", 1000));
-                logger.LogInformation("SMS {OutboxId} {Purpose} sandbox={Sandbox}: eSMS {Code} {Error}", row.SmsOutboxId, row.SmsOutboxPurpose,
-                    row.SmsOutboxIsSandbox, result.CodeResult, result.ErrorMessage);
+                logger.LogInformation("SMS {OutboxId} {Purpose} provider={Provider} sandbox={Sandbox}: code={Code} {Error}", row.SmsOutboxId, row.SmsOutboxPurpose,
+                    row.SmsOutboxProvider, row.SmsOutboxIsSandbox, result.CodeResult, result.ErrorMessage);
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {

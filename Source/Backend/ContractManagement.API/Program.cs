@@ -48,6 +48,7 @@ using ContractManagement.API.Domains.Email;
 using ContractManagement.API.Domains.Recovery;
 using ContractManagement.API.Domains.Support;
 using ContractManagement.Infrastructure.Persistence.Master;
+using ContractManagement.Infrastructure.Sms;
 using ContractManagement.Application.Features.Contracts.Signing;
 using ContractManagement.Application.Features.Internal;
 
@@ -168,6 +169,8 @@ builder.Services.AddSingleton<RecoveryTelemetry>();
 if (!builder.Environment.IsDevelopment() || !builder.Configuration.GetValue<bool>("LocalReview:DisableBackgroundWorkers"))
 builder.Services.AddHostedService<AccountRecoveryOutboxWorker>();
 
+builder.Services.AddOptions<SmsGateOptions>()
+    .Bind(builder.Configuration.GetSection(SmsGateOptions.SectionName));
 builder.Services.AddOptions<CustomerOtpOptions>()
     .Bind(builder.Configuration.GetSection(CustomerOtpOptions.SectionName))
     .Validate(options => builder.Environment.IsDevelopment()
@@ -178,13 +181,18 @@ builder.Services.AddOptions<CustomerOtpOptions>()
         ? builder.Configuration.GetSection(SmtpEmailOptions.SectionName).Get<SmtpEmailOptions>()?.IsConfigured() == true
         : string.Equals(options.Provider, "Fake", StringComparison.OrdinalIgnoreCase)
             ? builder.Environment.IsDevelopment()
+            : string.Equals(options.Provider, "SmsGate", StringComparison.OrdinalIgnoreCase)
+                ? builder.Configuration.GetSection(SmsGateOptions.SectionName).Get<SmsGateOptions>() is { Enabled: true } smsGate
+                    && !string.IsNullOrWhiteSpace(smsGate.Username) && !string.IsNullOrWhiteSpace(smsGate.Password)
+                    && Uri.TryCreate(smsGate.BaseUrl, UriKind.Absolute, out var smsUri) && smsUri.Scheme == Uri.UriSchemeHttps
+                    && smsGate.SimNumber > 0
             : string.Equals(options.Provider, "GsmModem", StringComparison.OrdinalIgnoreCase)
                 ? builder.Configuration.GetSection(GsmModemConfiguration.SectionName)
                     .Get<GsmModemConfiguration>()?.IsValid == true
                 : string.Equals(options.Provider, "Http", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(options.ProviderEndpoint)
                 && !string.IsNullOrWhiteSpace(options.ProviderApiKey),
-        "CustomerOtp:Provider must be Fake (Development only), GsmModem (valid physical modem configuration), Http (endpoint/API key required), or Smtp (valid SMTP configuration).")
+        "CustomerOtp:Provider must be Fake (Development only), SmsGate (valid SMSGate configuration), GsmModem (valid physical modem configuration), Http (endpoint/API key required), or Smtp (valid SMTP configuration).")
     .ValidateOnStart();
 builder.Services.AddSingleton<CustomerAccessCryptography>();
 
@@ -215,6 +223,11 @@ if (string.Equals(otpProvider, "Smtp", StringComparison.OrdinalIgnoreCase))
 else if (string.Equals(otpProvider, "Fake", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddSingleton<ICustomerOtpDeliveryProvider, FakeCustomerOtpDeliveryProvider>();
+}
+else if (string.Equals(otpProvider, "SmsGate", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<ISmsGateClient, SmsGateClient>(h => h.Timeout = TimeSpan.FromSeconds(20));
+    builder.Services.AddTransient<ICustomerOtpDeliveryProvider, SmsGateCustomerOtpDeliveryProvider>();
 }
 else if (string.Equals(otpProvider, "GsmModem", StringComparison.OrdinalIgnoreCase))
 {

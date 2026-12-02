@@ -66,6 +66,13 @@ public static class InternalHost
         builder.Services.AddScoped<IContractReviewRepository, ContractReviewRepository>();
         builder.Services.AddScoped<IInternalSigningService, InternalSigningService>();
         builder.Services.AddScoped<ICustomerSigningService, CustomerSigningService>();
+        builder.Services.AddOptions<SmsGateOptions>().Bind(builder.Configuration.GetSection(SmsGateOptions.SectionName))
+            .Validate(o => !o.Enabled || (!string.IsNullOrWhiteSpace(o.Username) && !string.IsNullOrWhiteSpace(o.Password)
+                && Uri.TryCreate(o.BaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                && o.SimNumber > 0), "Enabled SMSGate requires credentials, an HTTPS base URL and a positive SIM number.")
+            .ValidateOnStart();
+        builder.Services.AddHttpClient<ISmsGateClient, SmsGateClient>(h => h.Timeout = TimeSpan.FromSeconds(20));
+        builder.Services.AddScoped<ICustomerSigningOtpSender, SmsGateSigningOtpSender>();
         builder.Services.AddScoped<IElectronicSigningPdfService, ContractManagement.Infrastructure.Files.ElectronicSigningPdfService>();
         builder.Services.AddScoped<ICustomerPortalRepository, CustomerPortalRepository>();
         builder.Services.AddSingleton<CustomerProfileGuards>();
@@ -86,7 +93,8 @@ public static class InternalHost
             dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
         }
         builder.Services.AddSingleton<SmsOutboxWriter>();
-        if (builder.Configuration.GetValue<bool>("Esms:Enabled")) builder.Services.AddHttpClient<ISmsSender, EsmsSmsSender>(h => h.Timeout = TimeSpan.FromSeconds(30));
+        if (builder.Configuration.GetValue<bool>("SmsGate:Enabled")) builder.Services.AddTransient<ISmsSender, SmsGateSmsSender>();
+        else if (builder.Configuration.GetValue<bool>("Esms:Enabled")) builder.Services.AddHttpClient<ISmsSender, EsmsSmsSender>(h => h.Timeout = TimeSpan.FromSeconds(30));
         else builder.Services.AddSingleton<ISmsSender, FakeSmsSender>();
         builder.Services.AddHostedService<SmsOutboxWorker>();
         builder.Services.AddOptions<SmtpEmailOptions>().Bind(builder.Configuration.GetSection(SmtpEmailOptions.SectionName));

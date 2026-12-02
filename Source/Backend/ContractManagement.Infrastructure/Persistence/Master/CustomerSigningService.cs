@@ -21,10 +21,8 @@ public sealed class CustomerSigningService(
     MasterDbContext db,
     InternalTemplateStorage storage,
     IElectronicSigningPdfService signatures,
-    ICustomerOtpMail otpMail,
+    ICustomerSigningOtpSender signingOtpSender,
     IDataProtectionProvider protection,
-    IHostEnvironment environment,
-    ILogger<CustomerSigningService> logger,
     CustomerContractMailer? customerMail = null) : ICustomerSigningService
 {
     private const int CustomerParty = 2;
@@ -77,12 +75,10 @@ public sealed class CustomerSigningService(
             ContractElectronicSignatureId = await CustomerSignatureId(link.ContractDocumentId, link.ContractVersionId, ct),
             PublicChallengeId = challengeId, ProtectedOtp = otpProtector.Protect(otp), ExpiresAt = expires, FailedAttemptCount = 0, CreatedAt = now
         });
-        if (environment.IsDevelopment())
-            logger.LogWarning("DEVELOPMENT ONLY: customer signing OTP {Otp} for contract {ContractId}", otp, link.ContractDocumentId);
         // Send before saving: a code that never reached the customer must not start the one-minute cooldown.
-        await otpMail.Send(link.ContractDocumentId, otp, expires, ct);
+        await signingOtpSender.Send(link.ContractDocumentId, otp, expires, ct);
         await db.SaveChangesAsync(ct);
-        return new CustomerSigningOtpResult(challengeId, expires, "EMAIL", environment.IsDevelopment() ? otp : null);
+        return new CustomerSigningOtpResult(challengeId, expires, "SMS", null);
     }
 
     public async Task VerifyPortalOtp(long customerId, long reviewId, CustomerSigningOtpVerification request, CancellationToken ct)

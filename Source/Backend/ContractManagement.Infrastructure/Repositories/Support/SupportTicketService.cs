@@ -190,7 +190,6 @@ public sealed class SupportTicketService : ISupportTicketService
     public SupportTicketService(
         IServiceScopeFactory scopeFactory,
         IEmailTransport emailTransport,
-        IOptions<SmtpEmailOptions> smtpOptions,
         IOptions<PrivateFileStorageOptions> storageOptions,
         IConfiguration configuration,
         ILogger<SupportTicketService> logger)

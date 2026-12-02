@@ -4,7 +4,7 @@
 -- số điện thoại, tên khách hàng để đối chiếu với hồ sơ trước khi xác nhận (F18 bước 1) và để tìm lại hợp đồng sau này.
 -- MasterDB-Optimize_v1.sql có OCR_JOB (lưu toàn văn ocr_text) nhưng chưa có chỗ lưu từ khóa để tìm kiếm có chỉ mục.
 -- Từ khóa gắn theo tệp (file_storage_fileid); từ tệp truy được về bản ký, phiên bản và hồ sơ qua CONTRACT_DOCUMENT_FILES.
--- Theo đúng quy ước của MasterDB-Optimize.sql: tên bảng in hoa, cột có tiền tố tên bảng, không khai báo FOREIGN KEY.
+-- Theo đúng quy ước của MasterDB-Optimize_v1.sql: tên bảng in hoa, cột có tiền tố tên bảng, không khai báo FOREIGN KEY.
 -- Không lưu toàn bộ văn bản OCR: văn bản có thể đọc sai và chứa số tài khoản, địa chỉ của khách.
 
 -- Bản đề xuất trước gắn từ khóa với CONTRACT_SIGNED_EVIDENCE. Database dev nào đã chạy bản đó thì tạo lại 2 bảng

@@ -56,10 +56,18 @@ public sealed class InternalSigningService(
     public Task<SigningStartResult> Start(long documentId, StartCompanySigningRequest request, InternalUser actor, CancellationToken ct) =>
         StartCore(documentId, request, actor, administrativeApproval: false, ct);
 
+    /// <summary>Hành chính opens company signing; for a renewal the Sếp made and sent, the Sếp opens it.</summary>
+    private static void RequireSigningOpener(InternalUser actor, ContractDocument document, DraftContent content)
+    {
+        if (!actor.CanCheck && !InternalDraftService.DirectorOwns(actor, document.EmployeeId, content))
+            throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
+    }
+
     public async Task<SigningStartResult?> StartAfterFinalApproval(long documentId, InternalUser actor, CancellationToken ct)
     {
-        if (!actor.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
+        if (!actor.CanCheck && !actor.CanApprove) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
         var (document, _, _, content) = await Approved(documentId, ct);
+        RequireSigningOpener(actor, document, content);
         InternalDraftService.RequireAccess(actor, document.EmployeeId);
         if (content.PartyType == InternalDraftPolicy.Business) return null;
         var fields = content.Fields;
@@ -81,12 +89,9 @@ public sealed class InternalSigningService(
         bool administrativeApproval, CancellationToken ct) =>
         InTransaction(async () =>
         {
-            if (administrativeApproval)
-            {
-                if (!actor.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
-            }
-            else RequireManager(actor);
+            if (!administrativeApproval) RequireManager(actor);
             var (document, version, customer, content) = await Approved(documentId, ct);
+            if (administrativeApproval) RequireSigningOpener(actor, document, content);
             var versionId = version.ContractVersionId;
             if (content.PartyType == InternalDraftPolicy.Business)
                 throw new InternalAppException(409, "Hợp đồng doanh nghiệp không ký điện tử: in hợp đồng, ký và đóng dấu đỏ rồi tải bản scan ở màn Bản ký giấy.");

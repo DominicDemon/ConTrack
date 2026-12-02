@@ -39,8 +39,14 @@ public sealed class ContractReviewRepository(
         var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == documentId
             && x.ContractVersionId == version.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
-        var officeOrigin = await InternalRepository.IsOfficeOrigin(content, documentId, db, ct);
-        if (officeOrigin)
+        var directorOrigin = content.DirectorOrigin == true;
+        var officeOrigin = !directorOrigin && await InternalRepository.IsOfficeOrigin(content, documentId, db, ct);
+        if (directorOrigin)
+        {
+            if (!InternalDraftService.DirectorOwns(actor, doc.EmployeeId, content))
+                throw new InternalAppException(403, "Chỉ Sếp tạo hồ sơ gia hạn này được gửi khách.");
+        }
+        else if (officeOrigin)
         {
             if (!actor.CanCheck || actor.Id != doc.EmployeeId)
                 throw new InternalAppException(403, "Chỉ Hành chính phụ trách hợp đồng này được gửi khách.");
@@ -55,7 +61,7 @@ public sealed class ContractReviewRepository(
             if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi khách.");
             await approval.RequireApproved(documentId, version.ContractVersionId, ct);
         }
-        if (officeOrigin && content.TemplateSnapshot?.WordStorageKey != null)
+        if ((officeOrigin || directorOrigin) && content.TemplateSnapshot?.WordStorageKey != null)
             await approval.VerifyWord(content.TemplateSnapshot, ct);
         DraftValidation.RequireContractDates(content);
         if (content.FormatVersion < 2) throw new InternalAppException(422, "Mở nháp, bổ sung pháp nhân/lịch thanh toán và lưu lại trước khi gửi.");
@@ -117,7 +123,12 @@ public sealed class ContractReviewRepository(
             var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleAsync(x => x.ContractDocumentId == doc.ContractDocumentId
                 && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
             var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
-            if (await InternalRepository.IsOfficeOrigin(content, doc.ContractDocumentId, db, ct))
+            if (content.DirectorOrigin == true)
+            {
+                if (!InternalDraftService.DirectorOwns(actor, doc.EmployeeId, content))
+                    throw new InternalAppException(403, "Chỉ Sếp tạo hồ sơ gia hạn này được gửi lại link.");
+            }
+            else if (await InternalRepository.IsOfficeOrigin(content, doc.ContractDocumentId, db, ct))
             {
                 if (!actor.CanCheck || actor.Id != doc.EmployeeId)
                     throw new InternalAppException(403, "Chỉ Hành chính phụ trách hợp đồng này được gửi lại link.");
@@ -262,6 +273,7 @@ public sealed class ContractReviewRepository(
         await ReviewData.InTransaction(db, async () =>
         {
             var doc = await OwnedDocument(documentId, actor, ct);
+            await RequireDraftEditor(doc, actor, ct);
             ReviewData.Expect(doc.RowVersion, request.RowVersion);
             var current = await db.ContractVersions.AsNoTracking().SingleAsync(v => v.ContractVersionId == doc.ContractDocumentCurrentVersionId, ct);
             var latest = await Latest(documentId, ct);
@@ -326,6 +338,7 @@ public sealed class ContractReviewRepository(
     {
         var review = await db.ContractReviewRequests.SingleOrDefaultAsync(r => r.ContractReviewRequestId == reviewId, ct) ?? throw new InternalAppException(404, "Không tìm thấy lần gửi.");
         var doc = await OwnedDocument(review.ContractDocumentId, actor, ct);
+        await RequireDraftEditor(doc, actor, ct);
         ReviewData.Expect(review.Rowversion, request.RowVersion);
         if (doc.ContractDocumentStatus != ContractDocumentStatus.Rejected) throw new InternalAppException(409, "Hồ sơ không ở trạng thái chờ quyết định sau khi khách từ chối.");
         int status;
@@ -406,6 +419,18 @@ public sealed class ContractReviewRepository(
             smsOptions?.Value.TemporaryPasswordHours ?? 24, create, ct);
         var disclose = environment?.IsDevelopment() == true && !sent;
         return new(sent, ReviewLink.MaskEmail(email), disclose ? phone : null, disclose ? password : null);
+    }
+
+    /// <summary>Someone who only approves and signs (the Sếp) changes a contract only when it is a renewal they made.</summary>
+    private async Task RequireDraftEditor(ContractDocument doc, InternalUser actor, CancellationToken ct)
+    {
+        if (actor.CanWrite || actor.CanCheck || actor.CanManageTemplates) return;
+        var raw = await db.ContractDynamicValues.AsNoTracking().Where(x => x.ContractDocumentId == doc.ContractDocumentId
+            && x.ContractVersionId == doc.ContractDocumentCurrentVersionId && x.FieldKey == InternalRepository.SnapshotKey)
+            .Select(x => x.FieldValue).SingleOrDefaultAsync(ct);
+        var content = raw is null ? null : JsonSerializer.Deserialize<DraftContent>(raw, InternalRepository.Json);
+        if (content is null || !InternalDraftService.DirectorOwns(actor, doc.EmployeeId, content))
+            throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
     }
 
     private async Task<ContractDocument> OwnedDocument(long id, InternalUser actor, CancellationToken ct)
@@ -694,7 +719,7 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
                 var raw = await db.ContractDynamicValues.Where(x => x.ContractDocumentId == doc.ContractDocumentId && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey)
                     .Select(x => x.FieldValue).SingleAsync(ct);
                 var snapshot = JsonSerializer.Deserialize<DraftContent>(raw, InternalRepository.Json)!;
-                directSigning = await InternalRepository.IsOfficeOrigin(snapshot, doc.ContractDocumentId, db, ct);
+                directSigning = snapshot.DirectorOrigin == true || await InternalRepository.IsOfficeOrigin(snapshot, doc.ContractDocumentId, db, ct);
                 paperSigning = snapshot.PartyType == "BUSINESS";
                 if (directSigning) doc.ContractDocumentStatus = ContractDocumentStatus.PendingSignature;
                 // Serialize first-time account issuance across simultaneous approvals for one customer.

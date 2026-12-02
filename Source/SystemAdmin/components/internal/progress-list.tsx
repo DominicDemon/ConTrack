@@ -18,7 +18,7 @@ export const stages: Record<string, string> = {
   PAPER_SIGNATURE: "Chờ nộp bản ký giấy", PAPER_REVIEW: "Chờ xác nhận bản ký giấy", SIGNED: "Đã ký", CANCELLED: "Đã hủy", REJECTED: "Bị từ chối",
 };
 const finished = ["SIGNED", "CANCELLED", "REJECTED"];
-type ExpiringContract = { kind: "CONTRACT_DOCUMENT" | "CONTRACT"; id: string; code: string; name: string; expireDate: string; daysLeft: number; employeeName: string | null; renewable: boolean; renewalId: string | null };
+type ExpiringContract = { kind: "CONTRACT_DOCUMENT" | "CONTRACT"; id: string; code: string; name: string; expireDate: string; daysLeft: number; employeeName: string | null; renewable: boolean; renewalId: string | null; renewalCode: string | null };
 
 type Row = { id: string; code: string; name: string; customer: string; ownerId: string; owner: string; stage: string; department: string; enteredAt: string | null;
   lastActor: string | null; status: number; canDelete: boolean; createdAt: string | null };
@@ -86,15 +86,15 @@ export default function ProgressList() {
       <div className={s.tableWrap}><table aria-label="Danh sách hợp đồng theo thời hạn" className={s.table}>
         <thead><tr><th>Hợp đồng</th><th>Phụ trách</th><th>Ngày hết hạn</th><th>Thời hạn</th>{expiryOnly && <th className="text-right">Thao tác</th>}</tr></thead>
         <tbody>{items.slice((current - 1) * 10, current * 10).map(c => <tr key={`${c.kind}-${c.id}`}>
-          <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/drafts/${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
+          <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/signed?documentId=${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
           <td>{c.employeeName || "—"}</td>
           <td className="whitespace-nowrap tabular-nums">{c.expireDate.split("-").reverse().join("/")}</td>
           <td><span className={`${s.badge} ${c.daysLeft < 0 ? "bg-destructive/10 !text-destructive" : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>
           {expiryOnly && <td className="text-right">{c.renewalId
-            ? <Link className={`${ui.primaryButton} !text-primary-foreground whitespace-nowrap`} href={`/workspace/contracts/drafts/${c.renewalId}`}>Gia hạn</Link>
+            ? <Link className={`${ui.secondaryButton} whitespace-nowrap`} href={`/workspace/contracts/drafts/${c.renewalId}`}>Tiếp tục gia hạn</Link>
             : c.kind === "CONTRACT" ? <small className={s.muted}>Cần dữ liệu soạn thảo để gia hạn bản scan.</small>
             : !c.renewable ? <small className={s.muted}>Hồ sơ chưa đủ điều kiện gia hạn.</small>
-            : user.canWrite || user.canCheck ? <Link className={`${ui.primaryButton} !text-primary-foreground whitespace-nowrap`} href={`/workspace/contracts/drafts/new?renew=${c.id}`}>Gia hạn</Link>
+            : user.canWrite || user.canCheck || user.canApprove ? <Link className={`${ui.primaryButton} !text-primary-foreground whitespace-nowrap`} href={`/workspace/contracts/drafts/new?renew=${c.id}`}>Gia hạn</Link>
             : <small className={s.muted}>Cần quyền tạo hợp đồng nháp.</small>}</td>}
         </tr>)}</tbody>
       </table></div>

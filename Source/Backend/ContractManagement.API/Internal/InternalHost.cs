@@ -364,8 +364,13 @@ public static class InternalHost
                     @"^/api/internal/(contract-drafts/\d+/(approval/(approve|return)|internal-approval|internal-comments|checklist|start-signing)|contract-comments/\d+/resolve)$");
             if (!user.CanWrite && !user.CanCheck && !user.CanApprove && !user.CanManageTemplates && !legalContractRead && !legalWorkflowAction)
                 throw new InternalAppException(403, "Bạn không có quyền sử dụng chức năng hợp đồng.");
+            // The Sếp drafts, sends and signs a renewal themselves; each service still checks it is a renewal they made.
+            var directorRenewalAction = user.CanApprove
+                && ((HttpMethods.IsPut(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path, @"^/api/internal/contract-drafts/\d+$"))
+                    || (HttpMethods.IsPost(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path,
+                        @"^/api/internal/(contract-drafts|contract-drafts/from-renewal/\d+/word/[a-z-]+|contract-drafts/\d+/(word/[a-z-]+|send-review|versions|ensure-signing)|contract-reviews/\d+/(resend-link|followup))$")));
             if (!HttpMethods.IsGet(c.Request.Method) && !user.CanWrite && !user.CanCheck && !user.CanManageTemplates
-                && !legalWorkflowAction && !canSign && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
+                && !legalWorkflowAction && !canSign && !directorRenewalAction && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
                 throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
             if (path.StartsWith("/api/internal/contract-templates/") && (path.EndsWith("/extract") || path.EndsWith("/preview") || path.EndsWith("/activate") || path.EndsWith("/import")) && !user.CanManageTemplates)
                 throw new InternalAppException(403, "Chỉ Hành chính được quản lý mẫu hợp đồng.");
@@ -435,7 +440,7 @@ public static class InternalHost
             var id = invocation.GetArgument<long>(0);
             var drafts = context.RequestServices.GetRequiredService<InternalDraftService>();
             var draft = await drafts.Get(id, actor, context.RequestAborted);
-            if (!actor.CanEditDraftTerms(draft.EmployeeId)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
+            if (!InternalDraftService.CanEditTerms(actor, draft.EmployeeId, draft.Content)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
             if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");
             context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
             return await next(invocation);
@@ -447,7 +452,7 @@ public static class InternalHost
         var newDraftWord = secured.MapGroup(renewal ? "/contract-drafts/from-renewal/{id:long}/word" : "/contract-drafts/from-template/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
             var context = invocation.HttpContext;
             var actor = Current(context);
-            if (!actor.CanWrite && !actor.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+            if (!actor.CanWrite && !actor.CanCheck && !(renewal && actor.CanApprove)) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
             if (renewal)
             {
                 var draft = await context.RequestServices.GetRequiredService<InternalDraftService>().RenewalSource(invocation.GetArgument<long>(0), actor, context.RequestAborted);

@@ -26,6 +26,9 @@ public sealed class DraftContent
     public bool UseTimesNewRoman { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? OfficeOrigin { get; set; }
+    /// <summary>A renewal the Sếp made: the Sếp sends it to the customer and signs it, with no Hành chính step before or after.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DirectorOrigin { get; set; }
     public int FormatVersion { get; set; } = 1;
     public string PartyType { get; set; } = "";
     public long? CustomerBusinessId { get; set; }

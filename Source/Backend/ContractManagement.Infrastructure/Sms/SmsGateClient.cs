@@ -38,7 +38,11 @@ public sealed class SmsGateClient(HttpClient http, IOptions<SmsGateOptions> opti
             string.IsNullOrWhiteSpace(config.DeviceId) ? null : config.DeviceId, config.SimNumber));
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"SMSGate HTTP {(int)response.StatusCode}");
+        {
+            // SMSGate explains the refusal in the body (e.g. an unknown device id); keep it for the log.
+            var reason = await response.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException($"SMSGate HTTP {(int)response.StatusCode}: {(reason.Length > 300 ? reason[..300] : reason)}");
+        }
     }
 
     private static string ToInternationalPhone(string phone)

@@ -68,7 +68,7 @@ export default function DraftEditor({ id }: { id?: string }) {
         next.setUTCDate(next.getUTCDate() + 1);
         const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0,10);
         const after = next.toISOString().slice(0,10);
-        setContent({...source.content, contractNumber: null, officeOrigin: undefined, effectiveDate: after > today ? after : today, expireDate: null});
+        setContent({...source.content, contractNumber: null, officeOrigin: undefined, directorOrigin: undefined, effectiveDate: after > today ? after : today, expireDate: null});
       } else if (attached) {
         const [contract, related] = attached;
         const allowed = ts.filter(t => related.childTemplates.some(c => c.id === String(t.id)));
@@ -276,7 +276,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   }
   // Opening an editable version (e.g. the one created after the customer asked for changes) refills Bên A once.
   useEffect(() => {
-    if (!record?.canEdit || !(user.canWrite || user.canCheck) || dirtyRef.current) return;
+    if (!record?.canEdit || dirtyRef.current) return;
     const key = `${record.id}:${record.versionNo}`;
     if (refilled.current === key) return;
     refilled.current = key;
@@ -336,10 +336,12 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function reload() { if (dirty && !window.confirm("Tải lại sẽ bỏ nội dung chưa lưu của bạn. Tiếp tục?")) return; retryLoad(v => v + 1); setConflict(false); }
   function editItem(index: number, patch: Partial<DraftItem>) { change(c => ({ ...c, items: c.items.map((item, i) => i === index ? { ...item, ...patch } : item) })); }
   function moveTerm(index: number, offset: number) { keepInView(`contract-term-${content.terms[index].key}`, offset < 0 ? `Đưa điều ${index + offset + 1} lên` : `Đưa điều ${index + offset + 1} xuống`); change(c => { const terms = [...c.terms]; [terms[index], terms[index + offset]] = [terms[index + offset], terms[index]]; return { ...c, terms }; }); }
-  const readOnly = !user.canWrite && !user.canCheck || !!record && !record.canEdit;
+  /** The Sếp drafts only renewals: one they are making now, or one they made. */
+  const directorDraft = user.canApprove && !user.canCheck && (record ? record.content.directorOrigin === true && String(record.employeeId) === String(user.id) : !!renewal);
+  const readOnly = !user.canWrite && !user.canCheck && !directorDraft || !!record && !record.canEdit;
   if (loading) return <div className={s.empty}>Đang chuẩn bị không gian soạn thảo…</div>;
   if (!template || (id && !record)) return <div className={s.empty}><p role="alert">{error || "Chưa có mẫu hợp đồng hoạt động. Liên hệ quản trị để khởi tạo mẫu."}</p><button className={ui.secondaryButton} onClick={() => retryLoad(v => v + 1)}>Thử lại</button><Link href="/workspace/contracts/drafts">Về danh sách nháp</Link></div>;
-  const canEditTerms = user.canCheck || (user.canWrite && (!record || String(record.employeeId) === String(user.id)));
+  const canEditTerms = user.canCheck || directorDraft || (user.canWrite && (!record || String(record.employeeId) === String(user.id)));
   const showWordSections = !!template.wordStorageKey || content.terms.some(isGroupedWordSection);
   const inlineWord = !!template.wordStorageKey && canEditTerms && !readOnly;
   const editor = <div className={s.formPane}><form ref={form} onSubmit={e => { e.preventDefault(); void save(); }}><fieldset disabled={busy || readOnly} style={{ border: 0, padding: 0, minWidth: 0 }}>
@@ -490,8 +492,8 @@ export default function DraftEditor({ id }: { id?: string }) {
     <div className={s.messages}>
       {record ? <ReviewPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}
         onLocate={path => { setTab("edit"); requestAnimationFrame(() => focusIssue(path)); }}
-        beforeReview={!record.content.officeOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
-        : <SigningWorkflowGuide direct={user.canCheck && !user.canWrite} business={content.partyType === "BUSINESS"}/>}
+        beforeReview={!record.content.officeOrigin && !record.content.directorOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
+        : <SigningWorkflowGuide direct={directorDraft || (user.canCheck && !user.canWrite)} director={directorDraft} business={content.partyType === "BUSINESS"}/>}
     </div>
     <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
     <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
@@ -499,7 +501,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
       <Panel defaultSize={52} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
         {inlineWord && <div ref={setPreviewHost} style={{height:"calc(100% - 80px)",overflow:"auto"}}/>}
-        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code}/>}
+        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
       </Panel></PanelGroup></div>
   </>;
 }

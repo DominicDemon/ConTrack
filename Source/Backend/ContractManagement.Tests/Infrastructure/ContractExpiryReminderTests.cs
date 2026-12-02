@@ -44,6 +44,10 @@ public sealed class ContractExpiryReminderTests
         Assert.Equal(-1, old.DaysLeft);
         Assert.Equal(5L, old.RenewalId);
         Assert.Empty(await service.Expiring(Today, 9, default, expired: true));
+        // Once both sides sign the renewal, the original contract is renewed and leaves the list.
+        (await db.ContractDocuments.SingleAsync(d => d.ContractDocumentId == 5)).ContractDocumentStatus = ContractDocumentStatus.Signed;
+        await db.SaveChangesAsync();
+        Assert.DoesNotContain(await service.Expiring(Today, 5, default, expired: true, includeRenewals: true), c => c.Id == 1);
     }
 
     [Fact]

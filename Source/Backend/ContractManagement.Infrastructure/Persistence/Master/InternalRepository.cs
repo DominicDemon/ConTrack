@@ -721,7 +721,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (!v.ContractVersionIslocked) DraftValidation.Recheck(content);
         var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone);
         var internallyApproved = await db.ContractApprovalRequests.AnyAsync(a => a.ContractDocumentId == id && a.ContractVersionId == v.ContractVersionId && (a.InternalStage == "APPROVED" || a.InternalStage == "DIRECTOR"), ct);
-        var blocked = content.OfficeOrigin == true
+        var blocked = content.OfficeOrigin == true || content.DirectorOrigin == true
             ? OfficeSendBlockedReason(content, d.ContractDocumentStatus, latest, v.ContractVersionIslocked, customer.CustomerPersonalPhone, customer.CustomerEmail)
             : !internallyApproved ? "Cần Hành chính duyệt trước khi gửi khách." : ContractReviewPolicy.CanSend(d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? ContractDocumentStatus.Draft : d.ContractDocumentStatus, latest, d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? false : v.ContractVersionIslocked, content.MissingFields.Count)
             ?? (phone is null ? "Khách hàng chưa có số điện thoại hợp lệ." : null)
@@ -775,6 +775,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 var now = DateTime.UtcNow;
                 var content = request.Content;
                 content.OfficeOrigin = actor.CanCheck && !actor.CanWrite;
+                // A renewal the Sếp makes skips Hành chính: the Sếp sends it and, once the customer agrees, signs it.
+                content.DirectorOrigin = request.RenewalSourceId != null && actor.CanApprove && !actor.CanCheck ? true : null;
                 ContractDocument document;
                 ContractVersion version;
                 string? oldData = null;
@@ -796,6 +798,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                     oldData = values.FirstOrDefault(x => x.FieldKey == SnapshotKey)?.FieldValue;
                     var savedContent = oldData == null ? null : JsonSerializer.Deserialize<DraftContent>(oldData, Json);
                     content.OfficeOrigin = savedContent is not null && await IsOfficeOrigin(savedContent, document.ContractDocumentId, db, ct);
+                    content.DirectorOrigin = savedContent?.DirectorOrigin;
                     if (savedContent?.TemplateSnapshot?.PrintFormat is { } frozen && savedContent.TemplateId == content.TemplateId && content.TemplateSnapshot is { } currentTemplate)
                         content.TemplateSnapshot = currentTemplate with { PrintFormat = frozen };
                     content.NumberingBusinessId = savedContent?.NumberingBusinessId;

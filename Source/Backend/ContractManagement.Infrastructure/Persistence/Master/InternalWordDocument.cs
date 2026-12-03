@@ -164,7 +164,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     }
 
     public static byte[] Edit(byte[] bytes, IReadOnlyList<WordBlock> blocks, IReadOnlyList<WordTable>? tables = null,
-        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null)
+        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null, IReadOnlyList<WordTableRowAddition>? rows = null)
     {
         using var stream = new MemoryStream();
         stream.Write(bytes);
@@ -186,6 +186,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     ApplyTextFormatting(paragraphs[i].Paragraph, blocks[i].Text.Length, changes, ref sizeBookmarkId);
                 ApplyLayout(paragraphs[i].Paragraph, paragraphs[i].Block, blocks[i]);
             }
+            AddTableRows(paragraphs, rows ?? [], blocks.Sum(b => (long)b.Text.Length));
             if (bodyOrder != null)
             {
                 var body = doc.MainDocumentPart!.Document!.Body!;
@@ -408,6 +409,53 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         : value == JustificationValues.Left || value == JustificationValues.Start ? "left" : null;
 
     /// <summary>Alignment, a page break before the paragraph and removing its pictures, where the editor changed them.</summary>
+    /// <summary>Each added row copies the row it follows (borders, widths, fonts, shading), then takes its own cell texts.
+    /// Several rows after the same row keep their order.</summary>
+    private static void AddTableRows(List<(WordBlock Block, Paragraph Paragraph)> paragraphs, IReadOnlyList<WordTableRowAddition> rows, long textLength)
+    {
+        if (rows.Count > 200 || rows.Any(r => r is null || !Guid.TryParse(r.Id, out _) || r.Cells is null || r.Cells.Count is < 1 or > 30
+                || r.Cells.Any(c => c is null || c.Length > 20000))
+            || rows.Select(r => r.Id).Distinct().Count() != rows.Count)
+            throw new ArgumentException("Hàng thêm vào bảng không hợp lệ.");
+        if (rows.Sum(r => (long)r.Cells.Sum(c => c.Length)) + textLength > 100000) throw new ArgumentException("Nội dung quá dài.");
+        var last = new Dictionary<TableRow, TableRow>();
+        foreach (var addition in rows.OrderBy(r => r.Order))
+        {
+            var source = paragraphs.FirstOrDefault(p => p.Block.Id == addition.AfterBlockId).Paragraph
+                ?? throw new ArgumentException("Không tìm thấy hàng bảng để thêm.");
+            var row = source.Ancestors<TableRow>().FirstOrDefault() ?? throw new ArgumentException("Chỉ thêm hàng vào bảng.");
+            var copy = (TableRow)row.CloneNode(true);
+            var cells = copy.Elements<TableCell>().ToList();
+            if (cells.Count != addition.Cells.Count) throw new ArgumentException("Số ô của hàng mới không khớp với bảng.");
+            for (var i = 0; i < cells.Count; i++) FillCell(cells[i], addition.Cells[i]);
+            var anchor = last.GetValueOrDefault(row, row);
+            anchor.InsertAfterSelf(copy);
+            last[row] = copy;
+        }
+    }
+
+    /// <summary>Keeps the cell's first paragraph and its first run's look; puts one line per text line.</summary>
+    private static void FillCell(TableCell cell, string text)
+    {
+        foreach (var nested in cell.Elements<Table>().ToList()) nested.Remove();
+        var paragraphs = cell.Elements<Paragraph>().ToList();
+        var first = paragraphs.FirstOrDefault() ?? cell.AppendChild(new Paragraph());
+        foreach (var extra in paragraphs.Skip(1)) extra.Remove();
+        var runLook = first.Descendants<RunProperties>().FirstOrDefault()?.CloneNode(true);
+        var paragraphLook = first.ParagraphProperties?.CloneNode(true);
+        first.RemoveAllChildren();
+        if (paragraphLook != null) first.Append(paragraphLook);
+        var lines = text.Replace("\r", "").Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var run = new Run();
+            if (runLook != null) run.Append(runLook.CloneNode(true));
+            if (i > 0) run.Append(new Break());
+            run.Append(new Text(lines[i]) { Space = SpaceProcessingModeValues.Preserve });
+            first.Append(run);
+        }
+    }
+
     private static void ApplyLayout(Paragraph paragraph, WordBlock before, WordBlock after)
     {
         if (after.Align is not null && after.Align != before.Align)

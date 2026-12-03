@@ -17,10 +17,13 @@ public sealed record WordTableCell(string Text, int ColSpan = 1);
 public sealed record WordTable(string Id, string AfterBlockId, bool Borders, List<List<WordTableCell>> Rows, int Order = 0);
 public sealed record WordContent(string Id, string AfterBlockId, string Kind, string Title, string Text,
     string? ImageBase64 = null, decimal WidthCm = 12, string Align = "center", int Order = 0);
+/// <summary>A row added to a table of the Word file: a copy of the row holding AfterBlockId, keeping its look, with these cell texts.</summary>
+public sealed record WordTableRowAddition(string Id, string AfterBlockId, List<string> Cells, int Order = 0);
 public sealed record WordBodyEntry(string Id, string? Text = null, bool Heading = false, string? Align = null);
 public sealed record WordTemplateInput(string FileName, string Base64, string DocumentBase64, string Name,
     int DocumentType, List<WordBlock> Blocks, List<DraftField> Fields, Dictionary<string, string> SampleValues, string SourceToken,
-    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, List<WordBodyEntry>? BodyOrder = null);
+    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, List<WordBodyEntry>? BodyOrder = null,
+    List<WordTableRowAddition>? Rows = null);
 public sealed record WordPreview(string PdfBase64, string PreviewToken);
 /// <param name="ParentTemplateId">Attach the new child template (types 2-5) to this contract template.</param>
 /// <param name="ReplaceTemplateId">Replace the Word content of this existing template instead of creating one.</param>

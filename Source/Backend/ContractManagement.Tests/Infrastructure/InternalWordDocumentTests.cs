@@ -44,6 +44,36 @@ public class InternalWordDocumentTests
     }
 
     [Fact]
+    public void AddedTableRowCopiesTheRowLookAndKeepsItsOrder()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            TableCell Cell(string text, bool bold = false) => new(new TableCellProperties(new Shading { Fill = "EEEEEE" }),
+                new Paragraph(new Run(bold ? new RunProperties(new Bold()) : new RunProperties(), new Text(text))));
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Table(
+                new TableRow(Cell("Sản phẩm", true), Cell("Số lượng", true)),
+                new TableRow(Cell("Phần mềm"), Cell("02")),
+                new TableRow(Cell("Tổng cộng"), Cell("16.000.000")))));
+        }
+        var original = stream.ToArray();
+        var blocks = InternalWordDocument.Blocks(original);
+        var itemRow = blocks.First(b => b.Text == "Phần mềm");
+        var edited = InternalWordDocument.Edit(original, blocks, rows: [
+            new(Guid.NewGuid().ToString(), itemRow.Id, ["Bảo trì", "1"], 2),
+            new(Guid.NewGuid().ToString(), itemRow.Id, ["Đào tạo\nTại chỗ", "3"], 1)]);
+        using var result = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var rows = result.MainDocumentPart!.Document!.Body!.Descendants<TableRow>().Select(r => r.Elements<TableCell>().Select(c => c.InnerText).ToList()).ToList();
+        Assert.Equal(["Sản phẩm", "Phần mềm", "Đào tạoTại chỗ", "Bảo trì", "Tổng cộng"], rows.Select(r => r[0]));
+        Assert.Equal("3", rows[2][1]);
+        var added = result.MainDocumentPart.Document.Body.Descendants<TableRow>().ElementAt(2);
+        Assert.All(added.Elements<TableCell>(), c => Assert.Equal("EEEEEE", c.TableCellProperties?.Shading?.Fill?.Value));
+        Assert.Single(added.Elements<TableCell>().First().Descendants<Break>());
+        // A row that does not match the table's cells, or that is not in a table, is refused.
+        Assert.Throws<ArgumentException>(() => InternalWordDocument.Edit(original, blocks, rows: [new(Guid.NewGuid().ToString(), itemRow.Id, ["Một ô"])]));
+    }
+
+    [Fact]
     public void FormatsOnlySelectedCharactersAcrossRunsInsideTable()
     {
         using var source = new MemoryStream();

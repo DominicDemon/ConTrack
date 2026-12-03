@@ -1,7 +1,7 @@
 "use client";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import WordClauseTable from "./word-clause-table";
+import WordClauseTable, { type TableRows } from "./word-clause-table";
 import WordDocumentLayout, { type DocumentBlock } from "./word-document-layout";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
@@ -103,8 +103,10 @@ function reveal(key:string) {
 
 type Props = { cards:Card[]; blocks:DocumentBlock[]; busy:boolean; active:string; select:(id:string)=>void;
   update:(cards:Card[], blocks:DocumentBlock[])=>void; after:(b:DocumentBlock)=>ReactNode; anchors:Set<string>;
-  table:()=>void; image:()=>void; readOnly?:boolean; font?:string };
-export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman"}:Props) {
+  table:()=>void; image:()=>void; readOnly?:boolean; font?:string;
+  /** Rows added to Word tables with "+"; on the items table "+" sits only on its header and item rows. */
+  rows?:TableRows; itemsTable?:{tableId:number; anchors:Set<string>}|null };
+export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman",rows,itemsTable}:Props) {
   const byId=new Map(blocks.map(b=>[b.id,b]));
   // "added" marks text typed here rather than read from the Word file, so it can be told apart on screen.
   const make=(text:string):DocumentBlock=>{const id=crypto.randomUUID();return {id,bodyUnit:id,text,location:"Nội dung",added:true};};
@@ -127,6 +129,8 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
     update(next,[...blocks,title]);select(active);reveal(title.id);
   }
   function changeText(id:string,text:string){update(cards,blocks.map(b=>b.id===id?{...b,text}:b));}
+  /** Removes the pictures of a paragraph of the Word file (its text stays). */
+  function dropImage(id:string){update(cards,blocks.map(b=>b.id===id?{...b,dropImages:true}:b));}
   function textGroup(c:Card, group:DocumentBlock[]) {
     const value=group.map(b=>b.text).join("\n");
     function pick(e:HTMLTextAreaElement){select(group[Math.min(group.length-1,e.value.slice(0,e.selectionStart).split("\n").length-1)].id);}
@@ -159,8 +163,10 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
         const b=byId.get(ids[n])!;
         if(b.tableId!=null || b.images?.length || b.bodyUnit!==b.id){
           flush();const chunk=[b];while(n+1<ids.length && b.tableId!=null && byId.get(ids[n+1])?.tableId===b.tableId)chunk.push(byId.get(ids[++n])!);
-          if(b.tableId!=null){parts.push(<WordClauseTable key={b.id} blocks={chunk} party={c.label==="Thông tin các bên"} select={select} change={changeText} after={after} readOnly={readOnly}/>);continue;}
-          parts.push(<WordDocumentLayout key={b.id} blocks={chunk} afterBlock={after} renderBlock={x=><>{x.images?.map((img,j)=><img key={j} src={`data:${img.mime};base64,${img.base64}`} alt="Ảnh trong hợp đồng" style={{maxWidth:"100%"}}/>)}<textarea data-word-ids={x.id} aria-label={x.tableId!=null?"Nội dung ô bảng":"Nội dung đoạn"} className={ui.field} rows={1} value={x.text} onFocus={()=>select(x.id)} onChange={e=>changeText(x.id,e.target.value)}/></>}/>);
+          if(b.tableId!=null){parts.push(<WordClauseTable key={b.id} blocks={chunk} party={c.label==="Thông tin các bên"} select={select} change={changeText} after={after} readOnly={readOnly}
+            dropImage={dropImage} rows={rows&&{...rows,anchors:itemsTable?.tableId===b.tableId?itemsTable.anchors:undefined}}/>);continue;}
+          parts.push(<WordDocumentLayout key={b.id} blocks={chunk} afterBlock={after} renderBlock={x=><>{!x.dropImages&&x.images?.map((img,j)=><span key={j} className="relative inline-block max-w-full"><img src={`data:${img.mime};base64,${img.base64}`} alt="Ảnh trong hợp đồng" style={{maxWidth:"100%"}}/>
+            {!readOnly&&<button type="button" aria-label="Xóa ảnh" title="Xóa ảnh" onClick={()=>dropImage(x.id)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full border bg-background text-destructive"><X size={14}/></button>}</span>)}<textarea data-word-ids={x.id} aria-label={x.tableId!=null?"Nội dung ô bảng":"Nội dung đoạn"} className={ui.field} rows={1} value={x.text} onFocus={()=>select(x.id)} onChange={e=>changeText(x.id,e.target.value)}/></>}/>);
         }else{group.push(b);if(anchors.has(b.id)){flush();parts.push(<div key={"after"+b.id}>{after(b)}</div>);}}
       }flush();
       const move=(d:number)=>{keepInView("word-card-"+c.key,d<0?"Di chuyển lên":"Di chuyển xuống");const next=cards.slice();[next[i],next[i+d]]=[next[i+d],next[i]];update(next,blocks);};

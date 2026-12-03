@@ -62,7 +62,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             throw new ArgumentException("Trường mở rộng trùng trường lõi hoặc dữ liệu không hợp lệ.");
         var fields = DraftCompletionPolicy.PartyFields.Concat(input.Fields).ToList();
         InternalWordDocument.Validate(document);
-        var edited = InternalWordDocument.Edit(document, input.Blocks, input.Tables, input.Additions, input.BodyOrder);
+        var edited = InternalWordDocument.Edit(document, input.Blocks, input.Tables, input.Additions, input.BodyOrder, input.Rows);
         var terms = InternalWordDocument.Blocks(edited).Select(b => new DraftTerm(b.Id, b.Location, b.Text)).ToList();
         // Validate field definitions using the existing policy, then scan every paragraph including headers/tables.
         DraftCompletionPolicy.ValidateTemplate(new(0, input.Name, "", false, fields, [new("BODY", "Nội dung", "")]));

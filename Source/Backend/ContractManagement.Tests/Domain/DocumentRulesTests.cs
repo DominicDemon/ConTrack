@@ -29,6 +29,36 @@ public class DocumentRulesTests
         Assert.Equal(["Danh mục bàn giao"], c.MissingFields);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1.5)]
+    public void ItemQuantityIsAWholeNumberFromOne(double quantity)
+    {
+        var c = Draft(DocumentRules.Handover);
+        c.Items = [new(null, "Máy chủ", (decimal)quantity, 0, 0, 0)];
+        Assert.Throws<ArgumentException>(() => InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover)));
+    }
+
+    [Fact]
+    public void ItemUnitIsTrimmedAndBlankDropped()
+    {
+        var c = Draft(DocumentRules.Handover);
+        c.Items = [new(null, "Máy chủ", 2, 0, 0, 0, "  bộ "), new(null, "Cài đặt", 1, 0, 0, 0, "  ")];
+        InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover));
+        Assert.Equal(["bộ", null], c.Items.Select(i => i.Unit));
+    }
+
+    [Fact]
+    public void EachItemCarriesItsOwnVatRateOrTheContractRate()
+    {
+        var c = Draft(DocumentRules.Handover);
+        c.VatPercent = 10;
+        c.Items = [new(null, "Phần mềm", 1, 1000, 0, 0, VatPercent: 0), new(null, "Máy chủ", 2, 500, 0, 0)];
+        var prepared = InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover));
+        Assert.Equal(100, prepared.Totals.Vat);
+        Assert.Equal(2100, prepared.Totals.Total);
+    }
+
     [Fact]
     public void ReceiptNeedsAnAmountAboveZero()
     {

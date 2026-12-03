@@ -681,7 +681,7 @@ public sealed class InternalSigningService(
 
         void DrawItemsHeader(double[] columns)
         {
-            var labels = new[] { "STT", L("Hạng mục", "Item"), L("Đơn vị tính", "Unit"), L("Số lượng", "Qty"), L("Đơn giá", "Unit price"), L("Thành tiền", "Amount") };
+            var labels = new[] { "STT", L("Hạng mục", "Item"), L("Đơn vị tính", "Unit"), L("Số lượng", "Qty"), L("Đơn giá", "Unit price"), "VAT", L("Thành tiền", "Amount") };
             var x = marginLeft;
             for (var i = 0; i < columns.Length; i++)
             {
@@ -708,14 +708,14 @@ public sealed class InternalSigningService(
             smallFont, new XSolidBrush(muted), spaceAfter: 7);
 
         AddSectionTitle(L("HẠNG MỤC HỢP ĐỒNG", "CONTRACT ITEMS"));
-        var columns = new[] { innerWidth * .07, innerWidth * .31, innerWidth * .15, innerWidth * .12, innerWidth * .17, innerWidth * .18 };
+        var columns = new[] { innerWidth * .07, innerWidth * .27, innerWidth * .12, innerWidth * .1, innerWidth * .16, innerWidth * .1, innerWidth * .18 };
         DrawItemsHeader(columns);
         for (var itemIndex = 0; itemIndex < content.Items.Count; itemIndex++)
         {
             var item = content.Items[itemIndex];
             var itemLines = Wrap(item.Name, bodyFont, columns[1] - 10);
-            var values = new[] { (itemIndex + 1).ToString(), item.Name, "[THÔNG TIN CẦN BỔ SUNG]", item.Quantity.ToString("0.####", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
-                FormatMoney(item.UnitPrice), FormatMoney(item.Quantity * item.UnitPrice) };
+            var values = new[] { (itemIndex + 1).ToString(), item.Name, item.Unit ?? "[THÔNG TIN CẦN BỔ SUNG]", item.Quantity.ToString("0.####", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
+                FormatMoney(item.UnitPrice), $"{item.VatPercent ?? content.VatPercent:0.##}%", FormatMoney(item.Quantity * item.UnitPrice) };
             var maxLines = values.Select((value, index) => (index == 1 ? itemLines : Wrap(value, bodyFont, columns[index] - 10)).Count).Max();
             var rowHeight = Math.Max(30, maxLines * 18 + 12);
             if (EnsureSpace(rowHeight)) DrawItemsHeader(columns);
@@ -741,7 +741,7 @@ public sealed class InternalSigningService(
         var totals = new[]
         {
             (L("Tạm tính", "Subtotal"), content.Totals.Subtotal), (L("Giảm giá", "Discount"), content.Totals.Discount),
-            ($"VAT ({content.VatPercent:0.##}%)", content.Totals.Vat)
+            (content.Items.Any(i => i.VatPercent is not null) ? "VAT" : $"VAT ({content.VatPercent:0.##}%)", content.Totals.Vat)
         };
         y += 7;
         foreach (var total in totals)

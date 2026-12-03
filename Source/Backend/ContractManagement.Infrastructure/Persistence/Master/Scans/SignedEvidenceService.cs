@@ -316,7 +316,12 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, "Hệ thống đang đọc nội dung bản ký để đối chiếu. Hãy chờ đọc xong rồi xác nhận.");
         }
 
-        var checks = ContentChecks(contract, state);
+        var checks = ContentChecks(contract, state, await OwnTaxCodeAsync(contract, cancellationToken));
+        // A different customer tax code means another legal entity signed: no note makes that paper valid.
+        if (checks.Any(check => check.Field == nameof(ScanKeywordType.TaxCode) && check.Result == "Mismatch"))
+        {
+            throw new InternalAppException(409, "Mã số thuế khách hàng trên bản ký không khớp hồ sơ. Không thể xác nhận hợp lệ; hãy từ chối bản ký này.");
+        }
         if (NeedsNote(state, checks) && string.IsNullOrWhiteSpace(note))
         {
             throw Invalid(
@@ -1033,12 +1038,13 @@ public sealed class SignedEvidenceService(
                 .Concat(reviews.Values.Select(log => log.ActorId)),
             cancellationToken);
         string Name(long? id) => id is { } value ? people.GetValueOrDefault(value)?.DisplayName ?? $"#{value}" : "";
+        var ownTaxCode = await OwnTaxCodeAsync(contract, cancellationToken);
 
         return rows.Select(row =>
         {
             var evidence = row.Evidence;
             var state = KeywordState(jobs.GetValueOrDefault(row.FileId), keywords[row.FileId].ToList(), ocrOptions.Value.KeywordMaxPages);
-            var checks = ContentChecks(contract, state);
+            var checks = ContentChecks(contract, state, ownTaxCode);
             var review = reviews.GetValueOrDefault(evidence.ContractSignedEvidenceId) is { } log
                 ? new EvidenceReviewDto(
                     log.ActionType == AcceptedAction ? "Accepted" : "Rejected",
@@ -1091,13 +1097,29 @@ public sealed class SignedEvidenceService(
         }
     }
 
-    /// <summary>F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.</summary>
-    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state)
+    /// <summary>Bên B's (our company's) tax code as the contract prints it.</summary>
+    private async Task<string?> OwnTaxCodeAsync(ContractRow contract, CancellationToken cancellationToken)
+    {
+        if (contract.CurrentVersionId is null) return null;
+        var snapshot = await db.ContractDynamicValues.AsNoTracking()
+            .Where(v => v.ContractDocumentId == contract.DocumentId && v.ContractVersionId == contract.CurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
+            .Select(v => v.FieldValue).FirstOrDefaultAsync(cancellationToken);
+        return snapshot is null ? null
+            : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json)?.Fields.GetValueOrDefault("PROVIDER_TAX_CODE");
+    }
+
+    /// <summary>
+    /// F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.
+    /// The paper carries both parties' tax codes: our own (Bên B) is left out, so the customer's is compared with the customer's.
+    /// </summary>
+    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state, string? ownTaxCode = null)
     {
         var done = state.Status == nameof(ScanKeywordJobStatus.Done);
+        var own = Digits(ownTaxCode ?? "");
         ContentCheckDto Check(ScanKeywordType type, string? expected, Func<string, string> normalise)
         {
-            var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value).Distinct().ToList();
+            var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value)
+                .Where(value => type != ScanKeywordType.TaxCode || own.Length == 0 || Digits(value) != own).Distinct().ToList();
             var result = !done ? "Pending"
                 : string.IsNullOrWhiteSpace(expected) ? "NotFound"
                 : found.Count == 0 ? "NotFound"

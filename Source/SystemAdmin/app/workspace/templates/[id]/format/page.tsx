@@ -11,12 +11,13 @@ import { internalApi, loadContractFormat, type ContractFormat } from "@/services
 
 /** The layout used before the setting existed (Backend ContractFormat.Default). */
 const DEFAULT_FORMAT: ContractFormat = { fontFamily: "Times New Roman", titleFontSize: 17, headingFontSize: 13, bodyFontSize: 13, marginTopMm: 20, marginBottomMm: 20,
-  marginLeftMm: 30, marginRightMm: 20, lineSpacing: 1, titleUppercase: true, showNationalMotto: true };
+  marginLeftMm: 30, marginRightMm: 20, lineSpacing: 1, paragraphSpacingPt: 0, titleUppercase: true, showNationalMotto: true };
 const NUMBERS: { key: keyof ContractFormat; label: string; min: number; max: number; step: number; unit: string }[] = [
   { key: "titleFontSize", label: "Cỡ chữ tiêu đề", min: 10, max: 32, step: 0.5, unit: "pt" },
   { key: "headingFontSize", label: "Cỡ chữ đề mục (Điều…)", min: 9, max: 24, step: 0.5, unit: "pt" },
   { key: "bodyFontSize", label: "Cỡ chữ nội dung", min: 9, max: 20, step: 0.5, unit: "pt" },
   { key: "lineSpacing", label: "Giãn dòng", min: 1, max: 2, step: 0.05, unit: "lần" },
+  { key: "paragraphSpacingPt", label: "Khoảng cách giữa các đoạn", min: 0, max: 24, step: 1, unit: "pt" },
   { key: "marginTopMm", label: "Lề trên", min: 10, max: 50, step: 1, unit: "mm" },
   { key: "marginBottomMm", label: "Lề dưới", min: 10, max: 50, step: 1, unit: "mm" },
   { key: "marginLeftMm", label: "Lề trái", min: 10, max: 50, step: 1, unit: "mm" },
@@ -76,7 +77,7 @@ function TemplateFormat({ id }: { id: string }) {
         {word && <div className={s.fields}>{[["font", "Phông chữ"], ["size", "Cỡ chữ"], ["title", "Tiêu đề Word"], ["margins", "Lề trang"], ["spacing", "Giãn dòng"]].map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={enabled(key)} onChange={() => toggleOverride(key)}/>{label}</label>)}</div>}
         {enabled("font") && <label className={s.label}>Phông chữ<select className={ui.field} value={format.fontFamily} onChange={e => set({ fontFamily: e.target.value })}>
           {fonts.map(f => <option key={f} value={f}>{f}</option>)}</select></label>}
-        <div className={s.columns}>{NUMBERS.filter(n => enabled(n.key === "lineSpacing" ? "spacing" : n.key.startsWith("margin") ? "margins" : "size")).map(n => <label key={n.key} className={s.label}>{n.label} ({n.unit})
+        <div className={s.columns}>{NUMBERS.filter(n => enabled(n.key === "lineSpacing" || n.key === "paragraphSpacingPt" ? "spacing" : n.key.startsWith("margin") ? "margins" : "size")).map(n => <label key={n.key} className={s.label}>{n.label} ({n.unit})
           <input type="number" className={ui.field} min={n.min} max={n.max} step={n.step} value={format[n.key] as number}
             onChange={e => set({ [n.key]: e.target.valueAsNumber || n.min } as Partial<ContractFormat>)}/></label>)}</div>
         {enabled("title") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={format.titleUppercase} onChange={e => set({ titleUppercase: e.target.checked })}/>Tên hợp đồng viết hoa</label>}

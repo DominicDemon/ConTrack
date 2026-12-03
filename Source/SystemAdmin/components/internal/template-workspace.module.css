@@ -18,7 +18,7 @@
 .toolbar select { max-width:220px; }
 .selection { width:100%; font-size:12px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .scroll { flex:1; min-height:0; overflow:auto; padding:20px; background:#e7e9ec; }
-.paper { max-width:840px; min-height:100%; margin:0 auto; background:white; color:#17202c; padding:36px; box-shadow:0 1px 8px #00000014; font-family:"Times New Roman",serif; font-size:16px; line-height:1.6; }
+.paper { max-width:960px; min-height:100%; margin:0 auto; background:white; color:#17202c; padding:36px; box-shadow:0 1px 8px #00000014; font-family:"Times New Roman",serif; font-size:16px; line-height:1.6; }
 .paper textarea { display:block; width:100%; field-sizing:content; min-height:1.6em; border:0; border-radius:2px; background:transparent; color:inherit; padding:0 2px; margin:0; resize:none; font:inherit; line-height:inherit; overflow:hidden; outline:none; box-shadow:none; }
 .paper textarea:hover { background:#f4f7fb; }
 .paper textarea:focus { background:#eff6ff; outline:1px solid #93c5fd; }
@@ -78,3 +78,7 @@
   color: var(--foreground);
 }
 .toolbar .selection { white-space: normal; color: var(--muted-foreground); }
+/* Where Word starts a new page: a dashed rule on the editing paper, never printed. */
+.pageBreak { margin:14px 0 8px; border-top:1px dashed #94a3b8; color:#64748b; font:12px/1.4 system-ui,sans-serif; text-align:center; padding-top:2px; }
+/* Content added in this editor, not yet in the Word file. */
+.added { background:#fef9c3; border-radius:4px; padding:2px 4px; }

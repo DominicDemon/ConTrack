@@ -83,7 +83,7 @@ public sealed record CustomerOption(long Id, string Name, string Phone, Dictiona
 public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address, string? PartyType = null);
 public sealed record BusinessInput(string Name, string TaxCode, string Address, string Representative);
 public sealed record BusinessOption(long Id, string Name, string TaxCode, string Address, string Representative);
-public sealed record ProductOption(long Id, string Name, decimal Price);
+public sealed record ProductOption(long Id, string Name, decimal Price, string? Unit = null);
 public sealed record EmployeeOption(long Id, string Name);
 public sealed record DraftSummary(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName, DateTime UpdatedAt, int MissingCount,
     int Status, string? LatestReviewStatus, long TemplateId = 0, int DocumentType = 1);

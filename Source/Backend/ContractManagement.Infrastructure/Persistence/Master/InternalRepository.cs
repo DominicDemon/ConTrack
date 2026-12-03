@@ -425,7 +425,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     }
     public Task<List<ProductOption>> Products(string? search, CancellationToken ct) => db.Products.AsNoTracking()
         .Where(p => search == null || p.ProductName.Contains(search)).OrderBy(p => p.ProductName).Take(100)
-        .Select(p => new ProductOption(p.ProductId, p.ProductName, p.ProductSuggestedPrice ?? 0)).ToListAsync(ct);
+        .Select(p => new ProductOption(p.ProductId, p.ProductName, p.ProductSuggestedPrice ?? 0, p.ProductUnitname)).ToListAsync(ct);
     public Task<List<BusinessOption>> Businesses(long customerId, CancellationToken ct) => db.CustomerBusinesses.AsNoTracking()
         .Where(b => b.CustomerId == customerId).OrderBy(b => b.CustomerBusinessLegalName)
         .Select(b => new BusinessOption(b.CustomerBusinessId, b.CustomerBusinessLegalName, b.CustomerBusinessCompanyTaxIdentifier,

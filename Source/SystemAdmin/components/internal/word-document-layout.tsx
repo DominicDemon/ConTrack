@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 export type WordTextFormat = { start: number; end: number; bold?: boolean; size?: number };
-export type DocumentBlock = { formatting?: WordTextFormat[]; id: string; bodyUnit?:string|null; clauseTitle?:boolean; location: string; text: string; tableId?: number | null; row?: number | null; cell?: number | null; colSpan?: number; verticalMerge?: string | null; heading?: boolean; images?: {mime:string;base64:string}[] };
+export type DocumentBlock = { added?: boolean; formatting?: WordTextFormat[]; align?: "left" | "center" | "right" | "justify" | null; pageBreak?: boolean; dropImages?: boolean; id: string; bodyUnit?:string|null; clauseTitle?:boolean; location: string; text: string; tableId?: number | null; row?: number | null; cell?: number | null; colSpan?: number; verticalMerge?: string | null; heading?: boolean; images?: {mime:string;base64:string}[] };
 
 export default function WordDocumentLayout({ blocks, renderBlock, afterBlock }: { blocks: DocumentBlock[]; renderBlock?: (block: DocumentBlock) => ReactNode; afterBlock?: (block: DocumentBlock) => ReactNode }) {
   const render = renderBlock ?? ((block: DocumentBlock) => <p className="whitespace-pre-wrap min-h-5">{block.text.replace(/\{\{[A-Z][A-Z0-9_]*\}\}/g, "________________")}</p>);

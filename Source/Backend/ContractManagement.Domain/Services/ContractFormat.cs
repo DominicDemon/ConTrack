@@ -13,6 +13,8 @@ public sealed record ContractFormat(string FontFamily = "Times New Roman", doubl
     /// <summary>Fonts every Windows server has and that carry Vietnamese letters.</summary>
     public static readonly string[] Fonts = ["Times New Roman", "Arial", "Tahoma", "Calibri"];
     public static readonly ContractFormat Default = new();
+    /// <summary>Space after each paragraph in points, so paragraphs do not run together; 0 keeps the file's own spacing.</summary>
+    public double ParagraphSpacingPt { get; init; }
 
     public static double MmToPoints(double mm) => mm * 72 / 25.4;
 
@@ -24,11 +26,12 @@ public sealed record ContractFormat(string FontFamily = "Times New Roman", doubl
         if (new[] { MarginTopMm, MarginBottomMm, MarginLeftMm, MarginRightMm }.Any(m => m is < 10 or > 50))
             throw new ArgumentException("Lề trang phải từ 10 đến 50 mm.");
         if (LineSpacing is < 1 or > 2) throw new ArgumentException("Giãn dòng từ 1 đến 2.");
+        if (ParagraphSpacingPt is < 0 or > 24) throw new ArgumentException("Khoảng cách giữa các đoạn từ 0 đến 24 pt.");
         return this with
         {
             TitleFontSize = Math.Round(TitleFontSize, 1), HeadingFontSize = Math.Round(HeadingFontSize, 1), BodyFontSize = Math.Round(BodyFontSize, 1),
             MarginTopMm = Math.Round(MarginTopMm), MarginBottomMm = Math.Round(MarginBottomMm), MarginLeftMm = Math.Round(MarginLeftMm),
-            MarginRightMm = Math.Round(MarginRightMm), LineSpacing = Math.Round(LineSpacing, 2)
+            MarginRightMm = Math.Round(MarginRightMm), LineSpacing = Math.Round(LineSpacing, 2), ParagraphSpacingPt = Math.Round(ParagraphSpacingPt)
         };
     }
 }

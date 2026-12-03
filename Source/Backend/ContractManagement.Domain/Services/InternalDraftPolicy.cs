@@ -17,7 +17,7 @@ public sealed record TemplateDefinition(long Id, string Name, string Revision, b
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRule? Rule = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractFormat? PrintFormat = null);
 public sealed record DraftItem(long? ProductId, string Name, decimal Quantity, decimal UnitPrice,
-    decimal DiscountPercent, decimal DiscountAmount);
+    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null);
 public sealed record DraftTotals(decimal Subtotal, decimal Discount, decimal Vat, decimal Total);
 public sealed class DraftContent
 {
@@ -112,21 +112,25 @@ public static class InternalDraftPolicy
         var allowed = template.Fields.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
         if (input.Fields.Keys.Any(k => !allowed.Contains(k))) throw new ArgumentException("Trường nhập không thuộc mẫu.");
         input.Fields = input.Fields.ToDictionary(p => p.Key, p => Text(p.Value, 4000));
-        decimal subtotal = 0, discount = 0;
+        decimal subtotal = 0, discount = 0, vat = 0;
         input.Items = input.Items.Select(item =>
         {
             var name = Text(item.Name, 500);
-            if (name.Length == 0 || item.Quantity <= 0 || item.Quantity > 1000000 || decimal.Round(item.Quantity, 4) != item.Quantity
+            if (name.Length == 0 || item.Quantity < 1 || item.Quantity > 1000000 || decimal.Truncate(item.Quantity) != item.Quantity
                 || item.UnitPrice < 0 || item.UnitPrice > 1000000000000 || Round(item.UnitPrice) != item.UnitPrice
                 || item.DiscountPercent < 0 || item.DiscountPercent > 100 || Round(item.DiscountPercent) != item.DiscountPercent
                 || item.DiscountAmount < 0 || Round(item.DiscountAmount) != item.DiscountAmount
-                || (item.DiscountPercent > 0 && item.DiscountAmount > 0))
-                throw new ArgumentException("Hạng mục không hợp lệ. Chỉ dùng một hình thức giảm giá cho mỗi dòng.");
+                || (item.DiscountPercent > 0 && item.DiscountAmount > 0)
+                || item.VatPercent is < 0 or > 100 || (item.VatPercent is decimal rate && Round(rate) != rate))
+                throw new ArgumentException("Hạng mục không hợp lệ: số lượng là số nguyên từ 1, chỉ dùng một hình thức giảm giá cho mỗi dòng.");
             var line = Round(item.Quantity * item.UnitPrice);
             var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
             if (reduction > line) throw new ArgumentException("Giảm giá không được lớn hơn giá trị dòng.");
             subtotal += line; discount += reduction;
-            return item with { Name = name };
+            // A line without its own VAT uses the contract's rate.
+            vat += Round((line - reduction) * (item.VatPercent ?? input.VatPercent) / 100);
+            var unit = Text(item.Unit, 50);
+            return item with { Name = name, Unit = unit.Length == 0 ? null : unit };
         }).ToList();
         if (subtotal > 9999999999999999.99m) throw new ArgumentException("Tổng giá trị vượt giới hạn lưu trữ.");
         var bilingual = input.LanguageMode == Bilingual;
@@ -149,7 +153,6 @@ public static class InternalDraftPolicy
         if (template.WordStorageKey is not null && !input.Terms.SequenceEqual(template.Terms))
             throw new ArgumentException("Nội dung Word dùng các trường nhập liệu của mẫu. Tạo mẫu mới để thay đổi bố cục hoặc điều khoản.");
         input.Terms = input.Terms.Select(t => t with { Editable = template.Terms.FirstOrDefault(x => x.Key == t.Key)?.Editable ?? true }).ToList();
-        var vat = Round((subtotal - discount) * input.VatPercent / 100);
         if (subtotal - discount + vat > 9999999999999999.99m) throw new ArgumentException("Tổng giá trị vượt giới hạn lưu trữ.");
         input.Totals = new(subtotal, discount, vat, subtotal - discount + vat);
         input.TemplateSnapshot = template;

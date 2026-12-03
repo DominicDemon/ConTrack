@@ -30,9 +30,9 @@ export type RelatedDocument = { id: string; code: string | null; name: string; d
 export type DraftRelations = { parent: RelatedDocument | null; children: RelatedDocument[]; childTemplates: { id: string; name: string; documentType: number }[] };
 export type CustomerOption = { id: string; name: string; phone: string; fields: Record<string, string>; businessId?: string | null };
 export type CustomerInput = { name: string; phone: string; email: string; company: string; taxCode: string; address: string; partyType?: "PERSON" | "BUSINESS" };
-export type ProductOption = { id: string; name: string; price: number };
+export type ProductOption = { id: string; name: string; price: number; unit: string | null };
 export type EmployeeOption = { id: string; name: string };
-export type DraftItem = { productId: string | null; name: string; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
+export type DraftItem = { productId: string | null; name: string; unit?: string; /** Own VAT rate; empty uses the contract rate. */ vatPercent?: number | null; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
 export type DraftTotals = { subtotal: number; discount: number; vat: number; total: number };
 export type BusinessOption = { id: string; name: string; taxCode: string; address: string; representative: string };
 export type DraftMilestone = { key: string; title: string; termKey: string; percent: number; amount: number; anchor: "DATE" | "SIGNED" | "HANDOVER"; offsetDays: number; dueDate: string | null; condition: string };
@@ -110,10 +110,9 @@ export const money = (amount: number) => new Intl.NumberFormat("vi-VN", { maximu
 export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN");
 export function estimateTotals(content: DraftContent): DraftTotals {
   const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-  let subtotal = 0, discount = 0;
-  for (const item of content.items) { const line = round(item.quantity * item.unitPrice); subtotal += line; discount += item.discountPercent > 0 ? round(line * item.discountPercent / 100) : item.discountAmount; }
-  const vat = round((subtotal - discount) * content.vatPercent / 100);
-  return { subtotal: round(subtotal), discount: round(discount), vat, total: round(subtotal - discount + vat) };
+  let subtotal = 0, discount = 0, vat = 0;
+  for (const item of content.items) { const line = round(item.quantity * item.unitPrice); const reduction = item.discountPercent > 0 ? round(line * item.discountPercent / 100) : item.discountAmount; subtotal += line; discount += reduction; vat += round((line - reduction) * (item.vatPercent ?? content.vatPercent) / 100); }
+  return { subtotal: round(subtotal), discount: round(discount), vat: round(vat), total: round(subtotal - discount + vat) };
 }
 export type ReviewComment = { id: string; termKey: string | null; termTitle: string | null; parentId: string | null; content: string; authorName: string; fromCustomer: boolean; resolved: boolean; createdAt: string; section?: string | null; carried?: boolean };
 export type ReviewSummary = { id: string; versionId: string; versionNo: string; status: string; sentAt: string; sentByName: string; message: string | null; firstViewedAt: string | null; customerNote: string | null; respondedAt: string | null; followupDecision: string | null; followupNote: string | null; followupDecidedAt: string | null; rowVersion: string; comments: ReviewComment[]; linkExpiresAt: string | null; linkEmailSent?: boolean | null };
@@ -141,7 +140,7 @@ export type CustomerLookupResult = { customer: CustomerOption; businessId: strin
 
 /** The company's contract print format (Thiết lập tham số hợp đồng); sizes in points, margins in millimetres. */
 export type ContractFormat = { fontFamily: string; titleFontSize: number; headingFontSize: number; bodyFontSize: number; marginTopMm: number; marginBottomMm: number;
-  marginLeftMm: number; marginRightMm: number; lineSpacing: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
+  marginLeftMm: number; marginRightMm: number; lineSpacing: number; paragraphSpacingPt?: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
 export function loadContractFormat(id: string) {
   return internalApi<{ name: string; word: boolean; format: ContractFormat; fonts: string[] }>(`/contract-templates/${id}/format`);
 }

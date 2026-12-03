@@ -342,6 +342,59 @@ public class InternalWordDocumentTests
     }
 
     [Fact]
+    public void BlankContractHasPlaceholdersAndSignatureNames()
+    {
+        var text = string.Join("\n", InternalWordDocument.Blocks(InternalWordDocument.Blank()).Select(b => b.Text));
+        Assert.Contains("{{CUSTOMER_COMPANY}}", text);
+        Assert.Contains("Điều 1:", text);
+        Assert.Contains("ĐẠI DIỆN BÊN A", text);
+        Assert.Contains("{{CUSTOMER_CONTACT_NAME}}", text);
+    }
+
+    [Fact]
+    public void ParagraphAlignAndPageBreakAreSavedAndBadAlignRejected()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Paragraph(new Run(new Text("Phụ lục 1")))));
+        var source = stream.ToArray();
+        var blocks = InternalWordDocument.Blocks(source);
+        var edited = InternalWordDocument.Edit(source, blocks.Select(b => b with { Align = "center", PageBreak = true }).ToList(), []);
+        var paragraph = InternalWordDocument.Blocks(edited).Single();
+        Assert.Equal("center", paragraph.Align);
+        Assert.True(paragraph.PageBreak);
+        Assert.Throws<ArgumentException>(() => InternalWordDocument.Edit(source, blocks.Select(b => b with { Align = "sideways" }).ToList(), []));
+    }
+
+    [Fact]
+    public void AddedTableTakesBodyFontWithoutEmphasis()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.AddNewPart<StyleDefinitionsPart>().Styles = new Styles(
+                new DocDefaults(new RunPropertiesDefault(new RunPropertiesBaseStyle(new RunFonts { Ascii = "Calibri" }))));
+            main.Document = new Document(new Body(new Paragraph(new Run(
+                new RunProperties(new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman" }, new Bold(), new FontSize { Val = "26" }),
+                new Text("Điều 1: Phạm vi")))));
+        }
+        var source = stream.ToArray();
+        var edited = InternalWordDocument.Edit(source, InternalWordDocument.Blocks(source),
+            [new WordTable("t1", "0", true, [[new WordTableCell("Ô một"), new WordTableCell("Ô hai")]])]);
+
+        using var output = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var runs = output.MainDocumentPart!.Document!.Body!.Descendants<TableCell>().SelectMany(c => c.Descendants<Run>()).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, run =>
+        {
+            Assert.Equal("Times New Roman", run.RunProperties?.RunFonts?.Ascii?.Value);
+            Assert.Equal("26", run.RunProperties?.FontSize?.Val?.Value);
+            Assert.Null(run.RunProperties?.Bold);
+        });
+    }
+
+    [Fact]
     public void RejectsInvalidOrOversizedFiles()
     {
         Assert.Throws<ArgumentException>(() => InternalWordDocument.Decode("broken"));

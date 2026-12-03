@@ -165,6 +165,16 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   }, [extraction, inline?.content.contractNumber]);
 
   function invalidate(edit = true) { if (inline && edit) { revision.current++; inline.receipt.current = null; inline.changed(); } setPreviewCurrent(false); setConfirmed(false); setError(""); }
+  /** A blank contract from the server, opened like an uploaded file. */
+  async function createBlank() {
+    setBusy(true); setError("");
+    try {
+      const blank = await internalApi<{ fileName: string; base64: string }>("/contract-templates/word/blank", "POST", {});
+      const bytes = Uint8Array.from(atob(blank.base64), c => c.charCodeAt(0));
+      setBusy(false);
+      await extract(new File([bytes], blank.fileName));
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
   async function extract(file?: File) {
     if (!file) return;
     invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]);
@@ -199,7 +209,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     const original = new Set(extraction!.blocks.map(b=>b.id));
     const retained = new Set(cards.flatMap(c=>c.ids));
     const byId = new Map(blocks.map(b=>[b.id,b]));
-    const bodyOrder = inline ? [...new Set(cards.flatMap(c=>c.ids.map(id=>byId.get(id)!.bodyUnit!)))].map(id=>({id,text:original.has(id)?undefined:byId.get(id)!.text,heading:cards.some(c=>c.title===id&&!c.fixed)})) : undefined;
+    const bodyOrder = inline ? [...new Set(cards.flatMap(c=>c.ids.map(id=>byId.get(id)!.bodyUnit!)))].map(id=>({id,text:original.has(id)?undefined:byId.get(id)!.text,heading:cards.some(c=>c.title===id&&!c.fixed),align:original.has(id)?undefined:byId.get(id)!.align??undefined})) : undefined;
     return { ...source!, documentBase64: extraction!.documentBase64, sourceToken: extraction!.sourceToken,
       name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), sampleValues: {}, manualContent: manual };
   }
@@ -279,6 +289,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     input.focus();
     input.setSelectionRange(start, end);
   }
+  function setLayout(patch: Pick<Block, "align" | "pageBreak" | "dropImages">) {
+    if (!activeBlock) return;
+    setBlocks(current => current.map(b => b.id === activeBlock.id ? { ...b, ...patch } : b));
+    invalidate();
+  }
   function insertContractValue(key: string) {
     if (!activeBlock || !key) return;
     const input = inputs.current[activeBlock.id];
@@ -316,11 +331,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   function insertedAfter(block: Block) {
     return [...tables.filter(t => t.afterBlockId === block.id).map(t => ({order:t.order ?? 0,id:t.id,table:t,content:null})),
       ...additions.filter(a => a.afterBlockId === block.id).map(a => ({order:a.order,id:a.id,table:null,content:a}))]
-      .sort((a,b) => a.order-b.order).map(item => item.table ? <WordTableEditor key={item.id} table={item.table} disabled={busy}
+      .sort((a,b) => a.order-b.order).map(item => <div key={item.id} className={styles.added}>{item.table ? <WordTableEditor table={item.table} disabled={busy}
         onChange={value => {setTables(old => old.map(t => t.id === value.id ? value : t)); invalidate();}}
-        onDelete={() => {setTables(old => old.filter(t => t.id !== item.id)); invalidate();}}/> : <WordContentEditor key={item.id} value={item.content!} disabled={busy}
+        onDelete={() => {setTables(old => old.filter(t => t.id !== item.id)); invalidate();}}/> : <WordContentEditor value={item.content!} disabled={busy}
         onChange={value => {setAdditions(old => old.map(a => a.id === value.id ? value : a)); invalidate();}}
-        onDelete={() => {setAdditions(old => old.filter(a => a.id !== item.id)); invalidate();}}/>);
+        onDelete={() => {setAdditions(old => old.filter(a => a.id !== item.id)); invalidate();}}/>}</div>);
   }
   const editor = <section className={styles.pane} aria-label="Khung chỉnh mẫu">
     <div className={styles.toolbar}>
@@ -336,6 +351,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <label className={styles.toolField}>Cỡ chữ <select className={styles.select} disabled={busy || !activeBlock} value="" onChange={e => formatSelection({ size: Number(e.target.value) })}>
             <option value="" disabled>— pt</option>{[8,9,10,11,12,13,14,15,16,18,20,22,24,26,28,32,36,48,72].map(n => <option key={n} value={n}>{n} pt</option>)}
           </select></label>
+          <label className={styles.toolField}>Căn lề <select className={styles.select} disabled={busy || !activeBlock} value={activeBlock?.align ?? ""} onChange={e => setLayout({ align: e.target.value as Block["align"] })}>
+            <option value="" disabled>Theo file</option><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option><option value="justify">Đều hai bên</option>
+          </select></label>
+          <label className={styles.toolField}><input type="checkbox" disabled={busy || !activeBlock || activeBlock.tableId != null} checked={!!activeBlock?.pageBreak} onChange={e => setLayout({ pageBreak: e.target.checked })}/> Bắt đầu trang mới</label>
+          {!!activeBlock?.images?.length && !activeBlock.dropImages && <Button type="button" variant="outline" disabled={busy} onClick={() => setLayout({ dropImages: true })}>Xóa ảnh của đoạn</Button>}
         </div>
         {activeBlock?.formatting?.length ? <div className={styles.formatSample}><small>Định dạng đoạn đang chọn</small><p>{formattedText(activeBlock)}</p></div> : null}
         {documentType === 1 && <label>Điền từ hồ sơ <select disabled={busy || !activeBlock} value="" onChange={e => insertContractValue(e.target.value)}>
@@ -345,6 +365,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <option value="TOTAL_AMOUNT">Tổng sau VAT</option>
           <option value="PAYMENT_METHOD">Phương thức thanh toán</option>
           <option value="PAYMENT_SCHEDULE">Lịch thanh toán</option>
+          <option value="ITEM_LIST">Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)</option>
+          <option value="SUBTOTAL">Tạm tính trước VAT</option>
+          <option value="CONTRACT_NAME">Tên hợp đồng</option>
+          <option value="EFFECTIVE_DATE">Ngày hiệu lực</option>
+          <option value="EXPIRE_DATE">Ngày hết hạn</option>
         </select></label>}
         <div className={styles.insertTools}>
           <select aria-label="Thêm mục sau vị trí chọn" className={styles.select} disabled={!canInsert} value="" onChange={e => {
@@ -370,13 +395,14 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <div className={styles.scroll}>
       {extraction ? <div className={styles.paper}><WordDocumentLayout blocks={blocks}
         afterBlock={insertedAfter} renderBlock={block => <>
-        {block.images?.map((image,index) => <div key={index}>
+        {block.pageBreak && <div className={styles.pageBreak} role="separator" aria-label="Ngắt trang">Trang mới</div>}
+        {!block.dropImages && block.images?.map((image,index) => <div key={index} style={{textAlign:block.align === "justify" ? undefined : block.align ?? undefined}}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`data:${image.mime};base64,${image.base64}`} alt="Ảnh có sẵn trong mẫu Word" style={{maxWidth:"100%",height:"auto"}}/>
         </div>)}
         <textarea aria-label={block.text.trim().slice(0,60) || "Nội dung trống"} data-block-id={block.id}
           className={/^(Điều\s+\d|HỢP ĐỒNG|BIÊN BẢN|CỘNG HOÀ|CỘNG HÒA)/i.test(block.text.trim()) ? styles.heading : ""}
-          ref={el => {inputs.current[block.id] = el;}} value={block.text} rows={1} maxLength={20000} disabled={busy}
+          ref={el => {inputs.current[block.id] = el;}} value={block.text} rows={1} maxLength={20000} disabled={busy} style={{textAlign:block.align ?? undefined}}
           onFocus={() => setActive(block.id)}
           onChange={e => {setBlocks(old => old.map(b => b.id === block.id ? withText(b, e.target.value) : b)); invalidate();}}/>
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
@@ -397,6 +423,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {!extraction && !busy && <Button type="button" onClick={() => void openEditor()}>Tải lại nội dung Word</Button>}
     {busy && !extraction && <p role="status">Đang đọc nội dung Word…</p>}
     {extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
+      font={inline.content.templateSnapshot?.printFormat?.wordOverrides?.includes("font") ? inline.content.templateSnapshot.printFormat.fontFamily : undefined}
       update={(next,values)=>{setCards(next);setBlocks(values);invalidate();}} anchors={new Set([...tables,...additions].map(a=>a.afterBlockId))}
       after={insertedAfter} table={addTable} image={()=>imageInput.current?.click()}/>}
     <input type="file" aria-label="Ảnh chèn thêm" ref={imageInput} hidden accept="image/png,image/jpeg" onChange={e=>void addImage(e.target.files?.[0])}/>
@@ -410,6 +437,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         <DialogHeader><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái sửa nội dung trực tiếp, thêm điều khoản, bảng và ảnh. Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
         <fieldset disabled={busy} className={styles.metadata} hidden={!!draft}>
           <label><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
+          {!editTemplate && <Button type="button" variant="outline" disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
           <label><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input value={name} maxLength={500} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm 2026" onChange={e => {setName(e.target.value); invalidate();}}/></label>
           <label><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={styles.select} value={otherCategory ? "other" : documentType} onChange={e => {if (e.target.value === "other") setOtherCategory(true); else { setOtherCategory(false); setDocumentType(Number(e.target.value)); } invalidate();}}>
             {typeOptions(updatedCategories ?? categories, documentType).map(c => <option value={c.id} key={c.id} disabled={!!parent && c.id === 1}>{c.name}</option>)}
@@ -422,7 +450,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         </fieldset>
         <div className={styles.tabs}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
         <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editor}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
-          <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editor}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={50} minSize={30}>{previewPane}</Panel></PanelGroup>}
+          <PanelGroup direction="horizontal"><Panel defaultSize={62} minSize={30}>{editor}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}

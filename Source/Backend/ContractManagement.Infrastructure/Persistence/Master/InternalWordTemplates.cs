@@ -92,7 +92,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             ["VAT"] = "100.000",
             ["TOTAL_AMOUNT"] = "1.100.000",
             ["PAYMENT_METHOD"] = "Chuyển khoản",
-            ["PAYMENT_SCHEDULE"] = "Đợt 1: 1.100.000 VND — 5 ngày lịch sau ngày ký đủ"
+            ["PAYMENT_SCHEDULE"] = "Đợt 1: 1.100.000 VND — 5 ngày lịch sau ngày ký đủ",
+            ["ITEM_LIST"] = "1. Phần mềm quản lý: 1 bộ × 1.000.000 VND, VAT 10%, thành tiền 1.100.000 VND"
         };
         var previewDocument = !input.ManualContent
             ? InternalWordDocument.Fill(document, input.SampleValues)
@@ -466,6 +467,15 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             ["SUBTOTAL"] = Money(content.Totals.Subtotal), ["DISCOUNT"] = Money(content.Totals.Discount),
             ["VAT"] = Money(content.Totals.Vat), ["TOTAL_AMOUNT"] = Money(content.Totals.Total),
             ["CONTRACT_TOTAL_AMOUNT"] = Money(content.Totals.Total), ["CONTRACT_CURRENCY"] = "VND",
+            // The items as one line each, so a payment or value clause can name what is bought.
+            ["ITEM_LIST"] = string.Join("; ", content.Items.Select((item, i) =>
+            {
+                var line = InternalDraftPolicy.Round(item.Quantity * item.UnitPrice);
+                var reduction = item.DiscountPercent > 0 ? InternalDraftPolicy.Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
+                var rate = item.VatPercent ?? content.VatPercent;
+                var total = line - reduction + InternalDraftPolicy.Round((line - reduction) * rate / 100);
+                return $"{i + 1}. {item.Name}: {item.Quantity.ToString("0", culture)} {item.Unit ?? ""} × {Money(item.UnitPrice)} VND, VAT {rate.ToString("0.##", culture)}%, thành tiền {Money(total)} VND".Replace("  ", " ");
+            })),
             ["PAYMENT_SCHEDULE"] = string.Join("; ", content.Milestones.Select(m =>
                 legacy ? $"{m.Title}: {Money(m.Amount)}"
                     : $"{m.Title}: {Money(m.Amount)} VND — {Due(m)}{(string.IsNullOrEmpty(m.Condition) ? "" : "; " + m.Condition)}"))

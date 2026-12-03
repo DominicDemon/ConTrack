@@ -131,7 +131,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 cell?.TableCellProperties?.GridSpan?.Val?.Value ?? 1,
                 merge is null ? null : merge.Val?.Value == MergedCellValues.Restart ? "restart" : "continue",
                 Heading: cell is null && location == "Nội dung" && IsHeading(paragraph, text), BodyUnit: unit == null ? null : units[unit],
-                ClauseTitle: paragraph.Elements<BookmarkStart>().Any(b => b.Name?.Value?.StartsWith("ConTrackClause_", StringComparison.Ordinal) == true)), paragraph));
+                ClauseTitle: paragraph.Elements<BookmarkStart>().Any(b => b.Name?.Value?.StartsWith("ConTrackClause_", StringComparison.Ordinal) == true),
+                Align: AlignName(paragraph.ParagraphProperties?.Justification?.Val?.Value),
+                PageBreak: paragraph.ParagraphProperties?.PageBreakBefore is { } pageBreak && (pageBreak.Val?.Value ?? true)), paragraph));
             if (includeImages)
             {
                 var images = new List<WordImagePreview>();
@@ -182,6 +184,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 Replace(paragraphs[i].Paragraph, paragraphs[i].Block.Text, blocks[i].Text);
                 if (blocks[i].Formatting is { Count: > 0 } changes)
                     ApplyTextFormatting(paragraphs[i].Paragraph, blocks[i].Text.Length, changes, ref sizeBookmarkId);
+                ApplyLayout(paragraphs[i].Paragraph, paragraphs[i].Block, blocks[i]);
             }
             if (bodyOrder != null)
             {
@@ -202,6 +205,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                         if (!Guid.TryParse(entry.Id, out _) || entry.Text == null || entry.Text.Length > 20000)
                             throw new ArgumentException("Đoạn Word mới không hợp lệ.");
                         var created = InheritParagraph(format, entry.Text, entry.Heading);
+                        if (entry.Heading && Regex.IsMatch(entry.Text, @"^\s*phụ\s+lục", RegexOptions.IgnoreCase))
+                            created.ParagraphProperties!.PageBreakBefore = new PageBreakBefore();
+                        if (entry.Align is not null) ApplyLayout(created, new WordBlock(entry.Id, "", ""), new WordBlock(entry.Id, "", "", Align: entry.Align));
                         entries.Add(created);
                         paragraphs.Add((new WordBlock(entry.Id, "Nội dung", entry.Text, BodyUnit:entry.Id), created));
                     }
@@ -256,7 +262,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     foreach (var cell in cells)
                     {
                         var element = new TableCell(new TableCellProperties(new GridSpan { Val = cell.ColSpan }));
-                        element.Append(cell.Text.Split('\n').Select(line => new Paragraph(new Run(new Text(line) { Space = SpaceProcessingModeValues.Preserve }))));
+                        element.Append(cell.Text.Split('\n').Select(line => new Paragraph(new Run(TextFont(source), new Text(line) { Space = SpaceProcessingModeValues.Preserve }))));
                         row.Append(element);
                     }
                     created.Append(row);
@@ -281,7 +287,12 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 if (item.Kind is "clause" or "paragraph" or "definition" or "appendix")
                 {
                     if (item.Kind != "paragraph")
-                        pending.Add((item.AfterBlockId, item.Order, InheritParagraph(formatSource, item.Title, true)));
+                    {
+                        var title = InheritParagraph(formatSource, item.Title, true);
+                        // An appendix starts on its own page.
+                        if (item.Kind == "appendix") title.ParagraphProperties!.PageBreakBefore = new PageBreakBefore();
+                        pending.Add((item.AfterBlockId, item.Order, title));
+                    }
                     foreach (var line in item.Text.Split('\n'))
                         pending.Add((item.AfterBlockId, item.Order, InheritParagraph(formatSource, line)));
                 }
@@ -335,6 +346,97 @@ public sealed class InternalWordDocument(IConfiguration configuration)
             }
         }
         return StablePackage(stream.ToArray());
+    }
+
+    /// <summary>
+    /// A blank contract to write from scratch: national motto, title, the two parties, a few numbered clauses and a
+    /// signature table that prints each signer's name. Bên A lines are "Label: value" so the draft editor refills them.
+    /// </summary>
+    public static byte[] Blank()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.AddNewPart<StyleDefinitionsPart>().Styles = new Styles(new DocDefaults(
+                new RunPropertiesDefault(new RunPropertiesBaseStyle(ContractFonts(DraftContent.ContractFont), new FontSize { Val = "26" }, new FontSizeComplexScript { Val = "26" })),
+                new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "120", Line = "276", LineRule = LineSpacingRuleValues.Auto }))));
+            Paragraph Line(string text, bool bold = false, JustificationValues? align = null)
+            {
+                var run = new Run(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+                if (bold) run.PrependChild(new RunProperties(new Bold()));
+                return new Paragraph(new ParagraphProperties(new Justification { Val = align ?? JustificationValues.Both }), run);
+            }
+            TableCell Cell(params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), .. lines]);
+            var none = BorderValues.Nil;
+            var signatures = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct },
+                    new TableBorders(new TopBorder { Val = none }, new LeftBorder { Val = none }, new BottomBorder { Val = none }, new RightBorder { Val = none },
+                        new InsideHorizontalBorder { Val = none }, new InsideVerticalBorder { Val = none })),
+                new TableGrid(new GridColumn { Width = "4500" }, new GridColumn { Width = "4500" }),
+                new TableRow(
+                    Cell(Line("ĐẠI DIỆN BÊN A", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("{{CUSTOMER_CONTACT_NAME}}", true, JustificationValues.Center)),
+                    Cell(Line("ĐẠI DIỆN BÊN B", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên, đóng dấu)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("Họ và tên: ..............................", true, JustificationValues.Center))));
+            main.Document = new Document(new Body(
+                Line("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", true, JustificationValues.Center),
+                Line("Độc lập - Tự do - Hạnh phúc", true, JustificationValues.Center),
+                Line("HỢP ĐỒNG", true, JustificationValues.Center),
+                Line("Số: {{CONTRACT_NUMBER}}", false, JustificationValues.Center),
+                Line("Căn cứ:"),
+                Line("- Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;"),
+                Line("Hôm nay, chúng tôi gồm:"),
+                Line("Bên A: {{CUSTOMER_COMPANY}}", true), Line("Địa chỉ: {{CUSTOMER_ADDRESS}}"), Line("Mã số thuế: {{CUSTOMER_TAX_CODE}}"),
+                Line("Điện thoại: {{CUSTOMER_CONTACT_PHONE}}"), Line("Đại diện: {{CUSTOMER_CONTACT_NAME}}"),
+                // Bên B is typed into the template once: a hand-written template fills only Bên A and the computed values.
+                Line("Bên B: ", true), Line("Địa chỉ: "), Line("Mã số thuế: "),
+                Line("Đại diện: "),
+                Line("Điều 1: Nội dung hợp đồng", true), Line(""),
+                Line("Điều 2: Giá trị hợp đồng và thanh toán", true), Line("{{ITEM_LIST}}"),
+                Line("Tổng giá trị hợp đồng (đã gồm VAT): {{TOTAL_AMOUNT}} VND."), Line("Lịch thanh toán: {{PAYMENT_SCHEDULE}}."),
+                Line("Điều 3: Hiệu lực hợp đồng", true), Line("Hợp đồng có hiệu lực từ ngày {{EFFECTIVE_DATE}} đến ngày {{EXPIRE_DATE}}."),
+                signatures,
+                new SectionProperties(new PageSize { Width = 11906, Height = 16838 },
+                    new PageMargin { Top = 1134, Bottom = 1134, Left = 1701, Right = 1134, Header = 708, Footer = 708, Gutter = 0 })));
+        }
+        return stream.ToArray();
+    }
+
+    private static string? AlignName(JustificationValues? value) =>
+        value == JustificationValues.Center ? "center" : value == JustificationValues.Right || value == JustificationValues.End ? "right"
+        : value == JustificationValues.Both || value == JustificationValues.Distribute ? "justify"
+        : value == JustificationValues.Left || value == JustificationValues.Start ? "left" : null;
+
+    /// <summary>Alignment, a page break before the paragraph and removing its pictures, where the editor changed them.</summary>
+    private static void ApplyLayout(Paragraph paragraph, WordBlock before, WordBlock after)
+    {
+        if (after.Align is not null && after.Align != before.Align)
+        {
+            var value = after.Align switch
+            {
+                "left" => JustificationValues.Left, "center" => JustificationValues.Center,
+                "right" => JustificationValues.Right, "justify" => JustificationValues.Both,
+                _ => throw new ArgumentException("Căn lề không hợp lệ.")
+            };
+            (paragraph.ParagraphProperties ??= new ParagraphProperties()).Justification = new Justification { Val = value };
+        }
+        if (after.PageBreak != before.PageBreak)
+            (paragraph.ParagraphProperties ??= new ParagraphProperties()).PageBreakBefore = after.PageBreak ? new PageBreakBefore() : null;
+        if (after.DropImages)
+            foreach (var picture in paragraph.Descendants<Drawing>().Cast<OpenXmlElement>().Concat(paragraph.Descendants<Picture>()).ToList())
+                picture.Remove();
+    }
+
+    /// <summary>Font and size of the paragraph's main run, without bold or other emphasis: new table text matches the body.</summary>
+    private static RunProperties TextFont(Paragraph source)
+    {
+        var properties = source.Elements<Run>().Where(r => r.Descendants<Text>().Any(t => !string.IsNullOrWhiteSpace(t.Text)))
+            .OrderByDescending(r => r.InnerText.Length).FirstOrDefault()?.RunProperties;
+        var result = new RunProperties();
+        if (properties?.RunFonts?.CloneNode(true) is RunFonts fonts) result.RunFonts = fonts;
+        if (properties?.FontSize?.CloneNode(true) is FontSize size) result.FontSize = size;
+        if (properties?.FontSizeComplexScript?.CloneNode(true) is FontSizeComplexScript complexSize) result.FontSizeComplexScript = complexSize;
+        return result;
     }
 
     private static Paragraph InheritParagraph(Paragraph source, string text, bool heading = false)
@@ -592,6 +694,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     var spacing = paragraph.ParagraphProperties.SpacingBetweenLines ??= new SpacingBetweenLines();
                     spacing.LineRule = LineSpacingRuleValues.Auto;
                     spacing.Line = ((int)Math.Round(format.LineSpacing * 240)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (format.ParagraphSpacingPt > 0 && paragraph.Ancestors<TableCell>().FirstOrDefault() is null)
+                        spacing.After = ((int)Math.Round(format.ParagraphSpacingPt * 20)).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
                 if (title && overrides.Contains("title"))
                 {

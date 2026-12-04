@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BellRing,
   CheckCircle2,
-  CreditCard,
   FileText,
   Headset,
   HelpCircle,
@@ -57,13 +56,6 @@ const DEPARTMENTS = [
     title: "Phòng Kỹ Thuật & Hỗ Trợ",
     desc: "Hướng dẫn & xử lý sự cố phần mềm, ký số điện tử 24/7/365",
     icon: Wrench,
-  },
-  {
-    id: 4,
-    code: "Phòng Kế Toán - Tài Chính",
-    title: "Phòng Kế Toán - Tài Chính",
-    desc: "Đối soát thanh toán, công nợ, xuất hóa đơn VAT điện tử",
-    icon: CreditCard,
   },
   {
     id: 5,

@@ -44,8 +44,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         var isManager = departmentRow?.DepartmentManagerEmployeeId == id;
         var isSysAdmin = employee.EmployeeCode == "ADM-SYSADMIN" || employee.EmployeeUsername == "sysadmin";
 
-        // Chỉ nhân viên/trưởng phòng thuộc 3 phòng ban hỗ trợ (2: Kỹ thuật, 4: Kế toán, 5: Hành chính) mới có màn hỗ trợ khách hàng
-        var isSupportDepartment = departmentRow != null && (departmentRow.DepartmentId == 2 || departmentRow.DepartmentId == 4 || departmentRow.DepartmentId == 5);
+        // Chỉ nhân viên/trưởng phòng thuộc 2 phòng ban hỗ trợ (2: Kỹ thuật, 5: Hành chính) mới có màn hỗ trợ khách hàng
+        var isSupportDepartment = departmentRow != null && (departmentRow.DepartmentId == 2 || departmentRow.DepartmentId == 5);
 
         if (isSalesEmployee)
             permissions = permissions.Append("draft.write").Distinct().ToArray();

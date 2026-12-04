@@ -1,27 +1,25 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dtc_digitizingcontract/main.dart';
 
 void main() {
-  setUp(() async {
-    await dotenv.load(fileName: '.env', isOptional: true);
+  setUp(() {
+    // No real server: the test binding answers every HTTP call with 400, so the app finds no session.
+    dotenv.loadFromString(envString: 'API_BASE_URL=http://api.test/api');
   });
 
-  testWidgets('LoginPage smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('without a session the start screen offers both sign ins', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
-    await tester.pump();
-    await tester.pump();
+    for (var i = 0; i < 20 && find.text('Đăng nhập ngay').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
-    // Verify that the login page renders
-    expect(find.text('Đăng nhập'), findsWidgets);
+    expect(find.text('Đăng nhập ngay'), findsOneWidget);
+    expect(find.text('Tải bản ký giấy'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 }

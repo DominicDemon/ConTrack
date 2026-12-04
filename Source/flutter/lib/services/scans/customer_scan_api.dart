@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' as http_parser;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -80,7 +81,11 @@ class CustomerScanApi {
   static final CustomerScanApi instance = CustomerScanApi._();
   static const _cookieKey = 'customer_portal_scan_cookies';
   static final _separator = RegExp(r',(?=\s*[^;,=\s]+=)');
-  final _http = http.Client();
+  http.Client _http = http.Client();
+
+  /// Tests answer the API themselves; also forgets the session and the CSRF token.
+  @visibleForTesting
+  void useClient(http.Client client) { _http = client; _cookies.clear(); _csrf = null; _loaded = null; }
   final _cookies = <String, String>{};
   Future<void>? _loaded;
   String? _csrf;

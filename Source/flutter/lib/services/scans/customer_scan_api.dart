@@ -135,6 +135,27 @@ class CustomerScanApi {
 
   Future<Map<String, dynamic>> login(String phone, String password) async => (await _request('/auth/login', method: 'POST', body: {'phone': phone, 'password': password})) as Map<String, dynamic>;
   Future<Map<String, dynamic>> me() async => (await _request('/auth/me')) as Map<String, dynamic>;
+
+  // Support tickets of the signed-in customer (/api/customer/support, the same as the customer portal).
+  Future<List<Map<String, dynamic>>> supportServices() async =>
+      ((await _request('/support/services')) as List).whereType<Map<String, dynamic>>().toList();
+  Future<List<Map<String, dynamic>>> tickets({String? status}) async =>
+      ((await _request('/support/tickets${status == null ? '' : '?status=$status'}')) as List).whereType<Map<String, dynamic>>().toList();
+  Future<Map<String, dynamic>> ticket(int id) async => (await _request('/support/tickets/$id')) as Map<String, dynamic>;
+  /// A new request, as the portal sends it: service, department, subject, description and up to 3 images (data URLs).
+  Future<Map<String, dynamic>> createTicket({
+    required String subject, required String description, required int serviceId, required String serviceName,
+    required int departmentId, required String department, List<String> attachmentNames = const [], List<String> attachmentUrls = const [],
+  }) async =>
+      (await _request('/support/tickets', method: 'POST', body: {
+        'subject': subject, 'description': description, 'priority': 'Medium',
+        'ticketSubject': subject, 'ticketDescription': description, 'ticketPriority': 'Medium',
+        'departmentId': departmentId, 'department': department, 'serviceId': serviceId, 'serviceName': serviceName, 'module': serviceName,
+        'attachmentNames': attachmentNames, 'attachmentUrls': attachmentUrls,
+      })) as Map<String, dynamic>;
+  /// Not satisfied with the result: reopens a closed ticket with the reason.
+  Future<Map<String, dynamic>> reopenTicket(int id, String reason) async =>
+      (await _request('/support/tickets/$id/reopen', method: 'POST', body: {'reason': reason})) as Map<String, dynamic>;
   Future<List<CustomerScan>> list() async => ((await _request('/scans')) as List).whereType<Map<String, dynamic>>().map(CustomerScan.fromJson).toList();
   Future<List<SignedContractItem>> contracts() async => ((await _request('/scans/contracts')) as List).whereType<Map<String, dynamic>>().map(SignedContractItem.fromJson).toList();
   Future<bool> hasKey() async => (await _request('/file-key') as Map)['hasKey'] == true;

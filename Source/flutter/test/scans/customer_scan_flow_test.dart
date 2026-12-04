@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'package:cross_file/cross_file.dart';
 import 'package:dtc_digitizingcontract/models/scans/signed_scan_dto.dart';
 import 'package:dtc_digitizingcontract/pages/scans/customer_contract_scan_capture_page.dart';
-import 'package:dtc_digitizingcontract/pages/scans/scan_login_page.dart';
+import 'package:dtc_digitizingcontract/pages/home_page.dart';
+import 'package:dtc_digitizingcontract/pages/login_page.dart';
 import 'package:dtc_digitizingcontract/pages/scans/signed_contract_detail_page.dart';
 import 'package:dtc_digitizingcontract/pages/scans/signed_contract_list_page.dart';
 import 'package:dtc_digitizingcontract/services/scans/customer_scan_api.dart';
@@ -124,8 +125,7 @@ final _contract = SignedContractItem(
 Widget app(Widget home) => MaterialApp(
       home: home,
       routes: {
-        '/scans/login': (_) => const ScanLoginPage(),
-        '/scans/contracts': (_) => const SignedContractListPage(),
+        '/home': (_) => const HomePage(),
         '/scans/vault': (_) => const Scaffold(body: Text('Kho')),
       },
     );
@@ -176,12 +176,12 @@ void main() {
       return server.ok({'mustChangePassword': false});
     };
 
-    await tester.pumpWidget(app(const ScanLoginPage()));
+    await tester.pumpWidget(app(const LoginPage()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(FilledButton, 'Đăng nhập'));
     await tester.pumpAndSettle();
-    expect(find.text('Nhập số điện thoại và mật khẩu.'), findsOneWidget);
+    expect(find.text('Nhập tài khoản và mật khẩu.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(0), '0901234567');
     await tester.enterText(find.byType(TextField).at(1), 'sai');
@@ -206,7 +206,7 @@ void main() {
     server.routes['POST /auth/login'] = (_) => server.ok({'mustChangePassword': true});
     server.routes['POST /auth/logout'] = (_) => http.Response('', 204);
 
-    await tester.pumpWidget(app(const ScanLoginPage()));
+    await tester.pumpWidget(app(const LoginPage()));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '0901234567');
     await tester.enterText(find.byType(TextField).at(1), 'tam');
@@ -327,14 +327,14 @@ void main() {
     await saving(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Lưu'));
     await saving(tester);
-    expect(find.text('Đăng nhập bản scan'), findsOneWidget);
+    expect(find.byType(LoginPage), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(0), '0901234567');
     await tester.enterText(find.byType(TextField).at(1), 'dung');
     await tester.tap(find.widgetWithText(FilledButton, 'Đăng nhập'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ScanLoginPage), findsNothing);
+    expect(find.byType(LoginPage), findsNothing);
     expect(find.text('may-scan.pdf'), findsOneWidget);
     await finish(tester);
   });

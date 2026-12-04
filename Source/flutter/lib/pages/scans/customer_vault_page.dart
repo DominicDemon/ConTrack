@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
+import 'scan_review_page.dart';
 import '../../utils/vault_search.dart';
 
 const _keywordLabels = {'ContractCode': 'Số HĐ', 'TaxCode': 'MST', 'PhoneNumber': 'SĐT', 'CustomerName': 'Tên', 'Email': 'Email'};
@@ -92,7 +93,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
 
   void _failed(CustomerScanException e) {
     if (!mounted) return;
-    if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/scans/login', (route) => route.isFirst); return; }
+    if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false, arguments: 'session_expired'); return; }
     setState(() => _error = e.message);
   }
 
@@ -128,7 +129,11 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
           if (paths == null || paths.isEmpty) return;
           final bytes = await Future.wait(paths.map((p) => XFile(p).readAsBytes()));
           try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-          setSheet(() { images.addAll(bytes); error = null; });
+          if (!context.mounted) return;
+          // Review the pages (filters, rotate, reorder, delete) before they are kept.
+          final reviewed = await ScanReviewPage.open(context, [...images, ...bytes]);
+          if (reviewed == null) return;
+          setSheet(() { images..clear()..addAll(reviewed); error = null; });
         } on CunningDocumentScannerException catch (e) { setSheet(() => error = 'Không mở được trình quét: ${e.message}'); }
       }
       Future<void> pick() async {

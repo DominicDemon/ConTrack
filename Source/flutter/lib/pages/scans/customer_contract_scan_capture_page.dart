@@ -8,7 +8,8 @@ import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/app_toast.dart';
 import '../../utils/scan_pdf_builder.dart';
-import 'scan_login_page.dart';
+import '../login_page.dart';
+import 'scan_review_page.dart';
 
 class CustomerContractScanCapturePage extends StatefulWidget {
   final SignedContractItem contract;
@@ -30,7 +31,7 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
       if (paths == null || paths.isEmpty) return;
       final images = await Future.wait(paths.map((path) => XFile(path).readAsBytes()));
       try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-      if (mounted) setState(() { _pdf = null; _images.addAll(images); _error = null; });
+      await _review([..._images, ...images]);
     } on CunningDocumentScannerException catch (e) { if (mounted) AppToast.error(context, 'Không mở được trình quét: ${e.message}'); }
   }
 
@@ -45,9 +46,16 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
       final f = pdfs.single;
       setState(() { _images.clear(); _pdf = ScanFile(bytes: bytes[picked.indexOf(f)], fileName: f.name, contentType: 'application/pdf'); _error = null; });
     } else {
-      final images = bytes;
-      setState(() { _pdf = null; _images.addAll(images); _error = null; });
+      await _review([..._images, ...bytes]);
     }
+  }
+
+  /// Opens the page review (filters, rotate, reorder, delete, add pages); the reviewed pages replace the current ones.
+  Future<void> _review(List<Uint8List> pages) async {
+    if (!mounted || pages.isEmpty) return;
+    final reviewed = await ScanReviewPage.open(context, pages);
+    if (reviewed == null || !mounted) return;
+    setState(() { _pdf = null; _images..clear()..addAll(reviewed); _error = null; });
   }
 
   Future<void> _upload() async {
@@ -66,7 +74,7 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
       AppToast.success(context, 'Đã lưu bản scan vào hợp đồng của bạn.');
       Navigator.pop(context, true);
     } on CustomerScanException catch (e) {
-      if (e.isUnauthorized && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => const ScanLoginPage(returnWhenDone: true)));
+      if (e.isUnauthorized && mounted) { await Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage(returnWhenDone: true))); }
       else if (mounted) setState(() => _error = e.message);
     } catch (e) { if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', '')); }
     finally { if (mounted) setState(() => _busy = false); }
@@ -83,7 +91,12 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
         OutlinedButton.icon(onPressed: _busy ? null : _pick, icon: const Icon(Icons.attach_file), label: const Text('Chọn PDF / ảnh')),
       ]),
       if (_pdf != null) ListTile(title: Text(_pdf!.fileName), trailing: IconButton(onPressed: () => setState(() => _pdf = null), icon: const Icon(Icons.close))),
-      if (_images.isNotEmpty) ListTile(title: Text('${_images.length} trang ảnh sẽ ghép thành PDF'), trailing: IconButton(onPressed: () => setState(_images.clear), icon: const Icon(Icons.close))),
+      if (_images.isNotEmpty) ListTile(
+        leading: ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(_images.first, width: 40, height: 56, fit: BoxFit.cover)),
+        title: Text('${_images.length} trang ảnh sẽ ghép thành PDF'),
+        subtitle: const Text('Chạm để xem lại: bộ lọc, xoay, sắp xếp, xóa trang'),
+        onTap: _busy ? null : () => _review(List.of(_images)),
+        trailing: IconButton(tooltip: 'Bỏ các trang', onPressed: () => setState(_images.clear), icon: const Icon(Icons.close))),
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
     ]),
     bottomNavigationBar: SafeArea(minimum: const EdgeInsets.all(16), child: FilledButton.icon(onPressed: _busy ? null : _upload, icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save), label: Text(_busy ? 'Đang lưu…' : 'Lưu bản scan'))),

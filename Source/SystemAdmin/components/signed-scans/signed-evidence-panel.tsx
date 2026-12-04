@@ -85,10 +85,6 @@ export function SignedEvidencePanel({
   const [reloadKey, setReloadKey] = useState(0);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
-  // Paper-signing checklist ticks; kept on screen only, the upload itself is what the server records.
-  const [taxChecked, setTaxChecked] = useState(false);
-  const [printed, setPrinted] = useState(false);
-  const [signedOnPaper, setSignedOnPaper] = useState(false);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   const show = useCallback(
@@ -117,6 +113,15 @@ export function SignedEvidencePanel({
   }, [documentId, reloadKey, show]);
 
   const overview = state.kind === "ready" ? state.overview : null;
+  // Paper-signing steps of the current version, kept on the server (AUDIT_LOG) so a reload keeps them and shows who did them.
+  const steps = overview?.paperSteps ?? [];
+  const taxChecked = steps.includes("TAX_CHECKED");
+  const printed = steps.includes("PRINTED");
+  const signedOnPaper = steps.includes("SIGNED_ON_PAPER");
+  const setStep = async (step: "TAX_CHECKED" | "PRINTED" | "SIGNED_ON_PAPER", done: boolean) => {
+    try { show(await signedEvidenceApi.setPaperStep(documentId, step, done)); }
+    catch (error) { toast.error(getScanErrorMessage(error, "Không lưu được bước ký giấy.")); }
+  };
   const reading = overview?.evidences.some(
     (evidence) => evidence.keywords.status === "Pending" || evidence.keywords.status === "Processing",
   );
@@ -185,7 +190,7 @@ export function SignedEvidencePanel({
         throw new Error(body?.message ?? "Không tải được PDF hợp đồng.");
       }
       const url = URL.createObjectURL(await response.blob());
-      setPrinted(true);
+      if (!printed) void setStep("PRINTED", true);
       if (tab) tab.location.href = url;
       else window.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -340,7 +345,7 @@ export function SignedEvidencePanel({
               <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
                 <StepTitle done={taxChecked}>1. Đối chiếu mã số thuế khách hàng</StepTitle>
                 <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={taxChecked} onChange={(e) => setTaxChecked(e.target.checked)} />
+                  <input type="checkbox" className="mt-1" checked={taxChecked} onChange={(e) => void setStep("TAX_CHECKED", e.target.checked)} />
                   <span className="text-muted-foreground">
                     Đã đối chiếu mã số thuế trên hồ sơ{" "}
                     <strong className="text-foreground">{data.customerTaxCode ? formatKeywordValue("TaxCode", data.customerTaxCode) : "(chưa có)"}</strong>{" "}
@@ -364,7 +369,7 @@ export function SignedEvidencePanel({
                   <StepTitle done={signedOnPaper}>3. Xác nhận đã in và ký</StepTitle>
                   <label className="mt-1 flex items-start gap-2">
                     <input type="checkbox" className="mt-1" checked={signedOnPaper} disabled={!taxChecked}
-                      onChange={(e) => setSignedOnPaper(e.target.checked)} />
+                      onChange={(e) => void setStep("SIGNED_ON_PAPER", e.target.checked)} />
                     <span className="text-muted-foreground">Hai bên đã ký và đóng dấu trên bản giấy.</span>
                   </label>
                 </div>

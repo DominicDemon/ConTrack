@@ -742,8 +742,22 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     var spacing = paragraph.ParagraphProperties.SpacingBetweenLines ??= new SpacingBetweenLines();
                     spacing.LineRule = LineSpacingRuleValues.Auto;
                     spacing.Line = ((int)Math.Round(format.LineSpacing * 240)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    if (format.ParagraphSpacingPt > 0 && paragraph.Ancestors<TableCell>().FirstOrDefault() is null)
+                    var inTable = paragraph.Ancestors<TableCell>().FirstOrDefault() is not null;
+                    if (format.ParagraphSpacingPt > 0 && !inTable)
                         spacing.After = ((int)Math.Round(format.ParagraphSpacingPt * 20)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    // Distance of the text from the page margins, both sides; tables keep their own cell padding.
+                    if (format.IndentMm > 0 && !inTable)
+                    {
+                        var indent = paragraph.ParagraphProperties.Indentation ??= new Indentation();
+                        indent.Left = indent.Right = ((int)Math.Round(ContractFormat.MmToPoints(format.IndentMm) * 20)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    // Letter spacing, in twentieths of a point.
+                    if (format.LetterSpacingPt != 0)
+                        foreach (var run in paragraph.Elements<Run>().Where(r => r.Elements<Text>().Any()))
+                        {
+                            run.RunProperties ??= new RunProperties();
+                            run.RunProperties.Spacing = new Spacing { Val = (int)Math.Round(format.LetterSpacingPt * 20) };
+                        }
                 }
                 if (title && overrides.Contains("title"))
                 {

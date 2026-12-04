@@ -495,9 +495,9 @@ export default function DraftEditor({ id }: { id?: string }) {
     </div>
     <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
     <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
-      <Panel defaultSize={55} minSize={50} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
       {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
-      <Panel defaultSize={45} minSize={25} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
         {inlineWord && <div ref={setPreviewHost} style={{height:"calc(100% - 80px)",overflow:"auto"}}/>}
         {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
       </Panel></PanelGroup></div>

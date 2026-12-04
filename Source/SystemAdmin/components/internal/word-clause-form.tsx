@@ -29,6 +29,22 @@ export function wordCards(blocks:DocumentBlock[]) {
   return cards;
 }
 
+/** The signers' names for the empty last line under "ĐẠI DIỆN BÊN A" / "ĐẠI DIỆN BÊN B" of a signature table, by block id. */
+export function signerNameEdits(blocks:DocumentBlock[], ids:string[], names:{a?:string;b?:string}) {
+  const card=ids.map(id=>blocks.find(b=>b.id===id)).filter((b):b is DocumentBlock=>!!b);
+  const edits=new Map<string,string>();
+  for (const [side,name] of [["a",names.a],["b",names.b]] as const) {
+    const value=name?.trim(); if (!value) continue;
+    const head=card.find(b=>b.tableId!=null && new RegExp(String.raw`^\s*đại diện (?:của )?bên ${side}(?!\p{L})`,"iu").test(b.text));
+    if (!head) continue;
+    const column=card.filter(b=>b.tableId===head.tableId && b.cell===head.cell && (b.row??0)>=(head.row??0));
+    if (column.some(b=>b.text.trim()===value)) continue;
+    const target=[...column].reverse().find(b=>!b.text.trim());
+    if (target) edits.set(target.id,value);
+  }
+  return edits;
+}
+
 const partyFields: Record<string, string> = {
   "địa chỉ": "CUSTOMER_ADDRESS",
   "điện thoại": "CUSTOMER_CONTACT_PHONE",
@@ -103,10 +119,13 @@ function reveal(key:string) {
 
 type Props = { cards:Card[]; blocks:DocumentBlock[]; busy:boolean; active:string; select:(id:string)=>void;
   update:(cards:Card[], blocks:DocumentBlock[])=>void; after:(b:DocumentBlock)=>ReactNode; anchors:Set<string>;
-  table:()=>void; image:()=>void; readOnly?:boolean; font?:string;
+  /** Insert a table or an image after the selected block, or after `at` (the last block of a clause). */
+  table:(at?:string)=>void; image:(at?:string)=>void; readOnly?:boolean; font?:string;
   /** Rows added to Word tables with "+"; on the items table "+" sits only on its header and item rows. */
-  rows?:TableRows; itemsTable?:{tableId:number; anchors:Set<string>}|null };
-export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman",rows,itemsTable}:Props) {
+  rows?:TableRows; itemsTable?:{tableId:number; anchors:Set<string>}|null;
+  /** Names to put under "ĐẠI DIỆN BÊN A/B": Bên A the customer's representative, Bên B the company's. */
+  signers?:{a?:string;b?:string} };
+export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman",rows,itemsTable,signers}:Props) {
   const byId=new Map(blocks.map(b=>[b.id,b]));
   // "added" marks text typed here rather than read from the Word file, so it can be told apart on screen.
   const make=(text:string):DocumentBlock=>{const id=crypto.randomUUID();return {id,bodyUnit:id,text,location:"Nội dung",added:true};};
@@ -114,6 +133,14 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
   /** `at`: the "+" under a card puts the item right after it; the picker at the bottom adds at the end. */
   function add(kind:string, at?:number) {
     if (!kind) return;
+    if (kind==="Mục lục") {
+      // The titles of the clauses as they stand now, in order, placed before the first clause unless a "+" says where.
+      const titles=cards.filter(c=>c.title&&!c.fixed&&c.label!=="Mục lục").map(c=>byId.get(c.title!)?.text.trim()??"").filter(Boolean);
+      const title=make("MỤC LỤC"), lines=(titles.length?titles:[""]).map(make);
+      const first=cards.findIndex(c=>!c.fixed), index=at ?? (first<0?cards.length:first);
+      const next=cards.slice(); next.splice(index,0,{key:title.id,title:title.id,label:"Mục lục",ids:[title.id,...lines.map(l=>l.id)]});
+      update(next,[...blocks,title,...lines]); reveal(title.id); return;
+    }
     // At the end: clauses before the signatures, appendices last.
     const index=at ?? (kind==="Phụ lục"?-1:cards.findIndex(c=>c.label==="Chữ ký"||c.label==="Phụ lục"));
     const label=kind==="Điều khoản"?"Điều "+nextNumber:kind;
@@ -176,14 +203,20 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
         <button type="button" aria-label="Xóa mục" onClick={()=>update(cards.filter(x=>x!==c),blocks)}><Trash2 size={16}/></button></div>}</header>
         {c.title&&!c.fixed&&<label className={s.label}>Tiêu đề điều khoản<input data-word-ids={c.title} className={ui.field} value={byId.get(c.title)!.text} onFocus={()=>select(c.title!)} onChange={e=>changeText(c.title!,e.target.value)}/></label>}
         {c.title&&after(byId.get(c.title)!)}{parts}
-        {!readOnly&&c.ids.includes(active)&&<div className="flex flex-wrap gap-3"><button type="button" onClick={table}>Chèn bảng</button><button type="button" onClick={image}>Chèn ảnh</button>
+        {!readOnly&&c.ids.includes(active)&&<div className="flex flex-wrap gap-3"><button type="button" onClick={()=>table()}>Chèn bảng</button><button type="button" onClick={()=>image()}>Chèn ảnh</button>
         {active!==c.title && byId.get(active)?.tableId==null && <button type="button" onClick={()=>split(c)}>Tách thành điều khoản</button>}
         {byId.get(active)?.bodyUnit===active && <label className="flex items-center gap-2">Căn lề đoạn đang chọn <select className={ui.field} style={{width:"auto"}} value={byId.get(active)?.align ?? ""}
           onChange={e=>update(cards,blocks.map(b=>b.id===active?{...b,align:e.target.value as DocumentBlock["align"]}:b))}>
           <option value="" disabled>Theo mẫu</option><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option><option value="justify">Đều hai bên</option></select></label>}</div>}
-        {!readOnly&&c.label!=="Chữ ký"&&<button type="button" className={s.addHere} aria-label={"Thêm điều khoản sau "+c.label} onClick={()=>add("Điều khoản",i+1)}><Plus size={14}/> Thêm điều khoản sau mục này</button>}
+        {!readOnly&&c.label==="Chữ ký"&&signers&&(()=>{const edits=signerNameEdits(blocks,c.ids,signers);
+          return <button type="button" className={ui.secondaryButton} disabled={!edits.size} title={edits.size?"Điền tên đại diện hai bên dưới chỗ ký":"Đã có tên hoặc không tìm thấy dòng trống dưới chỗ ký"}
+            onClick={()=>update(cards,blocks.map(b=>edits.has(b.id)?{...b,text:edits.get(b.id)!}:b))}>Điền tên người ký</button>;})()}
+        {!readOnly&&c.label!=="Chữ ký"&&<label className={s.addHere}><Plus size={14}/><select aria-label={"Thêm sau "+c.label} value="" className="bg-transparent" onChange={e=>{
+          const kind=e.target.value, last=c.ids.at(-1);
+          if(kind==="Ảnh") image(last); else if(kind==="Bảng") table(last); else add(kind,i+1);
+        }}><option value="">Thêm sau mục này…</option>{["Điều khoản","Phụ lục","Mục lục","Ảnh","Bảng"].map(x=><option key={x}>{x}</option>)}</select></label>}
       </section>;
     })}
-    {!readOnly&&<select className={ui.field} aria-label="Thêm mục" value="" onChange={e=>add(e.target.value)}><option value="">Thêm mục…</option>{["Điều khoản","Định nghĩa","Phụ lục"].map(x=><option key={x}>{x}</option>)}</select>}
+    {!readOnly&&<select className={ui.field} aria-label="Thêm mục" value="" onChange={e=>add(e.target.value)}><option value="">Thêm mục…</option>{["Điều khoản","Định nghĩa","Phụ lục","Mục lục"].map(x=><option key={x}>{x}</option>)}</select>}
   </fieldset>;
 }

@@ -140,7 +140,7 @@ export type CustomerLookupResult = { customer: CustomerOption; businessId: strin
 
 /** The company's contract print format (Thiết lập tham số hợp đồng); sizes in points, margins in millimetres. */
 export type ContractFormat = { fontFamily: string; titleFontSize: number; headingFontSize: number; bodyFontSize: number; marginTopMm: number; marginBottomMm: number;
-  marginLeftMm: number; marginRightMm: number; lineSpacing: number; paragraphSpacingPt?: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
+  marginLeftMm: number; marginRightMm: number; lineSpacing: number; paragraphSpacingPt?: number; letterSpacingPt?: number; indentMm?: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
 export function loadContractFormat(id: string) {
   return internalApi<{ name: string; word: boolean; format: ContractFormat; fonts: string[] }>(`/contract-templates/${id}/format`);
 }

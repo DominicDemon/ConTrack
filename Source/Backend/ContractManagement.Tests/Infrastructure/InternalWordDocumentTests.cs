@@ -147,6 +147,22 @@ public class InternalWordDocumentTests
         Assert.Single(main.ImageParts);
     }
 
+    [Fact]
+    public void SpacingSettingsSetLetterSpacingAndDistanceFromMarginsOutsideTables()
+    {
+        var format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = ["spacing"], LetterSpacingPt = 0.5, IndentMm = 10 };
+        Assert.Throws<ArgumentException>(() => (format with { LetterSpacingPt = 9 }).Validated());
+        var edited = InternalWordDocument.ApplyPrintFormat(MixedFonts(), format);
+        using var doc = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var body = doc.MainDocumentPart!.Document!.Body!;
+        var paragraph = body.Elements<Paragraph>().First();
+        Assert.Equal(10, paragraph.Descendants<Run>().First().RunProperties!.Spacing!.Val!.Value);
+        Assert.Equal("567", paragraph.ParagraphProperties!.Indentation!.Left!.Value);
+        Assert.Equal("567", paragraph.ParagraphProperties.Indentation.Right!.Value);
+        // A table cell keeps its own padding.
+        Assert.Null(body.Descendants<TableCell>().Single().Descendants<Paragraph>().Single().ParagraphProperties?.Indentation);
+    }
+
     [LibreOfficeContractFontFact]
     public async Task LibreOfficeRendersMixedTemplateTextInTimesNewRoman()
     {

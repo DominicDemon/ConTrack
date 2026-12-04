@@ -400,6 +400,10 @@ public static class InternalHost
             Results.Ok(await repository.RestoreTemplate(id, Current(c), ct)));
         // Contract print format (Thiết lập tham số hợp đồng): read by everyone, changed by Hành chính.
         secured.MapGet("/contract-templates/{id:long}/format", async (long id, ContractFormatSettings s, CancellationToken ct) => Results.Ok(await s.Get(id, ct)));
+        // The settings a new Word template starts with, shown while it is being made (it has no id yet).
+        secured.MapGet("/contract-templates/format-defaults", () => Results.Ok(new {
+            format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = [] },
+            fonts = ContractManagement.Domain.Internal.ContractFormat.Fonts }));
         secured.MapPost("/contract-templates/{id:long}/format-preview", async (long id, ContractManagement.Domain.Internal.ContractFormat input, HttpContext c, IInternalRepository repository, InternalWordTemplates word, CancellationToken ct) =>
         {
             if (!Current(c).CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu.");

@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import WordClauseTable, { type TableRows } from "./word-clause-table";
-import WordDocumentLayout, { type DocumentBlock } from "./word-document-layout";
+import WordDocumentLayout, { type DocumentBlock, type TableLayouts } from "./word-document-layout";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
@@ -124,8 +124,10 @@ type Props = { cards:Card[]; blocks:DocumentBlock[]; busy:boolean; active:string
   /** Rows added to Word tables with "+"; on the items table "+" sits only on its header and item rows. */
   rows?:TableRows; itemsTable?:{tableId:number; anchors:Set<string>}|null;
   /** Names to put under "ĐẠI DIỆN BÊN A/B": Bên A the customer's representative, Bên B the company's. */
-  signers?:{a?:string;b?:string} };
-export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman",rows,itemsTable,signers}:Props) {
+  signers?:{a?:string;b?:string};
+  /** Removing rows and columns of Word tables and dragging their sizes. */
+  layouts?:TableLayouts };
+export default function WordClauseForm({cards,blocks,busy,active,select,update,after,anchors,table,image,readOnly,font="Times New Roman",rows,itemsTable,signers,layouts}:Props) {
   const byId=new Map(blocks.map(b=>[b.id,b]));
   // "added" marks text typed here rather than read from the Word file, so it can be told apart on screen.
   const make=(text:string):DocumentBlock=>{const id=crypto.randomUUID();return {id,bodyUnit:id,text,location:"Nội dung",added:true};};
@@ -191,7 +193,7 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
         if(b.tableId!=null || b.images?.length || b.bodyUnit!==b.id){
           flush();const chunk=[b];while(n+1<ids.length && b.tableId!=null && byId.get(ids[n+1])?.tableId===b.tableId)chunk.push(byId.get(ids[++n])!);
           if(b.tableId!=null){parts.push(<WordClauseTable key={b.id} blocks={chunk} party={c.label==="Thông tin các bên"} select={select} change={changeText} after={after} readOnly={readOnly}
-            dropImage={dropImage} rows={rows&&{...rows,anchors:itemsTable?.tableId===b.tableId?itemsTable.anchors:undefined}}/>);continue;}
+            dropImage={dropImage} layouts={layouts} rows={rows&&{...rows,anchors:itemsTable?.tableId===b.tableId?itemsTable.anchors:undefined}}/>);continue;}
           parts.push(<WordDocumentLayout key={b.id} blocks={chunk} afterBlock={after} renderBlock={x=><>{!x.dropImages&&x.images?.map((img,j)=><span key={j} className="relative inline-block max-w-full"><img src={`data:${img.mime};base64,${img.base64}`} alt="Ảnh trong hợp đồng" style={{maxWidth:"100%"}}/>
             {!readOnly&&<button type="button" aria-label="Xóa ảnh" title="Xóa ảnh" onClick={()=>dropImage(x.id)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full border bg-background text-destructive"><X size={14}/></button>}</span>)}<textarea data-word-ids={x.id} aria-label={x.tableId!=null?"Nội dung ô bảng":"Nội dung đoạn"} className={ui.field} rows={1} value={x.text} onFocus={()=>select(x.id)} onChange={e=>changeText(x.id,e.target.value)}/></>}/>);
         }else{group.push(b);if(anchors.has(b.id)){flush();parts.push(<div key={"after"+b.id}>{after(b)}</div>);}}
@@ -203,7 +205,8 @@ export default function WordClauseForm({cards,blocks,busy,active,select,update,a
         <button type="button" aria-label="Xóa mục" onClick={()=>update(cards.filter(x=>x!==c),blocks)}><Trash2 size={16}/></button></div>}</header>
         {c.title&&!c.fixed&&<label className={s.label}>Tiêu đề điều khoản<input data-word-ids={c.title} className={ui.field} value={byId.get(c.title)!.text} onFocus={()=>select(c.title!)} onChange={e=>changeText(c.title!,e.target.value)}/></label>}
         {c.title&&after(byId.get(c.title)!)}{parts}
-        {!readOnly&&c.ids.includes(active)&&<div className="flex flex-wrap gap-3"><button type="button" onClick={()=>table()}>Chèn bảng</button><button type="button" onClick={()=>image()}>Chèn ảnh</button>
+        {/* Tables and images are added from "Thêm sau mục này…" below. */}
+        {!readOnly&&c.ids.includes(active)&&<div className="flex flex-wrap items-center gap-3">
         {active!==c.title && byId.get(active)?.tableId==null && <button type="button" onClick={()=>split(c)}>Tách thành điều khoản</button>}
         {byId.get(active)?.bodyUnit===active && <label className="flex items-center gap-2">Căn lề đoạn đang chọn <select className={ui.field} style={{width:"auto"}} value={byId.get(active)?.align ?? ""}
           onChange={e=>update(cards,blocks.map(b=>b.id===active?{...b,align:e.target.value as DocumentBlock["align"]}:b))}>

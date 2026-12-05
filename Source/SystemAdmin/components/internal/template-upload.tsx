@@ -1,5 +1,5 @@
 "use client";
-import WordDocumentLayout, { type DocumentBlock, type WordTextFormat } from "./word-document-layout";
+import WordDocumentLayout, { layoutPayload, visibleBlocks, type DocumentBlock, type TableLayout, type WordTextFormat } from "./word-document-layout";
 import { createPortal } from "react-dom";
 import WordClauseForm, { wordCards, wordCustomerValues, type Card } from "./word-clause-form";
 import WordPdfViewer from "./word-pdf-viewer";
@@ -14,6 +14,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import styles from "./template-workspace.module.css";
 import { internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
 import ContractFormatPanel from "./contract-format-panel";
+import { pxToTwips } from "./table-resize";
 import { typeOptions, useDocumentCategories } from "./use-document-categories";
 
 type Block = DocumentBlock;
@@ -131,6 +132,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [tables, setTables] = useState<AddedTable[]>([]);
   const [additions, setAdditions] = useState<AddedContent[]>([]);
   const [rowAdds, setRowAdds] = useState<AddedRow[]>([]);
+  // Rows and columns removed from the Word tables, and their dragged sizes.
+  const [layouts, setLayouts] = useState<TableLayout[]>([]);
   const imageInput = useRef<HTMLInputElement>(null);
   const [tableRows, setTableRows] = useState(2);
   const [tableColumns, setTableColumns] = useState(3);
@@ -196,7 +199,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   }
   async function extract(file?: File) {
     if (!file) return;
-    invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]); setRowAdds([]);
+    invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]); setRowAdds([]); setLayouts([]);
     if (!/\.(doc|docx)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024) {
       setError("Chọn Word .doc hoặc .docx có nội dung, tối đa 10 MB."); return;
     }
@@ -230,9 +233,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     const byId = new Map(blocks.map(b=>[b.id,b]));
     const bodyOrder = inline ? [...new Set(cards.flatMap(c=>c.ids.map(id=>byId.get(id)!.bodyUnit!)))].map(id=>({id,text:original.has(id)?undefined:byId.get(id)!.text,heading:cards.some(c=>c.title===id&&!c.fixed),align:original.has(id)?undefined:byId.get(id)!.align??undefined})) : undefined;
     return { ...source!, documentBase64: extraction!.documentBase64, sourceToken: extraction!.sourceToken,
-      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), rows: rowAdds.map(({ order, ...row }) => ({ ...row, order })), sampleValues: {}, manualContent: manual };
+      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)).map(({widths,heights,...t})=>({...t,columnWidths:widths??null,rowHeights:heights?.map(pxToTwips)??null})), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), rows: rowAdds.map(({ order, ...row }) => ({ ...row, order })), layouts: layoutPayload(layouts), sampleValues: {}, manualContent: manual };
   }
-  async function render(input: Omit<ReturnType<typeof payload>,"bodyOrder"|"rows"> & Partial<Pick<ReturnType<typeof payload>,"bodyOrder"|"rows">> = payload(), showPreview = true) {
+  async function render(input: Omit<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts"> & Partial<Pick<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts">> = payload(), showPreview = true) {
     const version = revision.current; setBusy(true); invalidate(false);
     try {
       const result = await internalApi<{ pdfBase64: string; previewToken: string }>(`${endpoint}/${inline ? "editor-preview" : "preview"}`, "POST", inline ? { document:input, content:{...inline.content,customerId:inline.content.customerId || "0",templateSnapshot:null} } : input);
@@ -283,7 +286,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   async function openEditor() {
     setOpen(true); setMessage("");
     if (!draft && !inline) return;
-    setBusy(true); invalidate(false); setPreview(null); setTables([]); setAdditions([]); setRowAdds([]);
+    setBusy(true); invalidate(false); setPreview(null); setTables([]); setAdditions([]); setRowAdds([]); setLayouts([]);
     try {
       const result = inline?.readOnly ? await internalApi<Extraction>(`${endpoint}/content`) : await internalApi<Extraction>(`${endpoint}/extract`, "POST", {});
       setCards(wordCards(result.blocks));
@@ -377,8 +380,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const itemsTable = useMemo(() => {
     if (!inline || !extraction) return null;
     const kept = new Set(cards.flatMap(c => c.ids));
-    return readItemsTable(blocks.filter(b => kept.has(b.id)), rowAdds, inline.content.vatPercent);
-  }, [inline?.content.vatPercent, extraction, cards, blocks, rowAdds]);
+    // Rows and columns removed are not part of it (deleting the VAT row leaves no VAT row to fill).
+    return readItemsTable(visibleBlocks(blocks.filter(b => kept.has(b.id)), layouts), rowAdds, inline.content.vatPercent, layouts);
+  }, [inline?.content.vatPercent, extraction, cards, blocks, rowAdds, layouts]);
   useEffect(() => {
     if (!inline || inline.readOnly || !itemsTable) return;
     const blocksChange = blocks.some(b => itemsTable.cellText.has(b.id) && b.text !== itemsTable.cellText.get(b.id));
@@ -394,9 +398,25 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   }, [itemsKey]);
   const wordTableRows = {
     added: rowAdds,
-    add: (anchor: string, cells: number) => { setRowAdds(old => [...old, { id: crypto.randomUUID(), afterBlockId: anchor, cells: Array.from({ length: cells }, () => ""), order: Math.max(0, ...old.map(r => r.order)) + 1 }]); invalidate(); },
+    // "+" under the total row of the items table adds the row with the total in words, under the amount.
+    add: (anchor: string, cells: number) => { setRowAdds(old => [...old, { id: crypto.randomUUID(), afterBlockId: anchor, cells: Array.from({ length: cells }, () => ""), order: Math.max(0, ...old.map(r => r.order)) + 1,
+      ...(anchor === itemsTable?.wordsAnchor ? { words: true } : {}) }]); invalidate(); },
     change: (id: string, cells: string[]) => { setRowAdds(old => old.map(r => r.id === id ? { ...r, cells } : r)); invalidate(); },
     remove: (id: string) => { setRowAdds(old => old.filter(r => r.id !== id)); invalidate(); },
+  };
+  // The items table shows its total in words too: a row goes under its total row once (it can be removed).
+  const wordsAdded = useRef(false);
+  useEffect(() => {
+    const anchor = itemsTable?.wordsAnchor;
+    if (!inline || inline.readOnly || !anchor || wordsAdded.current) return;
+    wordsAdded.current = true;
+    const source = blocks.find(b => b.id === anchor);
+    const cells = new Set(blocks.filter(b => b.tableId === source?.tableId && b.row === source?.row).map(b => b.cell)).size;
+    if (cells) wordTableRows.add(anchor, cells);
+  }, [itemsTable?.wordsAnchor]);
+  const tableLayouts = {
+    get: (tableId: number) => layouts.find(l => l.tableId === tableId),
+    set: (layout: TableLayout) => { setLayouts(old => [...old.filter(l => l.tableId !== layout.tableId), layout]); invalidate(); },
   };
   function insertedAfter(block: Block) {
     return [...tables.filter(t => t.afterBlockId === block.id).map(t => ({order:t.order ?? 0,id:t.id,table:t,content:null})),
@@ -427,7 +447,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <option value="">Chọn chữ trong Word rồi chọn giá trị</option>
           <option value="CONTRACT_NUMBER">Số hợp đồng</option>
           <option value="VAT">Tiền VAT</option>
-          <option value="TOTAL_AMOUNT">Tổng sau VAT</option>
+          <option value="TOTAL_AMOUNT">Tổng sau VAT (bằng số)</option>
+          <option value="TOTAL_AMOUNT_WORDS">Tổng sau VAT (bằng chữ)</option>
           <option value="PAYMENT_METHOD">Phương thức thanh toán</option>
           <option value="PAYMENT_SCHEDULE">Lịch thanh toán</option>
           <option value="ITEM_LIST">Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)</option>
@@ -466,7 +487,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       }}><option value="">Đi tới mục…</option>{headings.map(b => <option value={b.id} key={b.id}>{b.text.slice(0, 100)}</option>)}</select>
     </div>
     <div className={styles.scroll}>
-      {extraction ? <div className={styles.paper}><WordDocumentLayout blocks={blocks}
+      {extraction ? <div className={styles.paper}><WordDocumentLayout blocks={blocks} layouts={tableLayouts}
         afterBlock={insertedAfter} renderBlock={block => <>
         {block.pageBreak && <div className={styles.pageBreak} role="separator" aria-label="Ngắt trang">Trang mới</div>}
         {!block.dropImages && block.images?.map((image,index) => <div key={index} style={{textAlign:block.align === "justify" ? undefined : block.align ?? undefined}}>
@@ -502,7 +523,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       update={(next,values)=>{setCards(next);setBlocks(values);invalidate();}} anchors={new Set([...tables,...additions].map(a=>a.afterBlockId))}
       after={insertedAfter} table={addTable} image={(at?: string)=>{imageAnchor.current=at ?? null; imageInput.current?.click();}}
       signers={{ a: inline.content.fields.CUSTOMER_CONTACT_NAME || inline.content.fields.CUSTOMER_COMPANY, b: inline.content.fields.PROVIDER_REPRESENTATIVE_NAME }}
-      rows={wordTableRows} itemsTable={itemsTable && { tableId: itemsTable.tableId, anchors: itemsTable.itemAnchors }}/>}
+      rows={wordTableRows} layouts={tableLayouts} itemsTable={itemsTable && { tableId: itemsTable.tableId, anchors: itemsTable.wordsAnchor ? new Set([...itemsTable.itemAnchors, itemsTable.wordsAnchor]) : itemsTable.itemAnchors }}/>}
     <input type="file" aria-label="Ảnh chèn thêm" ref={imageInput} hidden accept="image/png,image/jpeg" onChange={e=>void addImage(e.target.files?.[0])}/>
     {inline.previewHost && createPortal(previewPane, inline.previewHost)}
   </>;

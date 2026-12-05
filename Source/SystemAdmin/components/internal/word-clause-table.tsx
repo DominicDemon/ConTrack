@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
 import { Plus, Trash2, X } from "lucide-react";
-import WordDocumentLayout, { type DocumentBlock } from "./word-document-layout";
+import WordDocumentLayout, { type DocumentBlock, type TableLayouts } from "./word-document-layout";
 import type { AddedRow } from "./word-items-table";
 import s from "./word-clause-table.module.css";
 
@@ -10,10 +10,12 @@ const partyLabel = /^(địa chỉ|điện thoại|fax|đại diện|người đ
 /** Rows added with "+", and where "+" is offered: every row, or for the items table only its header and item rows. */
 export type TableRows = { added:AddedRow[]; add:(anchor:string, cells:number)=>void; change:(id:string, cells:string[])=>void; remove:(id:string)=>void; anchors?:Set<string> };
 
-export default function WordClauseTable({ blocks, party, after, select, change, readOnly, rows: added, dropImage }: {
+export default function WordClauseTable({ blocks, party, after, select, change, readOnly, rows: added, dropImage, layouts }: {
   blocks:DocumentBlock[]; party:boolean; after:(b:DocumentBlock)=>ReactNode;
   select:(id:string)=>void; change:(id:string,text:string)=>void; readOnly?:boolean;
   rows?:TableRows; dropImage?:(id:string)=>void;
+  /** Removing rows and columns and dragging sizes. */
+  layouts?:TableLayouts;
 }) {
   const labels=useRef(new Map(blocks.filter(b=>partyLabel.test(b.text.trim())&&!b.images?.length).map(b=>[b.id,b.text.trim().replace(/:$/,"")])));
   const [editing,setEditing]=useState("");
@@ -49,14 +51,14 @@ export default function WordClauseTable({ blocks, party, after, select, change, 
   </div>;
   const cellsOf=(rowBlocks:DocumentBlock[])=>[...new Set(rowBlocks.map(b=>b.cell))].map(cell=>rowBlocks.find(b=>b.cell===cell)!);
   const canAdd=!readOnly&&!!added;
-  return <div className={s.grid} style={{"--columns":columns} as React.CSSProperties}><WordDocumentLayout blocks={blocks} afterBlock={after}
+  return <div className={s.grid} style={{"--columns":columns} as React.CSSProperties}><WordDocumentLayout blocks={blocks} afterBlock={after} layouts={readOnly?undefined:layouts} inputClass={s.input}
     renderBlock={b=>field(b,`Hàng ${(b.row??0)+1}, cột ${(b.cell??0)+1}`)}
     rowTail={canAdd?rowBlocks=>(!added.anchors||added.anchors.has(rowBlocks[0].id))&&<button type="button" className={s.addRow}
       aria-label={`Thêm hàng dưới hàng ${(rowBlocks[0].row??0)+1}`} title="Thêm hàng dưới" onClick={()=>added.add(rowBlocks[0].id,cellsOf(rowBlocks).length)}><Plus size={14}/></button>:undefined}
-    afterRow={added?rowBlocks=>added.added.filter(a=>a.afterBlockId===rowBlocks[0].id).sort((a,b)=>a.order-b.order).map(a=>{
-      const cells=cellsOf(rowBlocks);
-      return <tr key={a.id} className={s.addedRow}>{a.cells.map((text,i)=><td key={i} colSpan={cells[i]?.colSpan??1}>
-        {readOnly?<span className={s.text}>{text}</span>:<textarea className={s.input} rows={1} aria-label={`Hàng mới, cột ${i+1}`} value={text}
+    afterRow={added?(rowBlocks,layoutCells)=>added.added.filter(a=>a.afterBlockId===rowBlocks[0].id).sort((a,b)=>a.order-b.order).map(a=>{
+      // Laid out like the row it copies: a cell whose column was removed is not shown, added columns get a cell.
+      return <tr key={a.id} className={s.addedRow}>{layoutCells(a.id,(i,span)=><td colSpan={span}>
+        {readOnly?<span className={s.text}>{a.cells[i]}</span>:<textarea className={s.input} rows={1} aria-label={`Hàng mới, cột ${i+1}`} value={a.cells[i]??""}
           onChange={e=>added.change(a.id,a.cells.map((c,j)=>j===i?e.target.value:c))}/>}</td>)}
         {canAdd&&<td className="align-middle"><button type="button" className={s.addRow} aria-label="Xóa hàng mới" title="Xóa hàng" onClick={()=>added.remove(a.id)}><Trash2 size={14}/></button></td>}</tr>;
     }):undefined}/></div>;

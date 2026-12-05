@@ -19,6 +19,11 @@ class AppSession {
   bool get canHandleTickets => canCloseTickets || permissions.contains('ticket.handle');
   /// Uploading signed paper copies (Hành chính - Pháp chế).
   bool get canUploadScans => permissions.contains('contract.signed_evidence.upload');
+  /// The paper-signed copies of contracts made in the software.
+  bool get canViewSignedScans => permissions.contains('contract.signed_evidence.view');
+  /// Contracts signed outside the software ("Hợp đồng scan" on the web): see them, and add or change them.
+  bool get canViewScanned => permissions.contains('contract.scanned.view');
+  bool get canUploadScanned => permissions.contains('contract.scanned.upload');
 }
 
 class SignInException implements Exception {

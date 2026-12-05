@@ -1,6 +1,4 @@
 import 'dart:typed_data';
-import 'package:cross_file/cross_file.dart';
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
@@ -21,7 +19,9 @@ Color _statusColor(String status) => switch (status) {
 
 /// An employee's Scan: the contracts signed on paper, to scan the signed copy and send it for checking.
 class StaffScanPage extends StatefulWidget {
-  const StaffScanPage({super.key});
+  /// Shown inside the Scan tabs (no app bar of its own).
+  final bool embedded;
+  const StaffScanPage({super.key, this.embedded = false});
   @override
   State<StaffScanPage> createState() => _StaffScanPageState();
 }
@@ -54,9 +54,7 @@ class _StaffScanPageState extends State<StaffScanPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Bản ký giấy'), actions: const [AccountButton()]),
-      body: RefreshIndicator(
+    final body = RefreshIndicator(
         onRefresh: _load,
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
           Text('Chọn hợp đồng đã ký giấy để quét bản có chữ ký, đóng dấu và gửi kiểm tra.', style: TextStyle(color: scheme.onSurfaceVariant)),
@@ -90,8 +88,9 @@ class _StaffScanPageState extends State<StaffScanPage> {
             ),
           )),
         ]),
-      ),
-    );
+      );
+    if (widget.embedded) return body;
+    return Scaffold(appBar: AppBar(title: const Text('Bản ký giấy'), actions: const [AccountButton()]), body: body);
   }
 }
 
@@ -126,12 +125,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
     final overview = _overview;
     if (overview?.currentVersion == null) return;
     try {
-      final paths = await CunningDocumentScanner.getPictures(noOfPages: 30, scannerSource: ScannerSource.camera);
-      if (paths == null || paths.isEmpty || !mounted) return;
-      final images = await Future.wait(paths.map((p) => XFile(p).readAsBytes()));
-      try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-      if (!mounted) return;
-      final pages = await ScanReviewPage.open(context, images, title: 'Bản ký giấy');
+      final pages = await ScanReviewPage.scan(context, title: 'Bản ký giấy');
       if (pages == null || !mounted) return;
       final signDate = await showDatePicker(context: context, helpText: 'Ngày ký ghi trên bản giấy',
           initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
@@ -143,8 +137,6 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
       if (!mounted) return;
       setState(() => _overview = updated);
       AppToast.success(context, 'Đã gửi bản ký giấy để kiểm tra.');
-    } on CunningDocumentScannerException catch (e) {
-      if (mounted) AppToast.error(context, 'Không mở được trình quét: ${e.message}');
     } on InternalApiException catch (e) {
       if (mounted) AppToast.error(context, e.message);
     } catch (e) {

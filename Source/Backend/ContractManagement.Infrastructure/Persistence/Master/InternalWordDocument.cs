@@ -164,7 +164,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     }
 
     public static byte[] Edit(byte[] bytes, IReadOnlyList<WordBlock> blocks, IReadOnlyList<WordTable>? tables = null,
-        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null, IReadOnlyList<WordTableRowAddition>? rows = null)
+        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null, IReadOnlyList<WordTableRowAddition>? rows = null,
+        IReadOnlyList<WordTableLayout>? layouts = null)
     {
         using var stream = new MemoryStream();
         stream.Write(bytes);
@@ -172,6 +173,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         using (var doc = WordprocessingDocument.Open(stream, true))
         {
             var paragraphs = Paragraphs(doc);
+            // The tables and rows as the editor numbered them (WordBlock.TableId / Row), before rows are added or removed.
+            var originalTables = Roots(doc).SelectMany(r => r.Root.Descendants<Table>()).ToList();
+            var originalRows = originalTables.Select(t => t.Elements<TableRow>().ToList()).ToList();
             if (blocks.Count != paragraphs.Count || blocks.Select(b => b.Id).Distinct().Count() != blocks.Count
                 || blocks.Sum(b => b.Text.Length) > 100000)
                 throw new ArgumentException("Danh sách đoạn văn không khớp với file.");
@@ -186,7 +190,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     ApplyTextFormatting(paragraphs[i].Paragraph, blocks[i].Text.Length, changes, ref sizeBookmarkId);
                 ApplyLayout(paragraphs[i].Paragraph, paragraphs[i].Block, blocks[i]);
             }
-            AddTableRows(paragraphs, rows ?? [], blocks.Sum(b => (long)b.Text.Length));
+            var addedRows = AddTableRows(paragraphs, rows ?? [], blocks.Sum(b => (long)b.Text.Length));
             if (bodyOrder != null)
             {
                 var body = doc.MainDocumentPart!.Document!.Body!;
@@ -247,6 +251,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 var columns = table.Rows[0].Sum(c => c.ColSpan);
                 if (columns > 12 || table.Rows.Any(r => r.Sum(c => c.ColSpan) != columns))
                     throw new ArgumentException("Số cột và ô gộp giữa các hàng không khớp.");
+                if (table.ColumnWidths is { } relative && (relative.Count != columns || relative.Any(w => !double.IsFinite(w) || w < 0) || relative.Sum() <= 0)
+                    || table.RowHeights is { } heights && (heights.Count > table.Rows.Count || heights.Any(h => h is < 0 or > 20000)))
+                    throw new ArgumentException("Độ rộng cột hoặc chiều cao hàng của bảng mới không hợp lệ.");
                 addedLength += table.Rows.Sum(r => r.Sum(c => c.Text.Length));
                 if (addedLength + blocks.Sum(b => b.Text.Length) > 100000)
                     throw new ArgumentException("Nội dung mẫu vượt quá giới hạn.");
@@ -266,8 +273,12 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                         element.Append(cell.Text.Split('\n').Select(line => new Paragraph(new Run(TextFont(source), new Text(line) { Space = SpaceProcessingModeValues.Preserve }))));
                         row.Append(element);
                     }
+                    if (table.RowHeights is { } rowHeights && created.Elements<TableRow>().Count() < rowHeights.Count && rowHeights[created.Elements<TableRow>().Count()] > 0)
+                        SetRowHeight(row, rowHeights[created.Elements<TableRow>().Count()]);
                     created.Append(row);
                 }
+                if (table.ColumnWidths is { } dragged)
+                    SetColumnWidths(created, dragged.Select(w => (int)Math.Round(9000 * w / dragged.Sum())).ToList(), 9000);
                 pending.Add((table.AfterBlockId, table.Order, created));
             }
             additions ??= [];
@@ -345,8 +356,199 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 anchor.InsertAfterSelf(item.Node);
                 anchors[key] = item.Node;
             }
+            // Last: removing rows and columns must not move what was inserted next to them.
+            ApplyTableLayouts(originalTables, originalRows, addedRows, layouts ?? []);
+            AlignAmountCells(doc);
         }
         return StablePackage(stream.ToArray());
+    }
+
+    private static int Span(TableCell cell) => Math.Max(1, cell.TableCellProperties?.GridSpan?.Val?.Value ?? 1);
+
+    /// <summary>Rows and grid columns removed, column widths and minimum row heights, as set by dragging in the editor.</summary>
+    private static void ApplyTableLayouts(List<Table> tables, List<List<TableRow>> rows, Dictionary<string, TableRow> addedRows, IReadOnlyList<WordTableLayout> layouts)
+    {
+        if (layouts.Count > 100 || layouts.Any(l => l is null || l.TableId < 0 || l.TableId >= tables.Count)
+            || layouts.Select(l => l.TableId).Distinct().Count() != layouts.Count)
+            throw new ArgumentException("Bố cục bảng không hợp lệ.");
+        foreach (var layout in layouts)
+        {
+            var table = tables[layout.TableId];
+            var tableRows = rows[layout.TableId];
+            var grid = table.GetFirstChild<TableGrid>();
+            var gridWidths = grid?.Elements<GridColumn>().Select(g => double.TryParse(g.Width?.Value, out var w) ? w : 0).ToList() ?? [];
+            var columns = Math.Max(gridWidths.Count, tableRows.Select(r => r.Elements<TableCell>().Sum(Span)).DefaultIfEmpty(0).Max());
+            var deletedRows = (layout.DeletedRows ?? []).Distinct().Order().ToList();
+            var deletedColumns = (layout.DeletedColumns ?? []).ToHashSet();
+            var inserted = (layout.InsertedColumns ?? []).Select((column, index) => (Column: column, Index: index)).ToList();
+            if (deletedRows.Any(r => r < 0 || r >= tableRows.Count)
+                || deletedColumns.Any(c => c < 0 || c >= columns)
+                || layout.ColumnWidths is { } widths && (widths.Count != columns || widths.Any(w => !double.IsFinite(w) || w < 0))
+                || (layout.RowHeights ?? []).Any(h => h.Key < 0 || h.Key >= tableRows.Count || h.Value is < 0 or > 20000)
+                || inserted.Count > 20 || inserted.Any(i => i.Column is null || i.Column.After < -1 || i.Column.After >= columns
+                    || i.Column.Width is { } width && (!double.IsFinite(width) || width < 0)
+                    || i.Column.Texts is { } texts && (texts.Count > 500 || texts.Values.Any(t => t is null || t.Length > 20000))))
+                throw new ArgumentException("Bố cục bảng không hợp lệ.");
+            var kept = Enumerable.Range(0, columns).Where(c => !deletedColumns.Contains(c)).ToList();
+
+            // Every row or every column removed: the table goes.
+            if (deletedRows.Count == tableRows.Count || kept.Count == 0)
+            {
+                var parent = table.Parent;
+                table.Remove();
+                if (parent is TableCell cell && !cell.Elements<Paragraph>().Any()) cell.AppendChild(new Paragraph());
+                continue;
+            }
+            // Which row each text of an added column goes to: the row index, or the id of a row added in the editor.
+            var rowKeys = tableRows.Select((row, index) => (row, key: index.ToString())).ToDictionary(x => x.row, x => x.key);
+            foreach (var (id, row) in addedRows) rowKeys.TryAdd(row, id);
+
+            foreach (var (index, height) in layout.RowHeights ?? [])
+                SetRowHeight(tableRows[index], height);
+
+            // A merged cell starting in a removed row now starts in the row below it.
+            foreach (var index in deletedRows)
+            {
+                var cells = tableRows[index].Elements<TableCell>().ToList();
+                var next = index + 1 < tableRows.Count ? tableRows[index + 1].Elements<TableCell>().ToList() : [];
+                for (var i = 0; i < cells.Count && i < next.Count; i++)
+                    if (cells[i].TableCellProperties?.VerticalMerge?.Val?.Value == MergedCellValues.Restart && next[i].TableCellProperties?.VerticalMerge is { } below)
+                        below.Val = MergedCellValues.Restart;
+            }
+            foreach (var index in deletedRows) tableRows[index].Remove();
+
+            if (deletedColumns.Count > 0)
+            {
+                foreach (var row in table.Elements<TableRow>().ToList())
+                {
+                    var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+                    foreach (var cell in row.Elements<TableCell>().ToList())
+                    {
+                        var span = Span(cell);
+                        var removed = Enumerable.Range(at, span).Count(deletedColumns.Contains);
+                        at += span;
+                        if (removed == span) cell.Remove();
+                        else if (removed > 0) SetSpan(cell, span - removed);
+                    }
+                    if (!row.Elements<TableCell>().Any()) row.Remove();
+                }
+            }
+
+            // Added columns go in once others are removed: their place counts the columns kept before them.
+            int Boundary(WordTableColumnInsertion column) => kept.Count(c => c <= column.After);
+            foreach (var (column, _) in inserted.OrderByDescending(i => i.Column.After).ThenByDescending(i => i.Index))
+            {
+                var boundary = Boundary(column);
+                foreach (var row in table.Elements<TableRow>().ToList())
+                {
+                    var cells = row.Elements<TableCell>().ToList();
+                    if (cells.Count == 0) continue;
+                    var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+                    TableCell? before = null, across = null;
+                    foreach (var cell in cells)
+                    {
+                        var span = Span(cell);
+                        if (at < boundary && boundary < at + span) { across = cell; break; }
+                        if (at + span <= boundary) before = cell;
+                        at += span;
+                    }
+                    // A merged cell the new column falls inside spans it too.
+                    if (across != null) { SetSpan(across, Span(across) + 1); continue; }
+                    var added = (TableCell)(before ?? cells[0]).CloneNode(true);
+                    if (added.TableCellProperties is { } properties) { properties.GridSpan = null; properties.VerticalMerge = null; }
+                    FillCell(added, column.Texts?.GetValueOrDefault(rowKeys.GetValueOrDefault(row, "")) ?? "");
+                    if (before != null) before.InsertAfterSelf(added);
+                    else cells[0].InsertBeforeSelf(added);
+                }
+            }
+
+            // Widths: as dragged, or after removing or adding columns the columns share the table's width as before.
+            var relative = layout.ColumnWidths ?? ((deletedColumns.Count > 0 || inserted.Count > 0) && gridWidths.Count == columns ? gridWidths : null);
+            if (relative is null && inserted.Count == 0) continue;
+            relative ??= Enumerable.Repeat(1.0, columns).ToList();
+            var keptWidths = kept.Select(c => relative[c]).Where(w => w > 0).ToList();
+            var average = keptWidths.Count > 0 ? keptWidths.Average() : 1;
+            var order = new List<double>();
+            var placed = inserted.OrderBy(i => i.Column.After).ThenBy(i => i.Index).ToList();
+            for (var k = 0; k <= kept.Count; k++)
+            {
+                order.AddRange(placed.Where(i => Boundary(i.Column) == k).Select(i => i.Column.Width is double width and > 0 ? width : average));
+                if (k < kept.Count) order.Add(relative[kept[k]]);
+            }
+            var total = table.GetFirstChild<TableProperties>()?.TableWidth is { Type.Value: var type, Width.Value: var w } && type == TableWidthUnitValues.Dxa && double.TryParse(w, out var dxa) && dxa > 0
+                ? dxa : gridWidths.Sum() > 0 ? gridWidths.Sum() : 9000;
+            var sum = order.Sum();
+            var twips = order.Select(x => (int)Math.Round(total * (sum > 0 ? x / sum : 1.0 / order.Count))).ToList();
+            SetColumnWidths(table, twips, (int)total);
+        }
+    }
+
+    private static void SetSpan(TableCell cell, int span)
+    {
+        var properties = cell.TableCellProperties ??= new TableCellProperties();
+        if (span <= 1) properties.GridSpan = null;
+        else properties.GridSpan = new GridSpan { Val = span };
+    }
+
+    private static void SetRowHeight(TableRow row, int twips)
+    {
+        var properties = row.TableRowProperties ??= new TableRowProperties();
+        properties.RemoveAllChildren<TableRowHeight>();
+        if (twips > 0) properties.AddChild(new TableRowHeight { Val = (uint)twips, HeightType = HeightRuleValues.AtLeast }, false);
+    }
+
+    /// <summary>A fixed layout with these grid widths (twips); every cell takes the width of the columns it spans.</summary>
+    private static void SetColumnWidths(Table table, IReadOnlyList<int> twips, int total)
+    {
+        var properties = table.GetFirstChild<TableProperties>() ?? table.PrependChild(new TableProperties());
+        properties.TableWidth = new TableWidth { Width = total.ToString(), Type = TableWidthUnitValues.Dxa };
+        properties.TableLayout = new TableLayout { Type = TableLayoutValues.Fixed };
+        var grid = table.GetFirstChild<TableGrid>() ?? properties.InsertAfterSelf(new TableGrid());
+        grid.RemoveAllChildren<GridColumn>();
+        foreach (var width in twips) grid.Append(new GridColumn { Width = width.ToString() });
+        foreach (var row in table.Elements<TableRow>())
+        {
+            var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+            foreach (var cell in row.Elements<TableCell>())
+            {
+                var span = Span(cell);
+                var width = Enumerable.Range(at, span).Where(i => i < twips.Count).Sum(i => twips[i]);
+                at += span;
+                (cell.TableCellProperties ??= new TableCellProperties()).TableCellWidth = new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa };
+            }
+        }
+    }
+
+    private static readonly Regex AmountText = new(@"^\d[\d.,\s]*(%|vn[đd]|đ)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ItemsHeader = new(@"số\s*lượng|đơn\s*giá|thành\s*tiền", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// In an items table (a header with "Số lượng", "Đơn giá" or "Thành tiền"), numbers sit at the right edge of their cell without
+    /// the indent some Word files give them, and at the same height as the row's first cell, so every row lines up.
+    /// </summary>
+    private static void AlignAmountCells(WordprocessingDocument doc)
+    {
+        foreach (var table in doc.MainDocumentPart!.Document!.Body!.Descendants<Table>())
+        {
+            var tableRows = table.Elements<TableRow>().ToList();
+            var header = tableRows.FindIndex(r => r.Elements<TableCell>().Count(c => ItemsHeader.IsMatch(c.InnerText)) >= 2);
+            if (header < 0) continue;
+            foreach (var row in tableRows.Skip(header + 1))
+            {
+                var spacing = row.Elements<TableCell>().FirstOrDefault()?.Elements<Paragraph>().FirstOrDefault()?.ParagraphProperties?.SpacingBetweenLines;
+                foreach (var cell in row.Elements<TableCell>().Skip(1))
+                {
+                    if (!AmountText.IsMatch(cell.InnerText.Trim())) continue;
+                    foreach (var paragraph in cell.Elements<Paragraph>())
+                    {
+                        var properties = paragraph.ParagraphProperties ??= new ParagraphProperties();
+                        properties.Indentation = new Indentation { Start = "0", End = "0", FirstLine = "0" };
+                        properties.Justification = new Justification { Val = JustificationValues.Right };
+                        if (spacing != null) properties.SpacingBetweenLines = (SpacingBetweenLines)spacing.CloneNode(true);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -411,8 +613,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     /// <summary>Alignment, a page break before the paragraph and removing its pictures, where the editor changed them.</summary>
     /// <summary>Each added row copies the row it follows (borders, widths, fonts, shading), then takes its own cell texts.
     /// Several rows after the same row keep their order.</summary>
-    private static void AddTableRows(List<(WordBlock Block, Paragraph Paragraph)> paragraphs, IReadOnlyList<WordTableRowAddition> rows, long textLength)
+    private static Dictionary<string, TableRow> AddTableRows(List<(WordBlock Block, Paragraph Paragraph)> paragraphs, IReadOnlyList<WordTableRowAddition> rows, long textLength)
     {
+        var added = new Dictionary<string, TableRow>();
         if (rows.Count > 200 || rows.Any(r => r is null || !Guid.TryParse(r.Id, out _) || r.Cells is null || r.Cells.Count is < 1 or > 30
                 || r.Cells.Any(c => c is null || c.Length > 20000))
             || rows.Select(r => r.Id).Distinct().Count() != rows.Count)
@@ -431,7 +634,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
             var anchor = last.GetValueOrDefault(row, row);
             anchor.InsertAfterSelf(copy);
             last[row] = copy;
+            added[addition.Id] = copy;
         }
+        return added;
     }
 
     /// <summary>Keeps the cell's first paragraph and its first run's look; puts one line per text line.</summary>

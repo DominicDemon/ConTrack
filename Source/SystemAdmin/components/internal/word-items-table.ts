@@ -1,11 +1,15 @@
 import { money, type DraftItem } from "@/services/internal-api";
-import type { DocumentBlock } from "./word-document-layout";
+import type { DocumentBlock, InsertedColumn, TableLayout } from "./word-document-layout";
+import { vietnameseMoneyWords } from "../../../Shared/money-words";
 
 /** A row added under a row of a Word table: a copy of that row with these cell texts (one per cell of the row). */
-export type AddedRow = { id: string; afterBlockId: string; cells: string[]; order: number };
+export type AddedRow = { id: string; afterBlockId: string; cells: string[]; order: number;
+  /** The row under the items table's total that shows it in words (under the amount). */
+  words?: boolean };
 
 type Column = "name" | "unit" | "quantity" | "price" | "vat" | "amount";
-type Row = { anchor: string; cells: DocumentBlock[][] };
+/** `key`: the row index, as the texts of added columns are kept. */
+type Row = { anchor: string; key: string; cells: DocumentBlock[][] };
 
 /** What the contract's items table says, and the values the table must show (amounts, VAT, total). */
 export type ItemsTable = {
@@ -18,6 +22,8 @@ export type ItemsTable = {
   addedRowText: Map<string, string[]>;
   /** Rows under which "+" adds an item: the header and item rows, not the VAT and total rows. */
   itemAnchors: Set<string>;
+  /** The total row, while the table has no "Bằng chữ" row: "+" under it adds one. */
+  wordsAnchor: string | null;
 };
 
 const headers: [Column, RegExp][] = [
@@ -42,34 +48,15 @@ export function parseAmount(text: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+const isWordsRow = (text: string) => /bằng\s*chữ/iu.test(text);
+/** A cell holding only an amount in words: "Mười sáu triệu đồng", "… đồng chẵn". */
+const isWordsLine = (text: string) => /^[^\d]{4,}đồng(\s*chẵn)?\.?$/iu.test(text.trim());
+/** "Bằng chữ: …" keeps its label and takes the words of the total. */
+const wordsText = (text: string, total: number) => (text.match(/^.*?bằng\s*chữ/iu)?.[0] ?? "Bằng chữ") + ": " + vietnameseMoneyWords(total);
+
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-const DIGITS = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
-/** Reads 0–999; `full` keeps "không trăm" and "linh" inside a bigger number (1.005 → một nghìn không trăm linh năm). */
-function hundreds(n: number, full: boolean): string {
-  const h = Math.floor(n / 100), t = Math.floor(n / 10) % 10, u = n % 10, words: string[] = [];
-  if (h || full) words.push(DIGITS[h], "trăm");
-  if (t > 1) words.push(DIGITS[t], "mươi");
-  else if (t === 1) words.push("mười");
-  else if (u && (h || full)) words.push("linh");
-  if (u) words.push(t > 1 && u === 1 ? "mốt" : t >= 1 && u === 5 ? "lăm" : t > 1 && u === 4 ? "tư" : DIGITS[u]);
-  return words.join(" ");
-}
-/** An amount in Vietnamese words, as written in contracts: 14.000.000 → "Mười bốn triệu đồng". */
-export function vietnameseMoneyWords(amount: number): string {
-  let n = Math.floor(Math.abs(amount));
-  if (n === 0) return "Không đồng";
-  const units = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ"];
-  const groups: number[] = [];
-  while (n > 0) { groups.push(n % 1000); n = Math.floor(n / 1000); }
-  const parts: string[] = [];
-  for (let i = groups.length - 1; i >= 0; i--) {
-    if (!groups[i]) continue;
-    parts.push(hundreds(groups[i], parts.length > 0), units[i] ?? "");
-  }
-  const text = parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-  return text.charAt(0).toUpperCase() + text.slice(1) + " đồng";
-}
+export { vietnameseMoneyWords };
 
 /** "Tổng giá trị hợp đồng: 14.000.000 VNĐ (Số tiền bằng chữ: …)" written in the content, refreshed from the items total. */
 const totalSentence = /(tổng\s+giá\s+trị(?:\s+của)?\s+hợp\s+đồng[^:：\d]*[:：]?\s*)(\d[\d.,]*)/iu;
@@ -99,7 +86,7 @@ function tableRows(blocks: DocumentBlock[]): Row[] {
   return rowIds.map(rowId => {
     const rowBlocks = blocks.filter(b => b.row === rowId);
     const cellIds = [...new Set(rowBlocks.map(b => b.cell!))];
-    return { anchor: rowBlocks[0].id, cells: cellIds.map(cellId => rowBlocks.filter(b => b.cell === cellId)) };
+    return { anchor: rowBlocks[0].id, key: String(rowId), cells: cellIds.map(cellId => rowBlocks.filter(b => b.cell === cellId)) };
   });
 }
 
@@ -108,7 +95,7 @@ function tableRows(blocks: DocumentBlock[]): Row[] {
  * items box: each row under the header is an item, the "Thuế VAT (x%)" row sets the rate, and the amount column, the VAT
  * row and the total row are filled from the items.
  */
-export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defaultVat: number): ItemsTable | null {
+export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defaultVat: number, layouts: TableLayout[] = []): ItemsTable | null {
   const tableIds = [...new Set(blocks.filter(b => b.tableId != null).map(b => b.tableId!))];
   for (const tableId of tableIds) {
     const rows = tableRows(blocks.filter(b => b.tableId === tableId));
@@ -117,14 +104,21 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     const header = rows[headerIndex];
     const starts = positions(header.cells.map(c => c[0]));
     const columns: Partial<Record<Column, number>> = {};
+    // Columns added in the editor ("VAT" next to "Đơn giá") are read from their own texts.
+    const addedColumns: Partial<Record<Column, InsertedColumn>> = {};
+    const kindOf = (text: string) => headers.find(([key, pattern]) => columns[key] === undefined && addedColumns[key] === undefined && pattern.test(text))?.[0];
     header.cells.forEach((cell, i) => {
-      const text = cellText(cell);
-      const kind = headers.find(([key, pattern]) => columns[key] === undefined && pattern.test(text))?.[0];
+      const kind = kindOf(cellText(cell));
       if (kind) columns[kind] = starts[i];
     });
-    columns.name ??= starts[0];
+    for (const column of layouts.find(l => l.tableId === tableId)?.inserted ?? []) {
+      const kind = kindOf((column.texts[header.key] ?? "").trim());
+      if (kind) addedColumns[kind] = column;
+    }
+    if (columns.name === undefined && !addedColumns.name) columns.name = starts[0];
     const below = rows.slice(headerIndex + 1);
-    const firstSummary = below.findIndex(r => isVatRow(cellText(r.cells[0])) || isTotalRow(cellText(r.cells[0])) || isSubtotalRow(cellText(r.cells[0])));
+    const isSummary = (r: Row) => { const t = cellText(r.cells[0]); return isVatRow(t) || isTotalRow(t) || isSubtotalRow(t) || isWordsRow(t); };
+    const firstSummary = below.findIndex(isSummary);
     const itemRows = firstSummary < 0 ? below : below.slice(0, firstSummary);
     const summaryRows = firstSummary < 0 ? [] : below.slice(firstSummary);
     const vatRow = summaryRows.find(r => isVatRow(cellText(r.cells[0])));
@@ -132,20 +126,21 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
 
     // An item row read the same way whether it came from the Word file or was added with "+".
     type Line = { read: (column: Column) => string; amount: (text: string) => void; amountText: string };
+    const fromColumn = (column: Column, key: string) => addedColumns[column] ? (addedColumns[column]!.texts[key] ?? "").trim() : undefined;
     const lines: Line[] = [];
     const cellText_ = new Map<string, string>();
     const addedText = new Map<string, string[]>();
     const original = (row: Row): Line => {
       const at = (column: Column) => columns[column] === undefined ? undefined : cellAt(row, columns[column]!);
       const amountCell = at("amount");
-      return { read: c => { const i = at(c); return i === undefined ? "" : cellText(row.cells[i]); },
+      return { read: c => { const own = fromColumn(c, row.key); if (own !== undefined) return own; const i = at(c); return i === undefined ? "" : cellText(row.cells[i]); },
         amountText: amountCell === undefined ? "" : cellText(row.cells[amountCell]),
         amount: text => { if (amountCell !== undefined && row.cells[amountCell][0]) cellText_.set(row.cells[amountCell][0].id, text); } };
     };
     const fromAdded = (row: Row, addedRow: AddedRow): Line => {
       const at = (column: Column) => columns[column] === undefined ? undefined : cellAt(row, columns[column]!);
       const amountCell = at("amount");
-      return { read: c => { const i = at(c); return i === undefined ? "" : (addedRow.cells[i] ?? "").trim(); },
+      return { read: c => { const own = fromColumn(c, addedRow.id); if (own !== undefined) return own; const i = at(c); return i === undefined ? "" : (addedRow.cells[i] ?? "").trim(); },
         amountText: amountCell === undefined ? "" : addedRow.cells[amountCell] ?? "",
         amount: text => { if (amountCell === undefined) return; const cells = [...(addedText.get(addedRow.id) ?? addedRow.cells)]; cells[amountCell] = text; addedText.set(addedRow.id, cells); } };
     };
@@ -166,7 +161,7 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       const quantityText = line.read("quantity"), priceText = line.read("price");
       const quantity = Math.max(1, Math.round(parseAmount(quantityText) ?? 1));
       const price = parseAmount(priceText);
-      const ownVat = columns.vat === undefined ? null : parseAmount(line.read("vat"));
+      const ownVat = columns.vat === undefined && !addedColumns.vat ? null : parseAmount(line.read("vat"));
       const unit = line.read("unit");
       const amount = round(quantity * (price ?? 0));
       subtotal += amount;
@@ -177,19 +172,45 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       if (price != null) line.amount(money(amount));
     }
     subtotal = round(subtotal); vat = round(vat);
+    const total = subtotal + vat;
+    let words = false;
+    const inWords = vietnameseMoneyWords(total);
+    // The cell under the amounts ("Thành tiền"), else the row's last cell.
+    const wordsCell = (row: Row) => (columns.amount === undefined ? undefined : cellAt(row, columns.amount)) ?? row.cells.length - 1;
     for (const row of summaryRows) {
       const label = cellText(row.cells[0]);
-      const value = isVatRow(label) ? vat : isTotalRow(label) ? subtotal + vat : isSubtotalRow(label) ? subtotal : null;
-      if (value != null) original(row).amount(money(value));
+      if (isWordsRow(label) && row.cells.length === 1) {
+        // One cell "Bằng chữ: …": the words after its label.
+        words = true;
+        if (row.cells[0][0]) cellText_.set(row.cells[0][0].id, wordsText(row.cells[0][0].text, total));
+      } else if (isWordsRow(label) || row.cells.some(c => isWordsLine(cellText(c)))) {
+        // The total in words, under the total amount.
+        words = true;
+        const cell = row.cells[wordsCell(row)];
+        if (cell?.[0]) cellText_.set(cell[0].id, inWords);
+      } else {
+        const value = isVatRow(label) ? vat : isTotalRow(label) ? total : isSubtotalRow(label) ? subtotal : null;
+        if (value != null) original(row).amount(money(value));
+      }
+      // A row with the total in words added under a summary row.
+      for (const a of after(row.anchor)) {
+        if (!a.words && !isWordsRow(a.cells[0] ?? "") && !a.cells.some(isWordsLine)) continue;
+        words = true;
+        const cells = [...(addedText.get(a.id) ?? a.cells)];
+        if (isWordsRow(cells[0] ?? "")) cells[0] = wordsText(cells[0], total);
+        else cells[wordsCell(row)] = inWords;
+        addedText.set(a.id, cells);
+      }
     }
     // The total written in the text ("Tổng giá trị hợp đồng: … VNĐ (Số tiền bằng chữ: …)") follows the table too.
     for (const block of blocks) {
       if (block.tableId != null) continue;
-      const next = totalText(block.text, subtotal + vat);
+      const next = totalText(block.text, total);
       if (next) cellText_.set(block.id, next);
     }
     return { tableId, items, vatPercent: rate, cellText: cellText_, addedRowText: addedText,
-      itemAnchors: new Set([header.anchor, ...itemRows.map(r => r.anchor)]) };
+      itemAnchors: new Set([header.anchor, ...itemRows.map(r => r.anchor)]),
+      wordsAnchor: words ? null : summaryRows.filter(r => isTotalRow(cellText(r.cells[0]))).at(-1)?.anchor ?? null };
   }
   return null;
 }

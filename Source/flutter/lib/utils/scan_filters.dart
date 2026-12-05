@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
+import 'paper_cv.dart';
 
 /// How a scanned page is cleaned up, as document scanner apps do.
 enum ScanFilter { original, enhance, grayscale, blackWhite }
@@ -8,20 +9,23 @@ enum ScanFilter { original, enhance, grayscale, blackWhite }
 extension ScanFilterLabel on ScanFilter {
   String get label => switch (this) {
         ScanFilter.original => 'Gốc',
-        ScanFilter.enhance => 'Tăng nét',
+        ScanFilter.enhance => 'Màu',
         ScanFilter.grayscale => 'Xám',
         ScanFilter.blackWhite => 'Đen trắng',
       };
 }
 
-/// One page to draw: the photo as taken, quarter turns clockwise, the filter, and the output size.
+/// One page to draw: the photo as taken, the paper's four corners in it, quarter turns clockwise, the filter, and the output size.
 class ScanPageEdit {
   final Uint8List source;
+  /// The corners of the paper in the photo (upright as taken), top left, top right, bottom right, bottom left, each as x, y
+  /// from 0 to 1. Null keeps the whole photo.
+  final List<double>? corners;
   final int turns;
   final ScanFilter filter;
   final int maxSide;
   final int quality;
-  const ScanPageEdit(this.source, {this.turns = 0, this.filter = ScanFilter.original, this.maxSide = 3508, this.quality = 88});
+  const ScanPageEdit(this.source, {this.corners, this.turns = 0, this.filter = ScanFilter.original, this.maxSide = 3508, this.quality = 88});
 }
 
 /// Draws a page as JPEG. Decoding a 12 MP photo takes a while: call it with `compute(renderScanPage, edit)`.
@@ -34,6 +38,8 @@ Uint8List renderScanPage(ScanPageEdit edit) {
         ? img.copyResize(image, width: edit.maxSide, interpolation: img.Interpolation.average)
         : img.copyResize(image, height: edit.maxSide, interpolation: img.Interpolation.average);
   }
+  final corners = edit.corners;
+  if (corners != null && corners.length == 8) image = warpToCorners(image, corners);
   final turns = edit.turns % 4;
   if (turns != 0) image = img.copyRotate(image, angle: 90 * turns);
   return img.encodeJpg(applyScanFilter(image, edit.filter), quality: edit.quality);

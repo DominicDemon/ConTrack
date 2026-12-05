@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:typed_data';
-import 'package:cross_file/cross_file.dart';
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -124,17 +122,10 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
     String? error;
     final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, useSafeArea: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) {
       Future<void> scan() async {
-        try {
-          final paths = await CunningDocumentScanner.getPictures(noOfPages: 30, scannerSource: ScannerSource.camera);
-          if (paths == null || paths.isEmpty) return;
-          final bytes = await Future.wait(paths.map((p) => XFile(p).readAsBytes()));
-          try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-          if (!context.mounted) return;
-          // Review the pages (filters, rotate, reorder, delete) before they are kept.
-          final reviewed = await ScanReviewPage.open(context, [...images, ...bytes]);
-          if (reviewed == null) return;
-          setSheet(() { images..clear()..addAll(reviewed); error = null; });
-        } on CunningDocumentScannerException catch (e) { setSheet(() => error = 'Không mở được trình quét: ${e.message}'); }
+        // Camera first, then the document (crop, filters, rotate, reorder, delete) with the pages kept so far.
+        final reviewed = await ScanReviewPage.scan(context, pages: List.of(images));
+        if (reviewed == null) return;
+        setSheet(() { images..clear()..addAll(reviewed); error = null; });
       }
       Future<void> pick() async {
         final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png']);

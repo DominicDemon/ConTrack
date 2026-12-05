@@ -1,6 +1,4 @@
 import 'dart:typed_data';
-import 'package:cross_file/cross_file.dart';
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -26,13 +24,10 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
   bool get _scannerAvailable => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<void> _scan() async {
-    try {
-      final paths = await CunningDocumentScanner.getPictures(noOfPages: 30, scannerSource: ScannerSource.camera);
-      if (paths == null || paths.isEmpty) return;
-      final images = await Future.wait(paths.map((path) => XFile(path).readAsBytes()));
-      try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-      await _review([..._images, ...images]);
-    } on CunningDocumentScannerException catch (e) { if (mounted) AppToast.error(context, 'Không mở được trình quét: ${e.message}'); }
+    // Camera first, then the document with the pages kept so far.
+    final reviewed = await ScanReviewPage.scan(context, pages: List.of(_images), title: 'Bản scan hợp đồng');
+    if (reviewed == null || !mounted) return;
+    setState(() { _pdf = null; _images..clear()..addAll(reviewed); _error = null; });
   }
 
   Future<void> _pick() async {

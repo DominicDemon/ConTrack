@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/session.dart';
 import 'scans/signed_contract_list_page.dart';
-import 'scans/staff_scan_page.dart';
+import 'scans/scanned_contracts_page.dart';
 import 'support/tickets_page.dart';
 
 /// The app after sign-in: Scan and Hỗ trợ, each the customer's or the employee's own.
@@ -23,7 +23,7 @@ class _HomePageState extends State<HomePage> {
     }
     final pages = session.isCustomer
         ? const [SignedContractListPage(), TicketsPage()]
-        : const [StaffScanPage(), TicketsPage()];
+        : const [StaffScanHome(), TicketsPage()];
     return Scaffold(
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(

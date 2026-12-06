@@ -117,6 +117,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
   Future<void> _add() async {
     final files = <ScanFile>[];
     final images = <Uint8List>[];
+    var pageSize = ScanPageSize.a4;
     final title = TextEditingController(), note = TextEditingController(), expires = TextEditingController();
     var category = '';
     String? error;
@@ -125,7 +126,13 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
         // Camera first, then the document (crop, filters, rotate, reorder, delete) with the pages kept so far.
         final reviewed = await ScanReviewPage.scan(context, pages: List.of(images));
         if (reviewed == null) return;
-        setSheet(() { images..clear()..addAll(reviewed); error = null; });
+        setSheet(() {
+          images..clear()..addAll(reviewed.pages);
+          pageSize = reviewed.pageSize;
+          // The name given in the scan names the document, unless one is typed already.
+          if (title.text.trim().isEmpty) title.text = reviewed.name;
+          error = null;
+        });
       }
       Future<void> pick() async {
         final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png']);
@@ -177,7 +184,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
       if (images.isNotEmpty) {
         setState(() => _busy = 'upload:Đang ghép ảnh thành PDF…');
         final name = title.text.trim().isEmpty ? 'tai-lieu' : title.text.trim();
-        files.add(ScanFile(bytes: await compute(buildScanPdf, images), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
+        files.add(ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(images, pageSize: pageSize)), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
       }
       for (final (index, file) in files.indexed) {
         setState(() => _busy = 'upload:Đang lưu ${index + 1}/${files.length}…');

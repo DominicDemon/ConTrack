@@ -18,6 +18,7 @@ class CustomerContractScanCapturePage extends StatefulWidget {
 
 class _CustomerContractScanCapturePageState extends State<CustomerContractScanCapturePage> {
   final List<Uint8List> _images = [];
+  ScanPageSize _pageSize = ScanPageSize.a4;
   ScanFile? _pdf;
   bool _busy = false;
   String? _error;
@@ -27,7 +28,7 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
     // Camera first, then the document with the pages kept so far.
     final reviewed = await ScanReviewPage.scan(context, pages: List.of(_images), title: 'Bản scan hợp đồng');
     if (reviewed == null || !mounted) return;
-    setState(() { _pdf = null; _images..clear()..addAll(reviewed); _error = null; });
+    setState(() { _pdf = null; _images..clear()..addAll(reviewed.pages); _pageSize = reviewed.pageSize; _error = null; });
   }
 
   Future<void> _pick() async {
@@ -48,16 +49,16 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
   /// Opens the page review (filters, rotate, reorder, delete, add pages); the reviewed pages replace the current ones.
   Future<void> _review(List<Uint8List> pages) async {
     if (!mounted || pages.isEmpty) return;
-    final reviewed = await ScanReviewPage.open(context, pages);
+    final reviewed = await ScanReviewPage.open(context, pages, title: 'Bản scan hợp đồng');
     if (reviewed == null || !mounted) return;
-    setState(() { _pdf = null; _images..clear()..addAll(reviewed); _error = null; });
+    setState(() { _pdf = null; _images..clear()..addAll(reviewed.pages); _pageSize = reviewed.pageSize; _error = null; });
   }
 
   Future<void> _upload() async {
     if (_pdf == null && _images.isEmpty) { setState(() => _error = 'Hãy chụp hoặc chọn bản scan.'); return; }
     setState(() { _busy = true; _error = null; });
     try {
-      final file = _pdf ?? ScanFile(bytes: await compute(buildScanPdf, _images), fileName: 'scan-${widget.contract.documentCode ?? widget.contract.documentId}.pdf', contentType: 'application/pdf');
+      final file = _pdf ?? ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(List.of(_images), pageSize: _pageSize)), fileName: 'scan-${widget.contract.documentCode ?? widget.contract.documentId}.pdf', contentType: 'application/pdf');
       if (file.bytes.length > ScanPdfBuilder.maxBytes) throw Exception('Tệp vượt quá giới hạn 20 MB.');
       final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Lưu bản scan?'), content: const Text('Bản scan sẽ được lưu ngay vào hợp đồng của bạn.'),

@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/paper_cv.dart';
 import '../../utils/paper_detector.dart';
 
@@ -42,6 +43,13 @@ Future<List<double>?> findPaperInPhoto(Uint8List bytes) async {
 
 enum _Flash { off, auto, on }
 
+/// A page taken in this session; its corners arrive once they are found in the photo.
+class _Shot {
+  final Uint8List bytes;
+  List<double>? corners;
+  _Shot(this.bytes, [this.corners]);
+}
+
 /// The scanner's camera: it outlines the paper while you aim, takes the page by itself once the paper holds still, and
 /// takes one page or many in a row. The flash, the automatic shot and the one/many mode are at the top; importing photos,
 /// the shutter and the pages taken so far (tap to finish) at the bottom.
@@ -58,10 +66,27 @@ class DocumentCameraPage extends StatefulWidget {
 }
 
 class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBindingObserver {
-  // Settings kept between scans, as a scanner app remembers them.
+  // Settings kept between scans and app starts, as a scanner app remembers them.
   static bool _autoShot = true;
   static bool _many = true;
   static _Flash _flash = _Flash.off;
+  static const _settingsKey = 'scan_camera_settings';
+
+  static Future<void> _loadSettings() async {
+    try {
+      final saved = (await SharedPreferences.getInstance()).getString(_settingsKey)?.split(',');
+      if (saved == null || saved.length != 3) return;
+      _autoShot = saved[0] == '1';
+      _many = saved[1] == '1';
+      _flash = _Flash.values[int.tryParse(saved[2])?.clamp(0, _Flash.values.length - 1) ?? 0];
+    } catch (_) {}
+  }
+
+  static Future<void> _saveSettings() async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(_settingsKey, '${_autoShot ? 1 : 0},${_many ? 1 : 0},${_flash.index}');
+    } catch (_) {}
+  }
 
   CameraController? _camera;
   String? _error;
@@ -75,8 +100,15 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   static const _stillNeeded = 7;
   bool _shooting = false;
   bool _flashOverlay = false;
-  final List<CapturedPage> _pages = [];
+  /// The last frame was blurred: the page is not taken by itself.
+  bool _blurred = false;
+  /// The pages taken are being looked at: the camera waits.
+  bool _paused = false;
+  final List<_Shot> _pages = [];
   final List<Future<void>> _pending = [];
+  double _minZoom = 1, _maxZoom = 1, _zoom = 1, _zoomAtStart = 1;
+  /// Where the user tapped to focus (0–1 of the preview), shown for a moment.
+  Offset? _focus;
 
   bool get _single => widget.maxPages == 1 || !_many;
 
@@ -85,7 +117,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    _start();
+    _loadSettings().whenComplete(() { if (mounted) { setState(() {}); _start(); } });
   }
 
   @override
@@ -109,6 +141,11 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       if (!mounted) { camera.dispose(); return; }
       _sensorTurns = (back.sensorOrientation ~/ 90) % 4;
       await camera.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      try {
+        _minZoom = await camera.getMinZoomLevel();
+        _maxZoom = math.min(await camera.getMaxZoomLevel(), 8);
+        _zoom = _minZoom;
+      } catch (_) {}
       await _applyFlash(camera);
       await camera.startImageStream(_onFrame);
       setState(() { _camera = camera; _error = null; });
@@ -129,7 +166,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   /// A few frames a second: the brightness plane shrunk to about 240 pixels, searched for the paper away from the screen's thread.
   void _onFrame(CameraImage image) {
     final now = DateTime.now();
-    if (_detecting || _shooting || now.difference(_lastFrame).inMilliseconds < 140 || image.planes.isEmpty) return;
+    if (_detecting || _shooting || _paused || now.difference(_lastFrame).inMilliseconds < 140 || image.planes.isEmpty) return;
     _lastFrame = now;
     _detecting = true;
     final plane = image.planes.first;
@@ -141,12 +178,14 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       final row = y * step * stride;
       for (var x = 0; x < w; x++) { small[y * w + x] = bytes[row + x * step]; }
     }
-    compute(findPaper, GrayFrame(small, w, h)).then(_onPaper).whenComplete(() => _detecting = false);
+    compute(analyzeFrame, GrayFrame(small, w, h)).then(_onFrameInfo).whenComplete(() => _detecting = false);
   }
 
-  /// Turns the corners found in the sensor's picture to the screen, and counts how long they hold still.
-  void _onPaper(List<double>? found) {
+  /// Turns the corners found in the sensor's picture to the screen, and counts how long they hold still and sharp.
+  void _onFrameInfo(FrameInfo info) {
     if (!mounted) return;
+    final found = info.corners;
+    final blurred = info.sharpness < blurredBelow;
     List<Offset>? paper;
     if (found != null) {
       paper = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), _sensorTurns)];
@@ -156,7 +195,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     final still = paper != null && before != null && [for (var i = 0; i < 4; i++) (paper[i] - before[i]).distance].every((d) => d < 0.025);
     setState(() {
       _paper = paper;
-      _still = paper == null ? 0 : still ? _still + 1 : 0;
+      _blurred = blurred;
+      _still = paper == null || blurred ? 0 : still ? _still + 1 : 0;
     });
     if (_autoShot && _still >= _stillNeeded && !_shooting) _shoot();
   }
@@ -179,10 +219,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       setState(() => _flashOverlay = true);
       Future.delayed(const Duration(milliseconds: 120), () { if (mounted) setState(() => _flashOverlay = false); });
       final bytes = await file.readAsBytes();
-      final index = _pages.length;
-      _pages.add(CapturedPage(bytes, null));
+      final shot = _Shot(bytes);
+      _pages.add(shot);
       // The corners are found again on the photo itself, which is sharper than the preview.
-      final finding = findPaperInPhoto(bytes).then((corners) { if (index < _pages.length) _pages[index] = CapturedPage(bytes, corners); });
+      final finding = findPaperInPhoto(bytes).then((corners) => shot.corners = corners);
       _pending.add(finding);
       if (_single || _pages.length >= widget.maxPages) { await _done(); return; }
     } on CameraException catch (e) {
@@ -198,7 +238,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     setState(() => _shooting = true);
     for (final f in picked.take(widget.maxPages - _pages.length)) {
       final bytes = await f.readAsBytes();
-      _pages.add(CapturedPage(bytes, await findPaperInPhoto(bytes)));
+      _pages.add(_Shot(bytes, await findPaperInPhoto(bytes)));
     }
     if (!mounted) return;
     setState(() => _shooting = false);
@@ -209,11 +249,85 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     if (_pages.isEmpty) { Navigator.pop(context); return; }
     setState(() => _shooting = true);
     await Future.wait(_pending);
-    if (mounted) Navigator.pop(context, CameraResult(List.of(_pages), reviewEach: _single));
+    if (mounted) Navigator.pop(context, CameraResult([for (final s in _pages) CapturedPage(s.bytes, s.corners)], reviewEach: _single));
+  }
+
+  /// The pages taken so far: delete one that came out wrong, then go on taking pages or finish.
+  Future<void> _review() async {
+    setState(() => _paused = true);
+    final finish = await showModalBottomSheet<bool>(context: context, backgroundColor: const Color(0xFF1E1E1E), builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${_pages.length} trang đã chụp', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          SizedBox(height: 150, child: _pages.isEmpty
+              ? const Center(child: Text('Chưa có trang nào', style: TextStyle(color: Colors.white70)))
+              : ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _pages.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, i) => Stack(clipBehavior: Clip.none, children: [
+                    Column(children: [
+                      Container(
+                        width: 90, height: 120,
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.white24)),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.memory(_pages[i].bytes, fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('${i + 1}', style: const TextStyle(color: Colors.white70)),
+                    ]),
+                    Positioned(right: -8, top: -8, child: IconButton.filled(
+                      tooltip: 'Xóa trang ${i + 1}',
+                      style: IconButton.styleFrom(backgroundColor: Colors.redAccent, minimumSize: const Size(28, 28), padding: EdgeInsets.zero),
+                      iconSize: 16,
+                      onPressed: () { setSheet(() => _pages.removeAt(i)); setState(() {}); },
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    )),
+                  ]),
+                )),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white38)),
+              onPressed: () => Navigator.pop(context, false), icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp tiếp'))),
+            const SizedBox(width: 12),
+            Expanded(child: FilledButton.icon(onPressed: _pages.isEmpty ? null : () => Navigator.pop(context, true),
+              icon: const Icon(Icons.check), label: Text('Xong (${_pages.length})'))),
+          ]),
+        ]),
+      )),
+    ));
+    if (!mounted) return;
+    setState(() { _paused = false; _still = 0; });
+    if (finish == true) _done();
+  }
+
+  /// Focuses (and meters the light) where the user taps.
+  Future<void> _focusAt(Offset point) async {
+    final camera = _camera;
+    if (camera == null) return;
+    setState(() => _focus = point);
+    try {
+      await camera.setFocusPoint(point);
+      await camera.setExposurePoint(point);
+    } catch (_) {}
+    Future.delayed(const Duration(milliseconds: 900), () { if (mounted && _focus == point) setState(() => _focus = null); });
+  }
+
+  Future<void> _setZoom(double zoom) async {
+    final camera = _camera;
+    if (camera == null) return;
+    final value = zoom.clamp(_minZoom, _maxZoom);
+    if (value == _zoom) return;
+    setState(() => _zoom = value);
+    try { await camera.setZoomLevel(value); } catch (_) {}
   }
 
   void _cycleFlash() {
     setState(() => _flash = _Flash.values[(_flash.index + 1) % _Flash.values.length]);
+    _saveSettings();
     final camera = _camera;
     if (camera != null) _applyFlash(camera);
   }
@@ -233,7 +347,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     final camera = _camera;
     final hint = _error ?? (camera == null ? 'Đang mở camera…'
         : _shooting ? 'Đang chụp…'
-        : _paper == null ? 'Đặt giấy trên nền tối hơn giấy'
+        : _blurred ? 'Ảnh đang nhòe, giữ chắc tay'
+        : _paper == null ? 'Đưa cả tờ giấy vào khung'
         : _autoShot ? 'Giữ yên máy…' : 'Đã thấy giấy, bấm chụp');
     return Scaffold(
       backgroundColor: Colors.black,
@@ -250,8 +365,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
               onPressed: _cycleFlash,
               icon: Icon(switch (_flash) { _Flash.off => Icons.flash_off, _Flash.auto => Icons.flash_auto, _Flash.on => Icons.flash_on }),
             ),
-            _TopToggle(label: _autoShot ? 'Tự chụp' : 'Thủ công', active: _autoShot, onTap: () => setState(() { _autoShot = !_autoShot; _still = 0; })),
-            if (widget.maxPages > 1) _TopToggle(label: _many ? 'Nhiều trang' : 'Một trang', active: _many, onTap: () => setState(() => _many = !_many)),
+            _TopToggle(label: _autoShot ? 'Tự chụp' : 'Thủ công', active: _autoShot, onTap: () { setState(() { _autoShot = !_autoShot; _still = 0; }); _saveSettings(); }),
+            if (widget.maxPages > 1) _TopToggle(label: _many ? 'Nhiều trang' : 'Một trang', active: _many, onTap: () { setState(() => _many = !_many); _saveSettings(); }),
           ]),
         ),
         // The preview with the paper outlined.
@@ -259,11 +374,30 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
             ? Padding(padding: const EdgeInsets.all(24), child: Text(hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)))
             : AspectRatio(
                 aspectRatio: 1 / camera.value.aspectRatio,
-                child: Stack(fit: StackFit.expand, children: [
-                  CameraPreview(camera),
-                  IgnorePointer(child: CustomPaint(painter: _PaperPainter(_paper, ready: _still / _stillNeeded))),
-                  if (_flashOverlay) const ColoredBox(color: Colors.white70),
-                ]),
+                // Tap to focus there, pinch to zoom.
+                child: LayoutBuilder(builder: (context, box) => GestureDetector(
+                  onTapUp: (d) => _focusAt(Offset((d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0), (d.localPosition.dy / box.maxHeight).clamp(0.0, 1.0))),
+                  onScaleStart: (_) => _zoomAtStart = _zoom,
+                  onScaleUpdate: (d) { if (d.pointerCount > 1) _setZoom(_zoomAtStart * d.scale); },
+                  child: Stack(fit: StackFit.expand, children: [
+                    CameraPreview(camera),
+                    IgnorePointer(child: CustomPaint(painter: _PaperPainter(_paper, ready: _still / _stillNeeded))),
+                    if (_focus != null) Positioned(
+                      left: _focus!.dx * box.maxWidth - 32, top: _focus!.dy * box.maxHeight - 32,
+                      child: IgnorePointer(child: Container(width: 64, height: 64,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.amberAccent, width: 2)))),
+                    ),
+                    if (_zoom > _minZoom + 0.05) Positioned(
+                      bottom: 12, left: 0, right: 0,
+                      child: Center(child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+                        child: Text('${_zoom.toStringAsFixed(1)}x', style: const TextStyle(color: Colors.white)),
+                      )),
+                    ),
+                    if (_flashOverlay) const ColoredBox(color: Colors.white70),
+                  ]),
+                )),
               ))),
         Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -280,7 +414,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
               onTap: camera == null || _shooting ? null : _shoot,
             ))),
             SizedBox(width: 64, child: _pages.isEmpty ? null : GestureDetector(
-              onTap: _shooting ? null : _done,
+              onTap: _shooting ? null : _review,
               child: Stack(clipBehavior: Clip.none, children: [
                 Container(
                   width: 52, height: 68,

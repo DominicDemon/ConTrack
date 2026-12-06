@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../utils/app_toast.dart';
 import '../../utils/scan_filters.dart';
+import '../../utils/scan_pdf_builder.dart';
 import 'document_camera_page.dart';
 
 // The scan flow of document scanner apps: the camera finds the paper's edges and takes the pages, the pages come up as a
@@ -20,11 +22,16 @@ class _Page {
   int turns = 0;
   /// Null follows the filter chosen for the whole document.
   ScanFilter? filter;
+  /// Brightness and contrast set by hand, from -1 to 1.
+  double brightness = 0, contrast = 0;
   Uint8List? preview;
   int version = 0;
 }
 
 /// How large the pages are exported.
+/// What the export sheet does with the PDF: hand it back, share it, or save it on the phone.
+enum _Export { done, share, save }
+
 enum _Quality {
   high('Cao', 'Rõ nhất, máy đọc chữ (OCR) tốt nhất', 3508, 88),
   medium('Vừa', 'Rõ, tệp nhẹ hơn', 2480, 80),
@@ -35,23 +42,27 @@ enum _Quality {
   const _Quality(this.label, this.hint, this.maxSide, this.quality);
 }
 
-/// The document being scanned. Returns the finished pages (JPEG) in order, or null when the user leaves without finishing.
+/// The document being scanned. Returns the finished pages (JPEG) in order with the document's name and page size, or null
+/// when the user leaves without finishing.
 class ScanReviewPage extends StatefulWidget {
   final List<Uint8List> pages;
+  /// What is being scanned ("Bản ký giấy"), shown above the document's name.
   final String title;
+  /// The document's name to start with; by default "Scan" and the date and time.
+  final String? name;
   /// Opens the camera first, as a scanner app does when a new scan starts.
   final bool startWithCamera;
-  const ScanReviewPage({super.key, required this.pages, this.title = 'Bản scan', this.startWithCamera = false});
+  const ScanReviewPage({super.key, required this.pages, this.title = 'Bản scan', this.name, this.startWithCamera = false});
 
   static bool get scannerAvailable => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   /// Opens pages already taken (or picked) as a document.
-  static Future<List<Uint8List>?> open(BuildContext context, List<Uint8List> pages, {String? title}) =>
-      Navigator.push<List<Uint8List>>(context, MaterialPageRoute(builder: (_) => ScanReviewPage(pages: pages, title: title ?? 'Bản scan')));
+  static Future<ScanDocument?> open(BuildContext context, List<Uint8List> pages, {String? title, String? name}) =>
+      Navigator.push<ScanDocument>(context, MaterialPageRoute(builder: (_) => ScanReviewPage(pages: pages, title: title ?? 'Bản scan', name: name)));
 
   /// A new scan: the camera opens at once, then the document. [pages] are pages kept from before.
-  static Future<List<Uint8List>?> scan(BuildContext context, {List<Uint8List> pages = const [], String? title}) =>
-      Navigator.push<List<Uint8List>>(context, MaterialPageRoute(builder: (_) => ScanReviewPage(pages: pages, title: title ?? 'Bản scan', startWithCamera: scannerAvailable)));
+  static Future<ScanDocument?> scan(BuildContext context, {List<Uint8List> pages = const [], String? title, String? name}) =>
+      Navigator.push<ScanDocument>(context, MaterialPageRoute(builder: (_) => ScanReviewPage(pages: pages, title: title ?? 'Bản scan', name: name, startWithCamera: scannerAvailable)));
 
   /// The camera: it outlines the paper, takes the page by itself when it holds still, and takes up to [pages] pages.
   static Future<CameraResult?> capture(BuildContext context, {int pages = 50}) async {
@@ -66,8 +77,30 @@ class ScanReviewPage extends StatefulWidget {
 
 class _ScanReviewPageState extends State<ScanReviewPage> {
   late final List<_Page> _pages = widget.pages.map(_Page.new).toList();
-  ScanFilter _filter = ScanFilter.enhance;
+  ScanFilter _filter = ScanFilter.auto;
   bool _finishing = false;
+  late String _name = widget.name ?? _defaultName();
+  ScanPageSize _pageSize = ScanPageSize.a4;
+
+  static String _defaultName() {
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return 'Scan ${two(now.day)}-${two(now.month)}-${now.year} ${two(now.hour)}.${two(now.minute)}';
+  }
+
+  Future<void> _rename() async {
+    final controller = TextEditingController(text: _name);
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Đổi tên tài liệu'),
+      content: TextField(controller: controller, autofocus: true, maxLength: 120, decoration: const InputDecoration(labelText: 'Tên'),
+        onSubmitted: (v) => Navigator.pop(context, v)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Hủy')),
+        FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Lưu')),
+      ],
+    ));
+    if (name != null && name.trim().isNotEmpty && mounted) setState(() => _name = name.trim());
+  }
 
   @override
   void initState() {
@@ -85,7 +118,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   ScanFilter _filterOf(_Page page) => page.filter ?? _filter;
 
   ScanPageEdit _edit(_Page page, {required int maxSide, required int quality, ScanFilter? filter}) =>
-      ScanPageEdit(page.source, corners: page.corners, turns: page.turns, filter: filter ?? _filterOf(page), maxSide: maxSide, quality: quality);
+      ScanPageEdit(page.source, corners: page.corners, turns: page.turns, filter: filter ?? _filterOf(page), maxSide: maxSide, quality: quality,
+          brightness: page.brightness, contrast: page.contrast);
 
   /// Redraws the picture of a page; a newer change wins over an older one still running.
   Future<void> _refresh(_Page page) async {
@@ -165,11 +199,12 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     ],
   )));
 
-  /// Chooses the size, then draws every page at that size with its crop, rotation and filter, and hands them back in order.
+  /// Chooses the quality and the page size, then draws every page at that size with its crop, rotation and filter, and
+  /// hands them back in order — or makes the PDF now to share it or save it on the phone, staying on this page.
   Future<void> _finish() async {
     if (_pages.isEmpty) { AppToast.error(context, 'Chưa có trang nào.'); return; }
     var quality = _Quality.high;
-    final go = await showModalBottomSheet<bool>(context: context, showDragHandle: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) => SafeArea(child: Padding(
+    final go = await showModalBottomSheet<_Export>(context: context, showDragHandle: true, isScrollControlled: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) => SafeArea(child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Xuất PDF · ${_pages.length} trang', style: Theme.of(context).textTheme.titleMedium),
@@ -182,15 +217,47 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         const SizedBox(height: 6),
         Text(quality.hint, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 16),
-        FilledButton.icon(onPressed: () => Navigator.pop(context, true), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Tạo PDF')),
+        Text('Khổ trang', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 6),
+        SegmentedButton<ScanPageSize>(
+          segments: [for (final s in ScanPageSize.values) ButtonSegment(value: s, label: Text(s.label))],
+          selected: {_pageSize},
+          onSelectionChanged: (s) => setSheet(() => _pageSize = s.first),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(onPressed: () => Navigator.pop(context, _Export.done), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Tạo PDF')),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, _Export.share), icon: const Icon(Icons.share_outlined), label: const Text('Chia sẻ'))),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, _Export.save), icon: const Icon(Icons.download_outlined), label: const Text('Lưu về máy'))),
+        ]),
       ]),
     ))));
-    if (go != true || !mounted) return;
+    if (go == null || !mounted) return;
     setState(() => _finishing = true);
     try {
       final edits = _pages.map((p) => _edit(p, maxSide: quality.maxSide, quality: quality.quality)).toList();
       final pages = await compute(renderScanPages, edits);
-      if (mounted) Navigator.pop(context, pages);
+      final document = ScanDocument(pages, name: _name, pageSize: _pageSize);
+      if (go == _Export.done) {
+        if (mounted) Navigator.pop(context, document);
+        return;
+      }
+      final pdf = await compute(buildDocumentPdf, document);
+      final fileName = '${document.fileName}.pdf';
+      if (go == _Export.share) {
+        await SharePlus.instance.share(ShareParams(
+          files: [XFile.fromData(pdf, mimeType: 'application/pdf', name: fileName)],
+          fileNameOverrides: [fileName],
+          subject: document.fileName,
+        ));
+      } else {
+        final saved = await FilePicker.saveFile(fileName: fileName, bytes: pdf, mimeType: 'application/pdf', dialogTitle: 'Lưu PDF');
+        if (saved != null && mounted) AppToast.success(context, 'Đã lưu $fileName');
+      }
+    } on ScanTooLargeException catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
     } catch (e) {
       if (mounted) AppToast.error(context, 'Không xử lý được ảnh: $e');
     } finally {
@@ -224,10 +291,18 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       child: Scaffold(
         backgroundColor: scheme.surfaceContainerLowest,
         appBar: AppBar(
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(widget.title),
-            Text('${_pages.length} trang · bộ lọc ${_filter.label}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-          ]),
+          // The document's name (tap to rename), with what is scanned and how many pages.
+          title: InkWell(
+            onTap: _finishing ? null : _rename,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(_name, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 6),
+                Icon(Icons.edit_outlined, size: 16, color: scheme.onSurfaceVariant),
+              ]),
+              Text('${widget.title} · ${_pages.length} trang · bộ lọc ${_filter.label}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ]),
+          ),
         ),
         body: _pages.isEmpty
             ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -254,7 +329,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
               ]),
         bottomNavigationBar: _finishing
             ? const SafeArea(child: Padding(padding: EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Đang tạo các trang…'),
+                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Đang tạo PDF…'),
               ])))
             : BottomAppBar(child: Row(children: [
                 if (ScanReviewPage.scannerAvailable) _BarButton(icon: Icons.add_a_photo_outlined, label: 'Chụp thêm', onTap: _scanMore),
@@ -310,6 +385,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
 }
 
 IconData _filterIcon(ScanFilter f) => switch (f) {
+      ScanFilter.auto => Icons.auto_awesome_outlined,
+      ScanFilter.photo => Icons.photo_outlined,
       ScanFilter.original => Icons.image_outlined,
       ScanFilter.enhance => Icons.palette_outlined,
       ScanFilter.grayscale => Icons.gradient,
@@ -317,6 +394,8 @@ IconData _filterIcon(ScanFilter f) => switch (f) {
     };
 
 String _filterHint(ScanFilter f) => switch (f) {
+      ScanFilter.auto => 'Tự chọn Màu cho trang có màu, Đen trắng cho trang chữ',
+      ScanFilter.photo => 'Ảnh chụp, chỉ làm rõ nhẹ',
       ScanFilter.original => 'Ảnh như lúc chụp',
       ScanFilter.enhance => 'Giữ màu, nền giấy trắng, chữ rõ',
       ScanFilter.grayscale => 'Xám, bỏ màu',
@@ -368,6 +447,8 @@ class _PageEditorState extends State<_PageEditor> {
   late final PageController _controller = PageController(initialPage: widget.initial);
   late int _index = widget.initial;
   late bool _filters = widget.startWithFilters;
+  /// The brightness and contrast sliders are shown.
+  bool _adjust = false;
   /// Small pictures of the page shown with each filter.
   final Map<ScanFilter, Uint8List> _samples = {};
   int _samplesFor = -1;
@@ -464,6 +545,20 @@ class _PageEditorState extends State<_PageEditor> {
         },
       ),
       bottomNavigationBar: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_adjust) Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(children: [
+            _Slider(icon: Icons.light_mode_outlined, label: 'Độ sáng', value: page.brightness,
+              onChanged: (v) => setState(() => page.brightness = v), onChangeEnd: (_) => _changed(page)),
+            _Slider(icon: Icons.contrast, label: 'Tương phản', value: page.contrast,
+              onChanged: (v) => setState(() => page.contrast = v), onChangeEnd: (_) => _changed(page)),
+            Align(alignment: Alignment.centerRight, child: TextButton(
+              style: TextButton.styleFrom(foregroundColor: light),
+              onPressed: page.brightness == 0 && page.contrast == 0 ? null : () { page..brightness = 0..contrast = 0; _changed(page); },
+              child: const Text('Đặt lại'),
+            )),
+          ]),
+        ),
         if (_filters) SizedBox(
           height: 128,
           child: ListView(
@@ -492,7 +587,9 @@ class _PageEditorState extends State<_PageEditor> {
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
             _BarButton(icon: Icons.crop, label: 'Cắt', color: light, onTap: _crop),
             _BarButton(icon: Icons.auto_fix_high_outlined, label: 'Bộ lọc', color: _filters ? Colors.lightBlueAccent : light,
-              onTap: () { setState(() => _filters = !_filters); if (_filters) _loadSamples(); }),
+              onTap: () { setState(() { _filters = !_filters; _adjust = false; }); if (_filters) _loadSamples(); }),
+            _BarButton(icon: Icons.tune, label: 'Chỉnh', color: _adjust ? Colors.lightBlueAccent : light,
+              onTap: () => setState(() { _adjust = !_adjust; _filters = false; })),
             _BarButton(icon: Icons.rotate_right, label: 'Xoay', color: light, onTap: _rotate),
             if (ScanReviewPage.scannerAvailable) _BarButton(icon: Icons.replay, label: 'Chụp lại', color: light, onTap: _retake),
             _BarButton(icon: Icons.delete_outline, label: 'Xóa', color: Colors.redAccent, onTap: _delete),
@@ -501,6 +598,24 @@ class _PageEditorState extends State<_PageEditor> {
       ])),
     );
   }
+}
+
+/// A slider from -1 to 1 with its name and value, on the dark page editor.
+class _Slider extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged, onChangeEnd;
+  const _Slider({required this.icon, required this.label, required this.value, required this.onChanged, required this.onChangeEnd});
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    Icon(icon, color: Colors.white70, size: 20),
+    const SizedBox(width: 8),
+    SizedBox(width: 82, child: Text(label, style: const TextStyle(color: Colors.white))),
+    Expanded(child: Slider(value: value, min: -1, max: 1, divisions: 40, label: (value * 100).round().toString(),
+      activeColor: Colors.lightBlueAccent, onChanged: onChanged, onChangeEnd: onChangeEnd)),
+    SizedBox(width: 36, child: Text('${(value * 100).round()}', textAlign: TextAlign.right, style: const TextStyle(color: Colors.white70))),
+  ]);
 }
 
 class _FilterSample extends StatelessWidget {

@@ -115,3 +115,33 @@ img.Image cropToCornersSimple(img.Image image, List<double> c) {
   return img.copyRectify(image, topLeft: p[0], topRight: p[1], bottomRight: p[2], bottomLeft: p[3],
       interpolation: img.Interpolation.linear, toImage: img.Image(width: width, height: height, numChannels: 3));
 }
+
+/// What a camera frame shows: the paper's corners (or null) and how sharp it is.
+class FrameInfo {
+  final List<double>? corners;
+  /// The variance of the Laplacian: low when the picture is blurred (the hand moved, or it is out of focus).
+  final double sharpness;
+  const FrameInfo(this.corners, this.sharpness);
+}
+
+/// Below this a frame of about 240 pixels is too blurred to take the page by itself.
+const blurredBelow = 18.0;
+
+/// The paper and the sharpness of a camera frame, in one isolate call.
+FrameInfo analyzeFrame(GrayFrame frame) => FrameInfo(findPaper(frame), sharpnessOf(frame));
+
+double sharpnessOf(GrayFrame frame) {
+  try {
+    final src = cv.Mat.fromList(frame.height, frame.width, cv.MatType.CV_8UC1, frame.data.sublist(0, frame.width * frame.height));
+    final lap = cv.laplacian(src, cv.MatType.CV_64F);
+    final (mean, stddev) = cv.meanStdDev(lap);
+    final value = stddev.val1 * stddev.val1;
+    src.dispose();
+    lap.dispose();
+    mean.dispose();
+    stddev.dispose();
+    return value;
+  } catch (_) {
+    return double.infinity;
+  }
+}

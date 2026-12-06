@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
@@ -125,14 +124,14 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
     final overview = _overview;
     if (overview?.currentVersion == null) return;
     try {
-      final pages = await ScanReviewPage.scan(context, title: 'Bản ký giấy');
-      if (pages == null || !mounted) return;
+      final document = await ScanReviewPage.scan(context, title: 'Bản ký giấy', name: 'ban-ky-${overview!.documentCode ?? overview.documentId}');
+      if (document == null || !mounted) return;
       final signDate = await showDatePicker(context: context, helpText: 'Ngày ký ghi trên bản giấy',
           initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
       if (signDate == null || !mounted) return;
       setState(() => _busy = true);
-      final pdf = await compute(buildScanPdf, List<Uint8List>.of(pages));
-      final file = ScanFile(bytes: pdf, fileName: 'ban-ky-${overview!.documentCode ?? overview.documentId}.pdf', contentType: 'application/pdf');
+      final pdf = await compute(buildDocumentPdf, document);
+      final file = ScanFile(bytes: pdf, fileName: '${document.fileName}.pdf', contentType: 'application/pdf');
       final updated = await SignedScanApi.upload(overview.documentId, versionId: overview.currentVersion!.versionId, signDate: signDate, file: file);
       if (!mounted) return;
       setState(() => _overview = updated);

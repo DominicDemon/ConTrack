@@ -154,17 +154,17 @@ class _ScannedContractsViewState extends State<ScannedContractsView> {
     }
   }
 
-  /// Scan the pages, review them (filters, rotate, order), name the file, then one PDF.
+  /// Scan the pages and review them (crop, filters, order, the document's name, the page size), then one PDF.
   Future<List<ScanFile>?> _fromCamera() async {
     try {
-      final pages = await ScanReviewPage.scan(context, title: 'Hợp đồng scan');
-      if (pages == null || !mounted) return null;
       final now = DateTime.now();
       String two(int v) => v.toString().padLeft(2, '0');
-      final name = await _askName('hop-dong-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}');
-      if (name == null || !mounted) return null;
+      final document = await ScanReviewPage.scan(context, title: 'Hợp đồng scan',
+          name: 'hop-dong-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}');
+      if (document == null || !mounted) return null;
+      final name = document.fileName;
       setState(() => _uploading = true);
-      final pdf = await compute(buildScanPdf, List<Uint8List>.of(pages));
+      final pdf = await compute(buildDocumentPdf, document);
       if (pdf.length > ScanPdfBuilder.maxBytes) throw const FormatException('Bản scan vượt 20 MB. Hãy bớt trang rồi thử lại.');
       return [ScanFile(bytes: pdf, fileName: '$name.pdf', contentType: 'application/pdf')];
     } on FormatException catch (e) {
@@ -188,21 +188,6 @@ class _ScannedContractsViewState extends State<ScannedContractsView> {
       files.add(ScanFile(bytes: bytes, fileName: f.name, contentType: ext == 'pdf' ? 'application/pdf' : ext == 'png' ? 'image/png' : 'image/jpeg'));
     }
     return files;
-  }
-
-  Future<String?> _askName(String initial) {
-    final controller = TextEditingController(text: initial);
-    return showDialog<String>(context: context, builder: (dialog) => AlertDialog(
-      title: const Text('Tên tệp'),
-      content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(helperText: 'Đặt theo số hoặc tên hợp đồng để dễ tìm lại', suffixText: '.pdf')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Hủy')),
-        FilledButton(onPressed: () {
-          final name = controller.text.trim().replaceAll(RegExp(r'[\\/:*?"<>|]+'), '-');
-          if (name.isNotEmpty) Navigator.pop(dialog, name);
-        }, child: const Text('Tải lên')),
-      ],
-    ));
   }
 
   @override

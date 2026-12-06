@@ -47,6 +47,7 @@ dependencies:
   camera: ^0.12.2
   opencv_dart: ^2.3.3
   ffi: ^2.2.0
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:

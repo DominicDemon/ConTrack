@@ -73,6 +73,37 @@ List<Uint8List> renderScanPages(List<ScanPageEdit> edits) => edits.map(renderSca
 
 double _clamp(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
+/// The paper's brightness around each point, as a grey image of the page's size.
+/// The page is cut into cells about 24 pixels wide, read on the page shrunk 4 times (6 x 6 spots a cell). Each cell takes
+/// the spot brighter than three quarters of the others: between two lines of text there is always some paper, so a
+/// paragraph no longer pulls the paper down as an average would and the ink keeps its contrast; a cell across the edge of
+/// a shadow takes the shadow side when the shadow covers more than a quarter of it, so the edge does not leave a dark line.
+/// The grid is smoothed and scaled back to full size.
+img.Image paperBrightness(img.Image image) {
+  const sub = 6; // shrunk pixels per cell side
+  final cols = math.max(8, image.width ~/ 24);
+  final rows = math.max(1, (image.height * cols / image.width).round());
+  final small = img.copyResize(image, width: cols * sub, height: rows * sub, interpolation: img.Interpolation.average);
+  final spots = List.generate(cols * rows, (_) => <double>[]);
+  for (final p in small) {
+    spots[(p.y ~/ sub) * cols + p.x ~/ sub].add(p.luminanceNormalized.toDouble());
+  }
+  final paper = [
+    for (final cell in spots) (cell..sort())[(cell.length * 3) ~/ 4],
+  ];
+  // Three channels: the caller reads luminanceNormalized, which on a one-channel image would count green and blue as 0.
+  final grid = img.Image(width: cols, height: rows, numChannels: 3);
+  for (final p in grid) {
+    final v = (paper[p.y * cols + p.x] * 255).round();
+    p
+      ..r = v
+      ..g = v
+      ..b = v;
+  }
+  final smooth = img.gaussianBlur(grid, radius: 1);
+  return img.copyResize(smooth, width: image.width, height: image.height, interpolation: img.Interpolation.linear);
+}
+
 /// Evens out the paper first (a shadow or a dim corner becomes white like the rest), then applies the filter:
 /// Tăng nét keeps the colours and sharpens the contrast, Xám is grey, Đen trắng is black ink on white paper.
 img.Image applyScanFilter(img.Image src, ScanFilter filter) {
@@ -81,10 +112,7 @@ img.Image applyScanFilter(img.Image src, ScanFilter filter) {
   // A photo: only a little more contrast and colour, the paper is not evened out.
   if (filter == ScanFilter.photo) return img.adjustColor(src.clone(), contrast: 1.12, saturation: 1.1);
   final image = src.numChannels >= 3 && !src.hasPalette ? src.clone() : src.convert(numChannels: 3);
-  // The paper's brightness around each point: the page shrunk to a coarse grid, then smoothed back to full size.
-  final grid = math.max(8, image.width ~/ 24);
-  final small = img.copyResize(image, width: grid, interpolation: img.Interpolation.average);
-  final background = img.copyResize(small, width: image.width, height: image.height, interpolation: img.Interpolation.linear);
+  final background = paperBrightness(image);
   for (final p in image) {
     final paper = math.max(0.2, background.getPixel(p.x, p.y).luminanceNormalized.toDouble());
     switch (filter) {

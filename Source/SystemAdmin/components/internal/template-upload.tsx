@@ -11,7 +11,8 @@ import { readItemsTable, type AddedRow } from "./word-items-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
+import { Maximize2, Minimize2 } from "lucide-react";
 import styles from "./template-workspace.module.css";
 import { internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
 import ContractFormatPanel from "./contract-format-panel";
@@ -127,7 +128,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [stamp, setStamp] = useState("");
   const [editFields, setEditFields] = useState<TemplateDefinition["fields"]>([]);
   const [manual, setManual] = useState(true);
-  function closeEditor() { setOtherCategory(false); setCategoryName(""); setOpen(false); onClose?.(); }
+  function closeEditor() { setFull(false); setOtherCategory(false); setCategoryName(""); setOpen(false); onClose?.(); }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -149,6 +150,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [copied, setCopied] = useState("");
   const officeEditor = useRef<OnlyOfficeHandle>(null);
   const useOffice = !inline && !draft && !officeFailed;
+  // Full screen: the Word pane takes the whole dialog. Everything else is hidden or collapsed, never moved, so OnlyOffice's iframe never reloads.
+  const [full, setFull] = useState(false);
+  const fullScreen = full && useOffice && !!office;
+  const previewPanel = useRef<ImperativePanelHandle>(null);
+  useEffect(() => { if (fullScreen) previewPanel.current?.collapse(); else previewPanel.current?.expand(); }, [fullScreen]);
   const [tableRows, setTableRows] = useState(2);
   const [tableColumns, setTableColumns] = useState(3);
 
@@ -529,13 +535,15 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word">
     <div className={styles.toolbar}>
       <strong>Soạn thảo như Word</strong>
+      <Button type="button" variant="outline" aria-pressed={fullScreen} onClick={() => setFull(value => !value)}>
+        {fullScreen ? <><Minimize2 size={16}/>Thu nhỏ</> : <><Maximize2 size={16}/>Toàn màn hình</>}</Button>
       <label className={styles.toolField}>Chép trường dữ liệu <select className={styles.select} disabled={busy} value="" onChange={e => void copyValue(e.target.value)}>
         <option value="">Chọn trường rồi Ctrl+V vào văn bản</option>
         {documentType === 1 && <optgroup label="Hợp đồng">{CONTRACT_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>}
         <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
         {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
       </select></label>
-      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
+      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : fullScreen ? "Bấm Thu nhỏ (hoặc Esc) để xem bản in và kích hoạt mẫu." : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
     </div>
     <div className={styles.scroll} style={{ overflow: "hidden" }}>
       <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
@@ -569,9 +577,10 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {!editTemplate && (trigger ? trigger(() => void openEditor()) : <Button type="button" variant="outline" disabled={disabled} onClick={() => void openEditor()}>Tạo mẫu văn bản</Button>)}
     {message && !trigger && !editTemplate && <p role="status">{message}</p>}
     <Dialog open={open} onOpenChange={value => {if (busy) return; if (value) setOpen(true); else closeEditor();}}>
-      <DialogContent className={styles.dialog} style={{width:"98vw",maxWidth:"98vw",height:"96dvh",display:"flex",overflow:"hidden"}} onInteractOutside={e => e.preventDefault()}>
-        <DialogHeader><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái soạn văn bản như Word (định dạng, bảng, ảnh, đánh số…). Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
-        <fieldset disabled={busy} className={styles.metadata} hidden={!!draft}>
+      <DialogContent className={styles.dialog} style={{width:"98vw",maxWidth:"98vw",height:"96dvh",display:"flex",overflow:"hidden"}} onInteractOutside={e => e.preventDefault()}
+        onEscapeKeyDown={e => { if (fullScreen) { e.preventDefault(); setFull(false); } }}>
+        <DialogHeader hidden={fullScreen}><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái soạn văn bản như Word (định dạng, bảng, ảnh, đánh số…). Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
+        <fieldset disabled={busy} className={styles.metadata} hidden={!!draft || fullScreen}>
           <label><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
           {!editTemplate && <Button type="button" variant="outline" disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
           <label><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input value={name} maxLength={500} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm 2026" onChange={e => {setName(e.target.value); invalidate();}}/></label>
@@ -596,9 +605,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
               <p className="text-sm text-muted-foreground">Lưu cùng mẫu khi bấm kích hoạt hoặc lưu thay đổi.</p></section>}
           </div>
         </details>}
-        <div className={styles.tabs}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
+        <div className={styles.tabs} hidden={fullScreen}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
         <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editPane}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
-          <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
+          <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung" hidden={fullScreen}>⋮</PanelResizeHandle><Panel ref={previewPanel} collapsible collapsedSize={0} defaultSize={38} minSize={25} onExpand={() => setFull(false)}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}

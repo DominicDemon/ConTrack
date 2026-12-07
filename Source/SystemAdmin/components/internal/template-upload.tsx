@@ -584,7 +584,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
             <Button type="button" disabled={!categoryName.trim()} onClick={() => void chooseCategory()}>Dùng loại này</Button>
           </div>}
         </fieldset>
-        {(extraction || format) && <details className="shrink-0 rounded-md border p-3">
+        {/* OnlyOffice has its own formatting, fonts, margins and spacing; this block is for the fallback editor. */}
+        {!(useOffice && office) && (extraction || format) && <details className="shrink-0 rounded-md border p-3">
           <summary className="cursor-pointer font-medium">Công cụ soạn thảo &amp; tham số hợp đồng (in đậm, cỡ chữ, căn lề, chèn mục, phông chữ, lề, khoảng cách){formatChanged ? " · tham số chưa lưu" : ""}</summary>
           {/* Scrolls inside, so opening it never pushes the two panes out of the dialog. */}
           <div className="mt-3 grid max-h-[40vh] gap-4 overflow-y-auto pr-2">

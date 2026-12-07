@@ -144,12 +144,18 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   // Rows and columns removed from the Word tables, and their dragged sizes.
   const [layouts, setLayouts] = useState<TableLayout[]>([]);
   const imageInput = useRef<HTMLInputElement>(null);
-  // Templates are written in OnlyOffice; drafts and the inline clause form keep the block editor, as does a missing Document Server.
-  const [office, setOffice] = useState<{ id: number; fileName: string; base64: string } | null>(null);
+  // Templates and contract drafts are written in OnlyOffice; a read-only draft and a missing Document Server keep the block editor.
+  // sourceToken / filledFor: a draft's file, the token of the file it was opened from and the draft data it was filled with.
+  const [office, setOffice] = useState<{ id: number; fileName: string; base64: string; sourceToken?: string; filledFor?: string } | null>(null);
   const [officeFailed, setOfficeFailed] = useState("");
   const [copied, setCopied] = useState("");
   const officeEditor = useRef<OnlyOfficeHandle>(null);
-  const useOffice = !inline && !draft && !officeFailed;
+  const useOffice = !officeFailed && (inline ? !inline.readOnly : !draft);
+  const draftOffice = !!inline && useOffice;
+  // The draft data the Word text was filled with; when it changes, the text (Bên A…) is stale until filled again.
+  // The items come from the Word items table itself, so they are not part of it.
+  const draftData = inline ? JSON.stringify({ ...inline.content, terms: undefined, templateSnapshot: undefined, items: undefined, vatPercent: undefined, totals: undefined, missingFields: undefined }) : "";
+  const officeContent = () => ({ ...inline!.content, customerId: inline!.content.customerId || "0", templateSnapshot: null });
   // Full screen: the Word pane takes the whole dialog. Everything else is hidden or collapsed, never moved, so OnlyOffice's iframe never reloads.
   const [full, setFull] = useState(false);
   const fullScreen = full && useOffice && !!office;
@@ -166,9 +172,12 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
   const revision = useRef(0);
   const lastContent = useRef(inline?.content);
+  // Set while the items read from the Word items table are being written into the draft: that change is not an edit.
+  const ownItems = useRef(false);
   useEffect(() => {
     if (lastContent.current !== inline?.content) {
       lastContent.current = inline?.content;
+      if (ownItems.current) { ownItems.current = false; return; }
       revision.current++;
       setPreviewCurrent(false);
     }
@@ -268,15 +277,58 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       if (showPreview) setTab("preview");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  /** Reads the document back from OnlyOffice and runs it through the same extract → preview path as an upload. */
+  /**
+   * A draft's Word for OnlyOffice: the server fills in the draft's data and rebuilds the items table from its items. Bên A
+   * lines written without placeholders get the chosen customer, as the block editor does (a saved draft: only what changed).
+   */
+  /** In OnlyOffice the items are typed in the Word items table: what the server read from it becomes the draft's items. */
+  function takeItems(items: DraftItem[] | null, vatPercent: number) {
+    if (!inline?.onItems || !items) return;
+    ownItems.current = JSON.stringify(items) !== JSON.stringify(inline.content.items) || vatPercent !== inline.content.vatPercent;
+    inline.onItems({ items, vatPercent });
+  }
+  async function openDraftOffice(ext: Extraction) {
+    if (!inline) return;
+    setBusy(true); setError("");
+    try {
+      const values = wordCustomerValues(ext.blocks, inline.content.fields, inline.content.partyType);
+      const saved = draft && inline.saved ? wordCustomerValues(ext.blocks, inline.saved.fields, inline.saved.partyType) : null;
+      const filled = ext.blocks.map(({ images, ...b }) => { void images; return values.has(b.id) && saved?.get(b.id) !== values.get(b.id) ? { ...b, text: values.get(b.id)! } : b; });
+      const document = { fileName: "hop-dong.docx", base64: ext.documentBase64, documentBase64: ext.documentBase64, sourceToken: ext.sourceToken, name: ext.name,
+        documentType: 1, blocks: filled, fields: [], tables: [], additions: [], sampleValues: {}, manualContent: true };
+      const result = await internalApi<{ documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-open`, "POST", { document, content: officeContent() });
+      takeItems(result.items, result.vatPercent);
+      setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData });
+      // A new draft is saved with the file written here, so it is previewed before saving.
+      if (!draft && inline.receipt.current === undefined) inline.receipt.current = null;
+    } catch (e) { setOfficeFailed((e as Error).message); } finally { setBusy(false); }
+  }
+  function refillDraftOffice() {
+    if (!extraction || !window.confirm("Mở lại văn bản với thông tin hợp đồng hiện tại? Những gì đã sửa trong Word sẽ mất.")) return;
+    invalidate();
+    void openDraftOffice(extraction);
+  }
+  /** Reads the document back from OnlyOffice and previews it: a draft through office-preview, a template through the same extract → preview path as an upload. */
   async function refreshFromOffice() {
     if (!office || !officeEditor.current) return;
     setBusy(true); setError("");
     try {
+      const version = revision.current;
       const base64 = await officeEditor.current.getDocx();
+      if (inline) {
+        const result = await internalApi<{ pdfBase64: string; previewToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-preview`, "POST",
+          { documentBase64: base64, sourceToken: office.sourceToken, content: officeContent() });
+        if (revision.current !== version) return;
+        setPreview({ url: URL.createObjectURL(wordBlob(result.pdfBase64, "application/pdf")), token: result.previewToken });
+        setPreviewCurrent(true);
+        // The token covers these items, so they go into the draft before it is kept.
+        takeItems(result.items, result.vatPercent);
+        if (inline.receipt.current !== undefined) inline.receipt.current = result.previewToken;
+        return;
+      }
       setBusy(false);
       await extract(new File([wordBlob(base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")], office.fileName), true);
-    } catch (e) { setError((e as Error).message); setBusy(false); }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   async function copyValue(key: string) {
     if (!key) return;
@@ -330,6 +382,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       setCards(wordCards(result.blocks));
       setSource({fileName:"hop-dong.docx",base64:result.documentBase64});
       setExtraction(result); setName(editTemplate ? name : result.name); setBlocks(result.blocks); setDocumentType(1); setActive("");
+      if (inline && !inline.readOnly && useOffice) await openDraftOffice(result);
       if (inline && !inline.readOnly) await render({fileName:"hop-dong.docx", base64:result.documentBase64, documentBase64:result.documentBase64, sourceToken:result.sourceToken, name:result.name, documentType:1, blocks:result.blocks.map(({images,...b}) => b), fields:[], tables:[], additions:[], sampleValues:{}, manualContent:true}, false);
     } catch(e) { setError((e as Error).message); } finally {setBusy(false);}
   }
@@ -416,11 +469,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const canInsert = !busy && !!activeBlock?.location.startsWith("Nội dung") && additions.length < 50;
   // The items table of the contract works like the old items box: its amount, VAT and total cells follow the items.
   const itemsTable = useMemo(() => {
-    if (!inline || !extraction) return null;
+    if (!inline || !extraction || draftOffice) return null;
     const kept = new Set(cards.flatMap(c => c.ids));
     // Rows and columns removed are not part of it (deleting the VAT row leaves no VAT row to fill).
     return readItemsTable(visibleBlocks(blocks.filter(b => kept.has(b.id)), layouts), rowAdds, inline.content.vatPercent, layouts);
-  }, [inline?.content.vatPercent, extraction, cards, blocks, rowAdds, layouts]);
+  }, [inline?.content.vatPercent, extraction, cards, blocks, rowAdds, layouts, draftOffice]);
   useEffect(() => {
     if (!inline || inline.readOnly || !itemsTable) return;
     const blocksChange = blocks.some(b => itemsTable.cellText.has(b.id) && b.text !== itemsTable.cellText.get(b.id));
@@ -532,7 +585,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
-  const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word">
+  const stale = draftOffice && !!office?.filledFor && office.filledFor !== draftData;
+  const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word"
+    style={inline ? fullScreen ? { position: "fixed", inset: 0, zIndex: 50, height: "100dvh", background: "var(--background)" } : { height: "80vh" } : undefined}>
     <div className={styles.toolbar}>
       <strong>Soạn thảo như Word</strong>
       <Button type="button" variant="outline" aria-pressed={fullScreen} onClick={() => setFull(value => !value)}>
@@ -543,7 +598,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
         {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
       </select></label>
-      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : fullScreen ? "Bấm Thu nhỏ (hoặc Esc) để xem bản in và kích hoạt mẫu." : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
+      {draftOffice && <Button type="button" variant="outline" disabled={busy} onClick={refillDraftOffice}>Điền lại dữ liệu</Button>}
+      {stale && <span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…). Bấm Điền lại dữ liệu để cập nhật văn bản.</span>}
+      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : fullScreen ? (inline ? "Bấm Thu nhỏ để quay lại hồ sơ." : "Bấm Thu nhỏ (hoặc Esc) để xem bản in và kích hoạt mẫu.") : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
     </div>
     <div className={styles.scroll} style={{ overflow: "hidden" }}>
       <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
@@ -564,7 +621,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {error && <p role="alert">{error}</p>}
     {!extraction && !busy && <Button type="button" onClick={() => void openEditor()}>Tải lại nội dung Word</Button>}
     {busy && !extraction && <p role="status">Đang đọc nội dung Word…</p>}
-    {extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
+    {draftOffice && extraction && (officePane || <p role="status">Đang chuẩn bị văn bản Word…</p>)}
+    {officeFailed && !inline.readOnly && <p role="alert" className="text-red-600">{officeFailed} Đang dùng trình soạn cũ.</p>}
+    {!draftOffice && extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
       font={inline.content.templateSnapshot?.printFormat?.wordOverrides?.includes("font") ? inline.content.templateSnapshot.printFormat.fontFamily : undefined}
       update={(next,values)=>{setCards(next);setBlocks(values);invalidate();}} anchors={new Set([...tables,...additions].map(a=>a.afterBlockId))}
       after={insertedAfter} table={addTable} image={(at?: string)=>{imageAnchor.current=at ?? null; imageInput.current?.click();}}

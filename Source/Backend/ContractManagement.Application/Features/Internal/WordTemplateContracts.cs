@@ -41,5 +41,10 @@ public sealed record WordPreview(string PdfBase64, string PreviewToken);
 public sealed record WordActivation(WordTemplateInput Input, string PreviewToken, long? ParentTemplateId = null, long? ReplaceTemplateId = null);
 public sealed record WordDraftPreview(long? DraftId, DraftContent Content, bool Pdf = true);
 public sealed record WordEditorPreview(WordTemplateInput Document, DraftContent Content);
+/// <summary>A contract draft written in OnlyOffice: the file the editor gives back, and the token of the file it was opened from.</summary>
+public sealed record WordOfficePreview(string DocumentBase64, string SourceToken, DraftContent Content);
+/// <param name="Items">The items read from the items table of the Word content; null when it has none (the draft keeps its own).</param>
+public sealed record WordOfficeDocument(string DocumentBase64, string SourceToken, List<DraftItem>? Items, decimal VatPercent);
+public sealed record WordOfficePreviewResult(string PdfBase64, string PreviewToken, List<DraftItem>? Items, decimal VatPercent);
 public sealed record WordStoredPreview(bool Pdf = true);
 public sealed record WordDraftSave(WordActivation Document, string RowVersion, string VersionRowVersion);

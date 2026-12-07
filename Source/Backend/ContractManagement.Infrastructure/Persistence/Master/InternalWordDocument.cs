@@ -1021,6 +1021,149 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         return stream.ToArray();
     }
 
+    // The items table, recognised as SystemAdmin word-items-table.ts does: a header row with "Số lượng" and "Đơn giá" names
+    // the columns; the rows under it are items until the first subtotal / VAT / total / "bằng chữ" row.
+    private const RegexOptions Vi = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private static readonly (string Kind, Regex Pattern)[] ItemColumns =
+    [
+        ("quantity", new(@"số\s*lượng|^sl\b", Vi)), ("price", new(@"đơn\s*giá", Vi)), ("amount", new(@"thành\s*tiền", Vi)),
+        ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
+        ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
+    ];
+    private static readonly Regex VatRow = new(@"^\s*(thuế|vat)", Vi), TotalRow = new(@"tổng", Vi),
+        SubtotalRow = new(@"^\s*(cộng|tạm\s*tính)", Vi), WordsRow = new(@"bằng\s*chữ", Vi), WordsLine = new(@"^[^\d]{4,}đồng(\s*chẵn)?\.?$", Vi),
+        Percent = new(@"(\d+(?:[.,]\d+)?)\s*%", Vi);
+
+    private static string CellText(TableCell cell) => string.Join("\n", cell.Elements<Paragraph>().Select(p => string.Concat(TextNodes(p).Select(t => t.Text)))).Trim();
+    /// <summary>The cell of the row covering grid column <paramref name="position"/>.</summary>
+    private static TableCell? CellAt(TableRow row, int position)
+    {
+        TableCell? found = null;
+        var at = 0;
+        foreach (var cell in row.Elements<TableCell>()) { if (at <= position) found = cell; at += Span(cell); }
+        return found;
+    }
+    /// <summary>One paragraph with one run, keeping the formatting of the cell's first paragraph and run.</summary>
+    private static void SetCellText(TableCell cell, string text)
+    {
+        var paragraphs = cell.Elements<Paragraph>().ToList();
+        if (paragraphs.Count == 0) paragraphs.Add(cell.AppendChild(new Paragraph()));
+        foreach (var extra in paragraphs.Skip(1)) extra.Remove();
+        var paragraph = paragraphs[0];
+        var format = paragraph.Descendants<RunProperties>().FirstOrDefault()?.CloneNode(true);
+        foreach (var run in paragraph.Descendants<Run>().ToList()) run.Remove();
+        var newRun = new Run();
+        if (format is not null) newRun.Append(format);
+        newRun.Append(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+        paragraph.Append(newRun);
+    }
+    /// <summary>Reads "8.000.000", "16,000,000", "02", "1,5" or "10%"; null when the text is not an amount.</summary>
+    internal static decimal? ParseAmount(string text)
+    {
+        var value = Regex.Replace(text, @"vn[đd]|₫|đ|%|\s", "", Vi);
+        if (value.Length == 0) return null;
+        value = Regex.IsMatch(value, @"^\d{1,3}(\.\d{3})+(,\d+)?$") ? value.Replace(".", "").Replace(",", ".")
+            : Regex.IsMatch(value, @"^\d{1,3}(,\d{3})+(\.\d+)?$") ? value.Replace(",", "") : value.Replace(",", ".");
+        return decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+    }
+
+    private sealed record ItemsTable(Dictionary<string, int> Columns, List<TableRow> ItemRows, List<TableRow> SummaryRows)
+    {
+        public string Read(TableRow row, string kind) => Columns.TryGetValue(kind, out var at) && CellAt(row, at) is { } cell ? CellText(cell) : "";
+        public TableCell? AmountCell(TableRow row) => Columns.TryGetValue("amount", out var at) ? CellAt(row, at) : null;
+        public decimal? Rate => SummaryRows.Select(r => r.Elements<TableCell>().FirstOrDefault() is { } c ? CellText(c) : "")
+            .Where(t => VatRow.IsMatch(t)).Select(t => Percent.Match(t)).Where(m => m.Success).Select(m => ParseAmount(m.Groups[1].Value)).FirstOrDefault();
+    }
+    private static ItemsTable? FindItemsTable(WordprocessingDocument doc)
+    {
+        var table = doc.MainDocumentPart?.Document?.Body?.Descendants<Table>().FirstOrDefault(t => t.Elements<TableRow>().Any(IsItemsHeader));
+        if (table is null) return null;
+        var rows = table.Elements<TableRow>().ToList();
+        var header = rows.First(IsItemsHeader);
+        var columns = new Dictionary<string, int>();
+        var start = 0;
+        foreach (var cell in header.Elements<TableCell>())
+        {
+            var text = CellText(cell);
+            var kind = ItemColumns.FirstOrDefault(c => !columns.ContainsKey(c.Kind) && c.Pattern.IsMatch(text)).Kind;
+            if (kind is not null) columns[kind] = start;
+            start += Span(cell);
+        }
+        columns.TryAdd("name", 0);
+        static bool IsSummary(TableRow r) => r.Elements<TableCell>().FirstOrDefault() is { } first && CellText(first) is var t
+            && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || WordsRow.IsMatch(t));
+        var below = rows.SkipWhile(r => r != header).Skip(1).ToList();
+        var itemRows = below.TakeWhile(r => !IsSummary(r)).ToList();
+        return new(columns, itemRows, below.Skip(itemRows.Count).ToList());
+    }
+    private static bool IsItemsHeader(TableRow row)
+    {
+        var texts = row.Elements<TableCell>().Select(CellText).ToList();
+        return texts.Any(t => Regex.IsMatch(t, @"số\s*lượng", Vi)) && texts.Any(t => Regex.IsMatch(t, @"đơn\s*giá", Vi));
+    }
+
+    /// <summary>
+    /// The items written in the contract's items table: each row under the header with a name is an item ("02" → 2, a
+    /// missing or unreadable quantity → 1), and the "Thuế VAT (x%)" row sets the rate. null when the file has no items table.
+    /// </summary>
+    public static (List<DraftItem> Items, decimal VatPercent)? ReadItemsTable(byte[] bytes, decimal defaultVat)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        if (FindItemsTable(doc) is not { } table) return null;
+        var hasVat = table.Columns.ContainsKey("vat");
+        var items = table.ItemRows.Select(row => (row, name: table.Read(row, "name"))).Where(r => r.name.Length > 0).Select(r =>
+        {
+            var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(r.row, "quantity")) ?? 1), 1, 1_000_000);
+            var price = Math.Round(ParseAmount(table.Read(r.row, "price")) ?? 0, 2);
+            var vat = hasVat ? ParseAmount(table.Read(r.row, "vat")) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
+            var unit = table.Read(r.row, "unit");
+            return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, 0, 0,
+                unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat);
+        }).ToList();
+        return (items, table.Rate is { } found ? Math.Min(Math.Round(found, 2), 100) : defaultVat);
+    }
+
+    /// <summary>
+    /// Writes the computed cells of the items table: each priced row's amount, then the subtotal, VAT, total and the total in
+    /// words. Every other cell (names, "Diễn giải"…) and every row stays as written. <paramref name="content"/> holds the items
+    /// read by <see cref="ReadItemsTable"/> with its totals computed.
+    /// </summary>
+    public static byte[] FillItemsTotals(byte[] bytes, DraftContent content)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+        string Money(decimal amount) => amount.ToString("#,0.##", culture);
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using (var doc = WordprocessingDocument.Open(stream, true))
+        {
+            if (FindItemsTable(doc) is not { } table) return bytes;
+            foreach (var row in table.ItemRows)
+            {
+                if (table.Read(row, "name").Length == 0 || ParseAmount(table.Read(row, "price")) is null || table.AmountCell(row) is not { } cell) continue;
+                var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(row, "quantity")) ?? 1), 1, 1_000_000);
+                SetCellText(cell, Money(InternalDraftPolicy.Round(quantity * Math.Round(ParseAmount(table.Read(row, "price"))!.Value, 2))));
+            }
+            var totals = content.Totals;
+            var words = ContractManagement.Domains.Services.Contract.VietnameseMoneyTextFormatter.Format(totals.Total, "VND");
+            foreach (var row in table.SummaryRows)
+            {
+                var cells = row.Elements<TableCell>().ToList();
+                var label = CellText(cells[0]);
+                var amountCell = table.AmountCell(row) ?? cells[^1];
+                if (WordsRow.IsMatch(label) && cells.Count == 1)
+                    SetCellText(cells[0], (Regex.Match(label, @"^.*?bằng\s*chữ", Vi) is { Success: true } m ? m.Value : "Bằng chữ") + ": " + words);
+                else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(amountCell, words);
+                else if (amountCell == cells[0]) continue;
+                else if (VatRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Vat));
+                else if (TotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Total));
+                else if (SubtotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));
+            }
+        }
+        return stream.ToArray();
+    }
+
     // "Số: …" or "Số hợp đồng: …" in the heading, before the legal bases or the first article.
     private static readonly Regex NumberLine = new(@"^(\s*Số(?:\s+hợp\s+đồng)?\s*[:：]\s*)(.*?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex HeadingEnd = new(@"^\s*(căn\s+cứ|điều\s+\d|chúng\s+tôi\s+gồm|hôm\s+nay)", RegexOptions.IgnoreCase | RegexOptions.Compiled);

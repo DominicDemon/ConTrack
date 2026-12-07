@@ -307,6 +307,61 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         return new(Convert.ToBase64String(pdf), token);
     }
 
+    private const string OfficeFingerprint = "onlyoffice";
+
+    /// <summary>
+    /// The draft's Word to open in OnlyOffice: the page's block edits (Bên A, contract number) applied, the items table's
+    /// amounts and totals computed and the draft's values filled in. A value still empty keeps its placeholder for the print.
+    /// </summary>
+    public WordOfficeDocument OfficeOpen(WordEditorPreview input, TemplateDefinition source, long actor)
+    {
+        var extracted = ReadReceipt(input.Document.SourceToken, actor);
+        if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
+        var bytes = Prepare(input.Document, actor);
+        input.Content.Terms = source.Terms.ToList();
+        (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
+        var values = PrintValues(input.Content, source).Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
+        bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
+        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, OfficeFingerprint, extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddHours(8))));
+        return new(Convert.ToBase64String(bytes), token, items, input.Content.VatPercent);
+    }
+
+    /// <summary>
+    /// The items table of the Word content is where the draft's items are written: they are read from it (replacing the
+    /// draft's items) and its amount, VAT and total cells are computed. Without such a table the draft's items stay.
+    /// </summary>
+    private static (byte[] Bytes, List<DraftItem>? Items) ApplyItemsTable(byte[] bytes, DraftContent content, TemplateDefinition source)
+    {
+        var read = InternalWordDocument.ReadItemsTable(bytes, content.VatPercent);
+        if (read is { } found) { content.Items = found.Items; content.VatPercent = found.VatPercent; }
+        InternalDraftPolicy.Prepare(content, source, forPreview: true);
+        return read is null ? (bytes, null) : (InternalWordDocument.FillItemsTotals(bytes, content), content.Items);
+    }
+
+    /// <summary>
+    /// Previews the file OnlyOffice gives back and issues the same receipt as <see cref="EditorPreview"/>, so saving the draft
+    /// (<see cref="ReviewedDocument"/>) is unchanged. The token proves the file was opened from this draft's source.
+    /// </summary>
+    public async Task<WordOfficePreviewResult> OfficePreview(WordOfficePreview input, TemplateDefinition source, long? draftId, long actor, CancellationToken ct)
+    {
+        var opened = ReadReceipt(input.SourceToken, actor);
+        if (opened.Fingerprint != OfficeFingerprint || !string.Equals(opened.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InternalAppException(409, "Nguồn Word đã thay đổi. Mở lại trình soạn.");
+        var bytes = InternalWordDocument.Decode(input.DocumentBase64);
+        InternalWordDocument.Validate(bytes);
+        var blocks = InternalWordDocument.Blocks(bytes);
+        if (blocks.Sum(b => b.Text.Length) > 100000 || blocks.Count > 2000) throw new ArgumentException("Nội dung quá lớn.");
+        if (!blocks.Any(b => !string.IsNullOrWhiteSpace(b.Text))) throw new ArgumentException("Hợp đồng phải có nội dung.");
+        input.Content.UseTimesNewRoman = true;
+        input.Content.Terms = source.Terms.ToList();
+        (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
+        var pdf = await RenderBytes(input.Content, source with { WordSha256 = Hash(bytes) }, bytes, true, ct);
+        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, DraftSignature(input.Content, source, draftId), opened.SourceHash, Hash(bytes), DateTime.UtcNow.AddMinutes(30))));
+        cache.Set("draft-word:" + token, bytes, TimeSpan.FromMinutes(30));
+        return new(Convert.ToBase64String(pdf), token, items, input.Content.VatPercent);
+    }
+
     private static string DraftSignature(DraftContent content, TemplateDefinition template, long? draftId) =>
         Hash(JsonSerializer.SerializeToUtf8Bytes(new { draftId, template.Id, template.PrintFormat, content.UseTimesNewRoman, Values = PrintValues(content, template).OrderBy(p => p.Key, StringComparer.Ordinal) }));
 

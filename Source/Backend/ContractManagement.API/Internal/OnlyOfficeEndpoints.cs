@@ -22,8 +22,8 @@ public static class OnlyOfficeEndpoints
         services.AddHttpClient("OnlyOffice", h => h.Timeout = TimeSpan.FromSeconds(60));
 
     /// <param name="api">Anonymous group the Document Server calls.</param>
-    /// <param name="templates">Group already limited to template managers.</param>
-    public static void Map(RouteGroupBuilder api, RouteGroupBuilder templates, IConfiguration configuration)
+    /// <param name="editors">Group already limited to who writes templates or contract drafts.</param>
+    public static void Map(RouteGroupBuilder api, RouteGroupBuilder editors, IConfiguration configuration)
     {
         var section = configuration.GetSection("OnlyOffice");
         string Setting(string name) => section[name]?.TrimEnd('/') is { Length: > 0 } value ? value
@@ -37,7 +37,7 @@ public static class OnlyOfficeEndpoints
         // Edits are read back with downloadAs, so the save callback only has to acknowledge.
         api.MapPost("/onlyoffice/callback/{key}", (string key) => Results.Ok(new { error = 0 }));
 
-        templates.MapPost("/onlyoffice", (SessionInput input, HttpContext c, IMemoryCache cache) =>
+        editors.MapPost("/session", (SessionInput input, HttpContext c, IMemoryCache cache) =>
         {
             var (publicUrl, backendUrl, secret) = (Setting("PublicUrl"), Setting("BackendUrl"), Setting("JwtSecret"));
             byte[] bytes;
@@ -63,7 +63,7 @@ public static class OnlyOfficeEndpoints
             return Results.Ok(new { documentServerUrl = publicUrl, config, token = Sign(config, secret) });
         });
 
-        templates.MapPost("/onlyoffice/download", async (DownloadInput input, IHttpClientFactory http, CancellationToken ct) =>
+        editors.MapPost("/download", async (DownloadInput input, IHttpClientFactory http, CancellationToken ct) =>
         {
             var publicUrl = Setting("PublicUrl");
             // Only the Document Server's own links: anything else would let a caller make this server fetch arbitrary URLs.

@@ -1,0 +1,86 @@
+using ContractManagement.Domain.Internal;
+using ContractManagement.Infrastructure.Persistence.Master;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
+
+namespace ContractManagement.Tests.Infrastructure;
+
+public class WordItemsTableTests
+{
+    private static TableRow Row(params string[] cells) =>
+        new(cells.Select(text => new TableCell(new Paragraph(new Run(new RunProperties(new Bold()), new Text(text))))));
+
+    private static byte[] Contract(params TableRow[] rows)
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Paragraph(new Run(new Text("Điều 8. Giá trị hợp đồng"))), new Table(rows)));
+        }
+        return stream.ToArray();
+    }
+
+    private static List<List<string>> Read(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        return doc.MainDocumentPart!.Document!.Body!.Descendants<TableRow>()
+            .Select(r => r.Elements<TableCell>().Select(c => c.InnerText).ToList()).ToList();
+    }
+
+    // The table of the screenshot: an item typed in Word, a "Diễn giải" column, a quantity "02" and one that is not a number.
+    private static byte[] Screenshot() => Contract(
+        Row("Sản phẩm", "Diễn giải", "Số lượng", "Đơn giá (VND)", "Thành tiền (VND)"),
+        Row("Phần mềm quản lý căn điện tử", "Phần mềm quản lý căn điện tử trên nền Internet.", "02", "8.000.000", ""),
+        Row("Kết nối với phần mềm kế toán", "Đẩy dữ liệu lên Database trung gian", "test", "1.500.000", ""),
+        Row("Thuế VAT (8%)", "", "", "", "0"),
+        Row("Tổng cộng", "", "", "", "0"),
+        Row("Bằng chữ: …"));
+
+    [Fact]
+    public void Reads_every_named_row_as_an_item_and_the_rate_from_the_VAT_row()
+    {
+        var (items, vat) = InternalWordDocument.ReadItemsTable(Screenshot(), 10)!.Value;
+
+        Assert.Equal(8, vat);
+        Assert.Equal(2, items.Count);
+        Assert.Equal(new DraftItem(null, "Phần mềm quản lý căn điện tử", 2, 8_000_000, 0, 0), items[0]);
+        Assert.Equal(new DraftItem(null, "Kết nối với phần mềm kế toán", 1, 1_500_000, 0, 0), items[1]);
+    }
+
+    [Fact]
+    public void Fills_only_the_computed_cells_and_keeps_what_was_typed()
+    {
+        var content = new DraftContent
+        {
+            Items = [new(null, "Phần mềm quản lý căn điện tử", 2, 8_000_000, 0, 0), new(null, "Kết nối với phần mềm kế toán", 1, 1_500_000, 0, 0)],
+            Totals = new(17_500_000, 0, 1_400_000, 18_900_000),
+        };
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(Screenshot(), content));
+
+        Assert.Equal(6, rows.Count);
+        Assert.Equal(["Phần mềm quản lý căn điện tử", "Phần mềm quản lý căn điện tử trên nền Internet.", "02", "8.000.000", "16.000.000"], rows[1]);
+        Assert.Equal(["Kết nối với phần mềm kế toán", "Đẩy dữ liệu lên Database trung gian", "test", "1.500.000", "1.500.000"], rows[2]);
+        Assert.Equal("1.400.000", rows[3][^1]);
+        Assert.Equal("18.900.000", rows[4][^1]);
+        Assert.StartsWith("Bằng chữ: Mười tám triệu", rows[5][0]);
+    }
+
+    [Theory]
+    [InlineData("8.000.000", 8_000_000)]
+    [InlineData("16,000,000", 16_000_000)]
+    [InlineData("1,5", 1.5)]
+    [InlineData("10 %", 10)]
+    [InlineData("500.000 VNĐ", 500_000)]
+    public void Parses_amounts_as_contracts_write_them(string text, decimal expected) =>
+        Assert.Equal(expected, InternalWordDocument.ParseAmount(text));
+
+    [Fact]
+    public void A_file_without_an_items_table_has_no_items_and_is_left_alone()
+    {
+        var other = Contract(Row("Bên A", "Bên B"));
+        Assert.Null(InternalWordDocument.ReadItemsTable(other, 10));
+        Assert.Same(other, InternalWordDocument.FillItemsTotals(other, new DraftContent()));
+    }
+}

@@ -25,6 +25,10 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, { fileName: string; base64
     const id = "onlyoffice-" + useId().replace(/:/g, "");
     const editor = useRef<DocEditor | null>(null);
     const pending = useRef<((url: string) => void) | null>(null);
+    // OnlyOffice sends typing to its server in batches and downloadAs builds the file from what the server has:
+    // unsent: the latest typing has not reached it yet; sent: called once it has.
+    const unsent = useRef(false);
+    const sent = useRef<(() => void) | null>(null);
     const [ready, setReady] = useState(false);
     const callbacks = useRef({ onChange, onError });
     callbacks.current = { onChange, onError };
@@ -33,12 +37,15 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, { fileName: string; base64
       let active = true;
       void (async () => {
         try {
-          const session = await internalApi<{ documentServerUrl: string; config: object; token: string }>("/template-library/onlyoffice", "POST", { fileName, base64 });
+          const session = await internalApi<{ documentServerUrl: string; config: object; token: string }>("/onlyoffice/session", "POST", { fileName, base64 });
           await loadScript(session.documentServerUrl);
           if (!active || !window.DocsAPI) return;
           editor.current = new window.DocsAPI.DocEditor(id, { ...session.config, token: session.token, width: "100%", height: "100%", events: {
             onAppReady: () => setReady(true),
-            onDocumentStateChange: (e: { data: boolean }) => { if (e.data) callbacks.current.onChange(); },
+            onDocumentStateChange: (e: { data: boolean }) => {
+              unsent.current = e.data;
+              if (e.data) callbacks.current.onChange(); else { sent.current?.(); sent.current = null; }
+            },
             onDownloadAs: (e: { data: { url: string } | string }) => { pending.current?.(typeof e.data === "string" ? e.data : e.data.url); pending.current = null; },
             onError: (e: { data: { errorDescription?: string } }) => callbacks.current.onError(e.data?.errorDescription || "OnlyOffice báo lỗi."),
           } });
@@ -50,12 +57,16 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, { fileName: string; base64
     useImperativeHandle(ref, () => ({
       async getDocx() {
         if (!editor.current || !ready) throw new Error("Trình soạn Word chưa sẵn sàng.");
+        if (unsent.current) await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => { sent.current = null; reject(new Error("OnlyOffice chưa lưu xong nội dung vừa gõ. Thử lại sau vài giây.")); }, 15000);
+          sent.current = () => { clearTimeout(timer); resolve(); };
+        });
         const url = await new Promise<string>((resolve, reject) => {
           const timer = setTimeout(() => { pending.current = null; reject(new Error("OnlyOffice không trả file. Thử lại.")); }, 60000);
           pending.current = value => { clearTimeout(timer); resolve(value); };
           editor.current!.downloadAs("docx");
         });
-        return (await internalApi<{ base64: string }>("/template-library/onlyoffice/download", "POST", { url })).base64;
+        return (await internalApi<{ base64: string }>("/onlyoffice/download", "POST", { url })).base64;
       },
     }), [ready]);
 

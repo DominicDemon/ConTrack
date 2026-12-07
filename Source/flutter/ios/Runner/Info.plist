@@ -70,6 +70,8 @@
 		<false/>
 		<key>NSCameraUsageDescription</key>
 		<string>Ứng dụng dùng camera để quét bản hợp đồng đã ký.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Ứng dụng mở thư viện ảnh khi bạn chọn ảnh để đính kèm vào yêu cầu hỗ trợ.</string>
 		<key>NSLocalNetworkUsageDescription</key>
 		<string>Ứng dụng kết nối tới máy chủ hợp đồng của công ty trong mạng nội bộ để đăng nhập, xem hợp đồng và gửi bản scan.</string>
 		<key>NSAppTransportSecurity</key>

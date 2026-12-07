@@ -108,6 +108,7 @@ public static class InternalHost
         builder.Services.AddScoped<ReviewLinkOtp>();
         builder.Services.AddMemoryCache();
         ScanEndpoints.Register(builder.Services, builder.Configuration);
+        OnlyOfficeEndpoints.Register(builder.Services);
         // Contract PDFs, draft Word copies and templates are encrypted at rest (ContractFileCipher); scans have their own keys.
         var templateRoot = InternalTemplateStorage.ResolveRoot(builder.Configuration["InternalStorage:Root"], builder.Environment.ContentRootPath, AppContext.BaseDirectory);
         builder.Services.AddSingleton(sp => new ContractFileCipher(
@@ -678,6 +679,7 @@ public static class InternalHost
         secured.MapPost("/contract-reviews/{id:long}/resend-otp", async (long id, HttpContext c, ICustomerPortalRepository r, ReviewLinkOtp otp, CancellationToken ct) =>
         { await otp.ResendByEmployee(await r.ActiveLink(id, Current(c), ct), ct); return Results.NoContent(); });
         ScanEndpoints.Map(api);
+        OnlyOfficeEndpoints.Map(api, management, app.Configuration);
         CustomerPortalEndpoints.Map(app);
         await app.RunAsync();
     }

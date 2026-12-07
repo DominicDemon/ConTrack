@@ -3,6 +3,7 @@ import WordDocumentLayout, { type DocumentBlock, type WordTextFormat } from "./w
 import { createPortal } from "react-dom";
 import WordClauseForm, { wordCards, wordCustomerValues, type Card } from "./word-clause-form";
 import WordPdfViewer from "./word-pdf-viewer";
+import OnlyOfficeEditor, { type OnlyOfficeHandle } from "./onlyoffice-editor";
 import WordTableEditor, { createTable, type AddedTable } from "./word-table-editor";
 import WordContentEditor, { type AddedContent } from "./word-content-editor";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -41,6 +42,13 @@ function formattedText(block: Block) {
     return <span key={start} style={{ fontWeight: bold === undefined ? undefined : bold ? 700 : 400, fontSize: size && `${size}pt` }}>{block.text.slice(start, end)}</span>;
   });
 }
+const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đồng"], ["VAT", "Tiền VAT"], ["TOTAL_AMOUNT", "Tổng sau VAT"],
+  ["PAYMENT_METHOD", "Phương thức thanh toán"], ["PAYMENT_SCHEDULE", "Lịch thanh toán"], ["ITEM_LIST", "Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)"],
+  ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"]];
+// Backend DraftCompletionPolicy.PartyFields.
+const PARTY_VALUES: [string, string][] = [["CUSTOMER_COMPANY", "Tên bên khách hàng"], ["CUSTOMER_CONTACT_NAME", "Người đại diện khách hàng"],
+  ["CUSTOMER_ADDRESS", "Địa chỉ khách hàng"], ["CUSTOMER_CONTACT_PHONE", "SĐT khách hàng"], ["CUSTOMER_EMAIL", "Email khách hàng"], ["CUSTOMER_TAX_CODE", "Mã số thuế khách hàng"],
+  ["PROVIDER_LEGAL_NAME", "Tên pháp lý công ty"], ["PROVIDER_REPRESENTATIVE_NAME", "Đại diện công ty"], ["PROVIDER_ADDRESS", "Địa chỉ công ty"], ["PROVIDER_TAX_CODE", "Mã số thuế công ty"]];
 type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string };
 export function wordBlob(base64: string, type: string) {
   return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
@@ -113,6 +121,12 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [tables, setTables] = useState<AddedTable[]>([]);
   const [additions, setAdditions] = useState<AddedContent[]>([]);
   const imageInput = useRef<HTMLInputElement>(null);
+  // Templates are written in OnlyOffice; drafts and the inline clause form keep the block editor, as does a missing Document Server.
+  const [office, setOffice] = useState<{ id: number; fileName: string; base64: string } | null>(null);
+  const [officeFailed, setOfficeFailed] = useState("");
+  const [copied, setCopied] = useState("");
+  const officeEditor = useRef<OnlyOfficeHandle>(null);
+  const useOffice = !inline && !draft && !officeFailed;
   const [tableRows, setTableRows] = useState(2);
   const [tableColumns, setTableColumns] = useState(3);
 
@@ -175,7 +189,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       await extract(new File([bytes], blank.fileName));
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
-  async function extract(file?: File) {
+  /** keep: the file is the OnlyOffice copy being re-read, so the name and type the user set stay and the editor stays open. */
+  async function extract(file?: File, keep = false) {
     if (!file) return;
     invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]);
     if (!/\.(doc|docx)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024) {
@@ -191,18 +206,19 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       });
       const original = { fileName: file.name, base64 };
       const result = await internalApi<Extraction>("/contract-templates/word/extract", "POST", original);
-      setSource(original); setExtraction(result); setName(editTemplate ? name : replace?.name ?? result.name); setBlocks(result.blocks);
+      setSource(original); setExtraction(result); setName(editTemplate || keep ? name : replace?.name ?? result.name);
+      if (!keep) setOffice({ id: Date.now(), fileName: file.name.replace(/\.docx?$/i, "") + ".docx", base64: result.documentBase64 }); setBlocks(result.blocks);
       setActive("");
       const guessed = /ĐNTT|DNTT/i.test(file.name) ? 5 : /BienBan|Biên bản/i.test(file.name) ? 3 : /PLHD|PLHĐ|PhuLuc|Phụ lục/i.test(file.name) ? 2 : 1;
       // Editing or replacing keeps the template's type; a child template is never a contract.
-      const type = editTemplate ? documentType : replace ? replace.documentType : parent && guessed === 1 ? 2 : guessed;
+      const type = editTemplate || keep ? documentType : replace ? replace.documentType : parent && guessed === 1 ? 2 : guessed;
       setDocumentType(type);
       await render({
         ...original, documentBase64: result.documentBase64, sourceToken: result.sourceToken,
-        name: editTemplate ? name : replace?.name ?? result.name, documentType: type,
+        name: editTemplate || keep ? name : replace?.name ?? result.name, documentType: type,
         blocks: result.blocks.map(({ images, ...block }) => { void images; return block; }),
         fields: editFields, tables: [], additions: [], sampleValues: {}, manualContent: manual,
-      }, false);
+      }, keep);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   function payload() {
@@ -223,6 +239,21 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       if (inline && inline.receipt.current !== undefined) inline.receipt.current = result.previewToken;
       if (showPreview) setTab("preview");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  /** Reads the document back from OnlyOffice and runs it through the same extract → preview path as an upload. */
+  async function refreshFromOffice() {
+    if (!office || !officeEditor.current) return;
+    setBusy(true); setError("");
+    try {
+      const base64 = await officeEditor.current.getDocx();
+      setBusy(false);
+      await extract(new File([wordBlob(base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")], office.fileName), true);
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+  async function copyValue(key: string) {
+    if (!key) return;
+    try { await navigator.clipboard.writeText("{{" + key + "}}"); setCopied(key); }
+    catch { setError("Trình duyệt không cho chép. Gõ tay {{" + key + "}} vào văn bản."); }
   }
   async function activate() {
     if (otherCategory || !preview || !previewCurrent || !confirmed) return;
@@ -251,6 +282,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         const manualContent = template.manualWordContent ?? false;
         setStamp(stamp); setEditFields(fields); setManual(manualContent); setSource(original); setExtraction(result);
         setBlocks(result.blocks); setName(template.name); setDocumentType(type);
+        setOffice({ id: Date.now(), fileName: "mau-van-ban.docx", base64: result.documentBase64 });
         await render({...original, documentBase64:result.documentBase64, sourceToken:result.sourceToken,
           name:template.name, documentType:type, blocks:result.blocks.map(({images,...b})=>b), fields, tables:[], additions:[],
           sampleValues:{}, manualContent}, false);
@@ -360,16 +392,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         {activeBlock?.formatting?.length ? <div className={styles.formatSample}><small>Định dạng đoạn đang chọn</small><p>{formattedText(activeBlock)}</p></div> : null}
         {documentType === 1 && <label>Điền từ hồ sơ <select disabled={busy || !activeBlock} value="" onChange={e => insertContractValue(e.target.value)}>
           <option value="">Chọn chữ trong Word rồi chọn giá trị</option>
-          <option value="CONTRACT_NUMBER">Số hợp đồng</option>
-          <option value="VAT">Tiền VAT</option>
-          <option value="TOTAL_AMOUNT">Tổng sau VAT</option>
-          <option value="PAYMENT_METHOD">Phương thức thanh toán</option>
-          <option value="PAYMENT_SCHEDULE">Lịch thanh toán</option>
-          <option value="ITEM_LIST">Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)</option>
-          <option value="SUBTOTAL">Tạm tính trước VAT</option>
-          <option value="CONTRACT_NAME">Tên hợp đồng</option>
-          <option value="EFFECTIVE_DATE">Ngày hiệu lực</option>
-          <option value="EXPIRE_DATE">Ngày hết hạn</option>
+          {CONTRACT_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>}
         <div className={styles.insertTools}>
           <select aria-label="Thêm mục sau vị trí chọn" className={styles.select} disabled={!canInsert} value="" onChange={e => {
@@ -408,9 +431,25 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
+  const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word">
+    <div className={styles.toolbar}>
+      <strong>Soạn thảo như Word</strong>
+      <label className={styles.toolField}>Chép trường dữ liệu <select className={styles.select} disabled={busy} value="" onChange={e => void copyValue(e.target.value)}>
+        <option value="">Chọn trường rồi Ctrl+V vào văn bản</option>
+        {documentType === 1 && <optgroup label="Hợp đồng">{CONTRACT_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>}
+        <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
+        {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
+      </select></label>
+      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
+    </div>
+    <div className={styles.scroll} style={{ overflow: "hidden" }}>
+      <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
+    </div>
+  </section>;
+  const editPane = useOffice && officePane ? officePane : <>{officeFailed && !inline && !draft && <p role="alert" className="text-red-600">{officeFailed} Đang dùng trình soạn cũ.</p>}{editor}</>;
   const previewPane = <section className={styles.pane} aria-label="Khung xem trước">
     <div className={styles.toolbar}><strong>Bản in từ Word</strong>
-      {extraction && <Button type="button" variant="outline" disabled={busy} onClick={() => void render()}>Cập nhật bản xem trước</Button>}
+      {extraction && <Button type="button" variant="outline" disabled={busy} onClick={() => void (useOffice && office ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>}
       <p className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật." : extraction ? "Cập nhật bản xem trước để kiểm tra các thay đổi." : "Bố cục, ảnh và đường viền được lấy từ file Word."}</p>
     </div>
     <div className={styles.scroll}>
@@ -434,7 +473,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {message && !trigger && !editTemplate && <p role="status">{message}</p>}
     <Dialog open={open} onOpenChange={value => {if (busy) return; if (value) setOpen(true); else closeEditor();}}>
       <DialogContent className={styles.dialog} style={{width:"98vw",maxWidth:"98vw",height:"96dvh",display:"flex",overflow:"hidden"}} onInteractOutside={e => e.preventDefault()}>
-        <DialogHeader><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái sửa nội dung trực tiếp, thêm điều khoản, bảng và ảnh. Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{editTemplate ? `Sửa nội dung mẫu · ${editTemplate.name}` : replace ? `Thay file Word · ${replace.name}` : parent ? `Tạo mẫu con cho ${parent.name}` : "Tạo mẫu văn bản"}</DialogTitle><DialogDescription>Bên trái soạn văn bản như Word (định dạng, bảng, ảnh, đánh số…). Bên phải xem bản in giữ bố cục của file Word.</DialogDescription></DialogHeader>
         <fieldset disabled={busy} className={styles.metadata} hidden={!!draft}>
           <label><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
           {!editTemplate && <Button type="button" variant="outline" disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
@@ -449,8 +488,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           </div>}
         </fieldset>
         <div className={styles.tabs}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
-        <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editor}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
-          <PanelGroup direction="horizontal"><Panel defaultSize={62} minSize={30}>{editor}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
+        <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editPane}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
+          <PanelGroup direction="horizontal"><Panel defaultSize={62} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}

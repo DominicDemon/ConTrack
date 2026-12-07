@@ -44,6 +44,105 @@ public class InternalWordDocumentTests
     }
 
     [Fact]
+    public void AddedTableRowCopiesTheRowLookAndKeepsItsOrder()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            TableCell Cell(string text, bool bold = false) => new(new TableCellProperties(new Shading { Fill = "EEEEEE" }),
+                new Paragraph(new Run(bold ? new RunProperties(new Bold()) : new RunProperties(), new Text(text))));
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Table(
+                new TableRow(Cell("Sản phẩm", true), Cell("Số lượng", true)),
+                new TableRow(Cell("Phần mềm"), Cell("02")),
+                new TableRow(Cell("Tổng cộng"), Cell("16.000.000")))));
+        }
+        var original = stream.ToArray();
+        var blocks = InternalWordDocument.Blocks(original);
+        var itemRow = blocks.First(b => b.Text == "Phần mềm");
+        var edited = InternalWordDocument.Edit(original, blocks, rows: [
+            new(Guid.NewGuid().ToString(), itemRow.Id, ["Bảo trì", "1"], 2),
+            new(Guid.NewGuid().ToString(), itemRow.Id, ["Đào tạo\nTại chỗ", "3"], 1)]);
+        using var result = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var rows = result.MainDocumentPart!.Document!.Body!.Descendants<TableRow>().Select(r => r.Elements<TableCell>().Select(c => c.InnerText).ToList()).ToList();
+        Assert.Equal(["Sản phẩm", "Phần mềm", "Đào tạoTại chỗ", "Bảo trì", "Tổng cộng"], rows.Select(r => r[0]));
+        Assert.Equal("3", rows[2][1]);
+        var added = result.MainDocumentPart.Document.Body.Descendants<TableRow>().ElementAt(2);
+        Assert.All(added.Elements<TableCell>(), c => Assert.Equal("EEEEEE", c.TableCellProperties?.Shading?.Fill?.Value));
+        Assert.Single(added.Elements<TableCell>().First().Descendants<Break>());
+        // A row that does not match the table's cells, or that is not in a table, is refused.
+        Assert.Throws<ArgumentException>(() => InternalWordDocument.Edit(original, blocks, rows: [new(Guid.NewGuid().ToString(), itemRow.Id, ["Một ô"])]));
+    }
+
+    [Fact]
+    public void TableLayoutRemovesRowsAndColumnsSetsSizesAndLinesUpAmounts()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            TableCell Cell(string text, int span = 1, MergedCellValues? merge = null) => new(
+                new TableCellProperties(span > 1 ? new GridSpan { Val = span } : null!, merge is null ? null! : new VerticalMerge { Val = merge }),
+                new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = text == "02" ? "0" : "120" }, new Indentation { Start = "402" }), new Run(new Text(text))));
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Table(
+                new TableGrid(new GridColumn { Width = "3000" }, new GridColumn { Width = "2000" }, new GridColumn { Width = "2000" }, new GridColumn { Width = "2000" }),
+                new TableRow(Cell("Sản phẩm"), Cell("Diễn giải"), Cell("Số lượng"), Cell("Thành tiền")),
+                new TableRow(Cell("Phần mềm", merge: MergedCellValues.Restart), Cell("Cân điện tử"), Cell("02"), Cell("20.000.000")),
+                new TableRow(Cell("", merge: MergedCellValues.Continue), Cell("Bảo trì"), Cell("01"), Cell("5.000.000")),
+                new TableRow(Cell("Thuế VAT (0%)", 3), Cell("0")),
+                new TableRow(Cell("Tổng cộng", 3), Cell("25.000.000")))));
+        }
+        var original = stream.ToArray();
+        var blocks = InternalWordDocument.Blocks(original);
+        // Remove the "Phần mềm" row (its merge moves down), the VAT row and the "Diễn giải" column; widen the first column.
+        var edited = InternalWordDocument.Edit(original, blocks, layouts: [new(0, [1, 3], [1], [50, 10, 25, 25], new() { [0] = 600 })]);
+        using var result = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var table = result.MainDocumentPart!.Document!.Body!.Elements<Table>().Single();
+        var rows = table.Elements<TableRow>().Select(r => r.Elements<TableCell>().Select(c => c.InnerText).ToList()).ToList();
+        Assert.Equal([["Sản phẩm", "Số lượng", "Thành tiền"], ["", "01", "5.000.000"], ["Tổng cộng", "25.000.000"]], rows);
+        Assert.Equal(MergedCellValues.Restart, table.Elements<TableRow>().ElementAt(1).Elements<TableCell>().First().TableCellProperties!.VerticalMerge!.Val!.Value);
+        Assert.Equal(2, table.Elements<TableRow>().Last().Elements<TableCell>().First().TableCellProperties!.GridSpan!.Val!.Value);
+        Assert.Equal(["4500", "2250", "2250"], table.GetFirstChild<TableGrid>()!.Elements<GridColumn>().Select(g => g.Width!.Value!));
+        Assert.Equal(600u, table.Elements<TableRow>().First().TableRowProperties!.GetFirstChild<TableRowHeight>()!.Val!.Value);
+        // Amounts: no indent, right edge, same spacing as the row's first cell.
+        var amount = table.Descendants<Paragraph>().First(p => p.InnerText == "01").ParagraphProperties!;
+        Assert.Equal("0", amount.Indentation!.Start!.Value);
+        Assert.Equal(JustificationValues.Right, amount.Justification!.Val!.Value);
+        Assert.Equal("120", amount.SpacingBetweenLines!.Before!.Value);
+        // Removing every column removes the table.
+        using var gone = WordprocessingDocument.Open(new MemoryStream(InternalWordDocument.Edit(original, blocks, layouts: [new(0, DeletedColumns: [0, 1, 2, 3])])), false);
+        Assert.Empty(gone.MainDocumentPart!.Document!.Body!.Elements<Table>());
+    }
+
+    [Fact]
+    public void TableLayoutAddsColumnsToRowsOfTheFileAndRowsAdded()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            TableCell Cell(string text, int span = 1) => new(new TableCellProperties(span > 1 ? new GridSpan { Val = span } : null!), new Paragraph(new Run(new Text(text))));
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Table(
+                new TableGrid(new GridColumn { Width = "3000" }, new GridColumn { Width = "2000" }, new GridColumn { Width = "2000" }),
+                new TableRow(Cell("Sản phẩm"), Cell("Đơn giá"), Cell("Thành tiền")),
+                new TableRow(Cell("Cân"), Cell("1.000"), Cell("1.000")),
+                new TableRow(Cell("Tổng cộng", 2), Cell("1.000")))));
+        }
+        var original = stream.ToArray();
+        var blocks = InternalWordDocument.Blocks(original);
+        var rowId = Guid.NewGuid().ToString();
+        var anchor = blocks.First(b => b.Text == "Cân").Id;
+        // "VAT" after "Đơn giá" in a row of the file and a row added under it; "Ghi chú" after "Sản phẩm" falls inside the merged
+        // "Tổng cộng" cell, which grows over it.
+        var edited = InternalWordDocument.Edit(original, blocks, rows: [new(rowId, anchor, ["Bàn", "2.000", "2.000"])],
+            layouts: [new(0, InsertedColumns: [new(1, new() { ["0"] = "VAT", ["1"] = "10", [rowId] = "8" }), new(0, new() { ["0"] = "Ghi chú" })])]);
+        using var result = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var table = result.MainDocumentPart!.Document!.Body!.Elements<Table>().Single();
+        var rows = table.Elements<TableRow>().Select(r => r.Elements<TableCell>().Select(c => c.InnerText).ToList()).ToList();
+        Assert.Equal([["Sản phẩm", "Ghi chú", "Đơn giá", "VAT", "Thành tiền"], ["Cân", "", "1.000", "10", "1.000"], ["Bàn", "", "2.000", "8", "2.000"],
+            ["Tổng cộng", "", "1.000"]], rows);
+        Assert.Equal(3, table.Elements<TableRow>().Last().Elements<TableCell>().First().TableCellProperties!.GridSpan!.Val!.Value);
+        Assert.Equal(5, table.GetFirstChild<TableGrid>()!.Elements<GridColumn>().Count());
+    }
+
+    [Fact]
     public void FormatsOnlySelectedCharactersAcrossRunsInsideTable()
     {
         using var source = new MemoryStream();
@@ -115,6 +214,22 @@ public class InternalWordDocumentTests
         Assert.Equal("30", paragraph.Descendants<FontSize>().Single().Val!.Value);
         Assert.Single(body.Descendants<Table>());
         Assert.Single(main.ImageParts);
+    }
+
+    [Fact]
+    public void SpacingSettingsSetLetterSpacingAndDistanceFromMarginsOutsideTables()
+    {
+        var format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = ["spacing"], LetterSpacingPt = 0.5, IndentMm = 10 };
+        Assert.Throws<ArgumentException>(() => (format with { LetterSpacingPt = 9 }).Validated());
+        var edited = InternalWordDocument.ApplyPrintFormat(MixedFonts(), format);
+        using var doc = WordprocessingDocument.Open(new MemoryStream(edited), false);
+        var body = doc.MainDocumentPart!.Document!.Body!;
+        var paragraph = body.Elements<Paragraph>().First();
+        Assert.Equal(10, paragraph.Descendants<Run>().First().RunProperties!.Spacing!.Val!.Value);
+        Assert.Equal("567", paragraph.ParagraphProperties!.Indentation!.Left!.Value);
+        Assert.Equal("567", paragraph.ParagraphProperties.Indentation.Right!.Value);
+        // A table cell keeps its own padding.
+        Assert.Null(body.Descendants<TableCell>().Single().Descendants<Paragraph>().Single().ParagraphProperties?.Indentation);
     }
 
     [LibreOfficeContractFontFact]

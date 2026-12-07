@@ -1,18 +1,21 @@
 "use client";
-import WordDocumentLayout, { type DocumentBlock, type WordTextFormat } from "./word-document-layout";
+import WordDocumentLayout, { layoutPayload, visibleBlocks, type DocumentBlock, type TableLayout, type WordTextFormat } from "./word-document-layout";
 import { createPortal } from "react-dom";
 import WordClauseForm, { wordCards, wordCustomerValues, type Card } from "./word-clause-form";
 import WordPdfViewer from "./word-pdf-viewer";
 import OnlyOfficeEditor, { type OnlyOfficeHandle } from "./onlyoffice-editor";
 import WordTableEditor, { createTable, type AddedTable } from "./word-table-editor";
 import WordContentEditor, { type AddedContent } from "./word-content-editor";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { readItemsTable, type AddedRow } from "./word-items-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import styles from "./template-workspace.module.css";
-import { internalApi, loadDocumentCategories, type DocumentCategory, type DraftContent, type TemplateDefinition } from "@/services/internal-api";
+import { internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
+import ContractFormatPanel from "./contract-format-panel";
+import { pxToTwips } from "./table-resize";
 import { typeOptions, useDocumentCategories } from "./use-document-categories";
 
 type Block = DocumentBlock;
@@ -42,7 +45,7 @@ function formattedText(block: Block) {
     return <span key={start} style={{ fontWeight: bold === undefined ? undefined : bold ? 700 : 400, fontSize: size && `${size}pt` }}>{block.text.slice(start, end)}</span>;
   });
 }
-const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đồng"], ["VAT", "Tiền VAT"], ["TOTAL_AMOUNT", "Tổng sau VAT"],
+const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đồng"], ["VAT", "Tiền VAT"], ["TOTAL_AMOUNT", "Tổng sau VAT (bằng số)"], ["TOTAL_AMOUNT_WORDS", "Tổng sau VAT (bằng chữ)"],
   ["PAYMENT_METHOD", "Phương thức thanh toán"], ["PAYMENT_SCHEDULE", "Lịch thanh toán"], ["ITEM_LIST", "Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)"],
   ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"]];
 // Backend DraftCompletionPolicy.PartyFields.
@@ -59,7 +62,9 @@ export function wordBlob(base64: string, type: string) {
  * editTemplate: opens this template's own Word content in the editor (no new file), saved in place.
  * trigger: the page's own button; without it a default "Tạo mẫu văn bản" button opens the editor.
  */
-export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined} }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
+export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined};
+  /** The items read from the items table of the Word content (null: the content has no items table). */
+  onItems?: (value: { items: DraftItem[]; vatPercent: number } | null) => void }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
   parent?: { id: string; name: string }; replace?: { id: string; name: string; documentType: number }; trigger?: (open: () => void) => ReactNode;
   editTemplate?: Pick<TemplateDefinition, "id" | "name">; onClose?: () => void; startOpen?: boolean }) {
   const categories = useDocumentCategories();
@@ -105,6 +110,20 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     return () => query.removeEventListener("change", update);
   }, []);
   const [open, setOpen] = useState(!!editTemplate || !!startOpen);
+  // Thiết lập tham số hợp đồng, set while the template is made or edited and saved with it.
+  const [format, setFormat] = useState<ContractFormat | null>(null);
+  const [fonts, setFonts] = useState<string[]>([]);
+  const [formatChanged, setFormatChanged] = useState(false);
+  const [formatWord, setFormatWord] = useState(true);
+  const formatTemplateId = editTemplate?.id ?? replace?.id;
+  useEffect(() => {
+    if (inline || !open) return;
+    let active = true;
+    const load = formatTemplateId ? loadContractFormat(formatTemplateId)
+      : internalApi<{ format: ContractFormat; fonts: string[] }>("/contract-templates/format-defaults").then(r => ({ ...r, word: true }));
+    void load.then(r => { if (active) { setFormat(r.format); setFonts(r.fonts); setFormatWord(r.word); setFormatChanged(false); } }).catch(() => undefined);
+    return () => { active = false; };
+  }, [inline, open, formatTemplateId]);
   const [stamp, setStamp] = useState("");
   const [editFields, setEditFields] = useState<TemplateDefinition["fields"]>([]);
   const [manual, setManual] = useState(true);
@@ -120,6 +139,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [tables, setTables] = useState<AddedTable[]>([]);
   const [additions, setAdditions] = useState<AddedContent[]>([]);
+  const [rowAdds, setRowAdds] = useState<AddedRow[]>([]);
+  // Rows and columns removed from the Word tables, and their dragged sizes.
+  const [layouts, setLayouts] = useState<TableLayout[]>([]);
   const imageInput = useRef<HTMLInputElement>(null);
   // Templates are written in OnlyOffice; drafts and the inline clause form keep the block editor, as does a missing Document Server.
   const [office, setOffice] = useState<{ id: number; fileName: string; base64: string } | null>(null);
@@ -192,7 +214,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   /** keep: the file is the OnlyOffice copy being re-read, so the name and type the user set stay and the editor stays open. */
   async function extract(file?: File, keep = false) {
     if (!file) return;
-    invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]);
+    invalidate(); setPreview(null); setSource(null); setExtraction(null); setMessage(""); setTables([]); setAdditions([]); setRowAdds([]); setLayouts([]);
     if (!/\.(doc|docx)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024) {
       setError("Chọn Word .doc hoặc .docx có nội dung, tối đa 10 MB."); return;
     }
@@ -227,9 +249,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     const byId = new Map(blocks.map(b=>[b.id,b]));
     const bodyOrder = inline ? [...new Set(cards.flatMap(c=>c.ids.map(id=>byId.get(id)!.bodyUnit!)))].map(id=>({id,text:original.has(id)?undefined:byId.get(id)!.text,heading:cards.some(c=>c.title===id&&!c.fixed),align:original.has(id)?undefined:byId.get(id)!.align??undefined})) : undefined;
     return { ...source!, documentBase64: extraction!.documentBase64, sourceToken: extraction!.sourceToken,
-      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), sampleValues: {}, manualContent: manual };
+      name, documentType, bodyOrder, blocks: blocks.filter(b=>original.has(b.id)).map(({ images, ...block }) => { void images; return block; }), fields: editFields, tables:tables.filter(t=>!inline||retained.has(t.afterBlockId)).map(({widths,heights,...t})=>({...t,columnWidths:widths??null,rowHeights:heights?.map(pxToTwips)??null})), additions:additions.filter(a=>!inline||retained.has(a.afterBlockId)), rows: rowAdds.map(({ order, ...row }) => ({ ...row, order })), layouts: layoutPayload(layouts), sampleValues: {}, manualContent: manual };
   }
-  async function render(input: ReturnType<typeof payload> | Omit<ReturnType<typeof payload>,"bodyOrder"> = payload(), showPreview = true) {
+  async function render(input: Omit<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts"> & Partial<Pick<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts">> = payload(), showPreview = true) {
     const version = revision.current; setBusy(true); invalidate(false);
     try {
       const result = await internalApi<{ pdfBase64: string; previewToken: string }>(`${endpoint}/${inline ? "editor-preview" : "preview"}`, "POST", inline ? { document:input, content:{...inline.content,customerId:inline.content.customerId || "0",templateSnapshot:null} } : input);
@@ -263,6 +285,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         ? await internalApi<TemplateDefinition>(`/template-library/${editTemplate.id}?stamp=${stamp}`, "PUT", { input: payload(), previewToken: preview.token })
         : await internalApi<TemplateDefinition>("/contract-templates/word/activate", "POST",
           { input: payload(), previewToken: preview.token, parentTemplateId: parent?.id ?? null, replaceTemplateId: replace?.id ?? null });
+      if (format && formatChanged) await internalApi<ContractFormat>(`/contract-templates/${template.id}/format`, "PUT", format);
       onImported(template);
       setMessage((editTemplate ? "Đã lưu thay đổi mẫu " : replace ? "Đã thay file Word của mẫu " : "Đã kích hoạt mẫu ") + name + ".");
       closeEditor(); invalidate();
@@ -295,7 +318,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   async function openEditor() {
     setOpen(true); setMessage("");
     if (!draft && !inline) return;
-    setBusy(true); invalidate(false); setPreview(null); setTables([]); setAdditions([]);
+    setBusy(true); invalidate(false); setPreview(null); setTables([]); setAdditions([]); setRowAdds([]); setLayouts([]);
     try {
       const result = inline?.readOnly ? await internalApi<Extraction>(`${endpoint}/content`) : await internalApi<Extraction>(`${endpoint}/extract`, "POST", {});
       setCards(wordCards(result.blocks));
@@ -337,14 +360,39 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     input?.focus();
   }
   const headings = blocks.filter(b => b.heading && b.text.trim());
-  function addTable() {
-    if (!activeBlock || !activeBlock.location.startsWith("Nội dung")) return;
+  /** `at`: the block to insert after (the "+" under a clause); without it, the selected block. */
+  function addTable(at?: unknown) {
+    const base = typeof at === "string" ? blocks.find(b => b.id === at) : activeBlock;
+    if (!base || !base.location.startsWith("Nội dung")) return;
     // Insert after the whole existing table when an original table cell is selected.
-    const anchor = activeBlock.tableId == null ? activeBlock : blocks.filter(b => b.tableId === activeBlock.tableId).at(-1)!;
+    const anchor = base.tableId == null ? base : blocks.filter(b => b.tableId === base.tableId).at(-1)!;
     setTables(old => [...old, {...createTable(anchor.id, tableRows, tableColumns), order:nextOrder()}]); invalidate();
   }
   function nextOrder() { return Math.max(0,...tables.map(t => t.order ?? 0),...additions.map(a => a.order)) + 1; }
-  function anchorId() { return activeBlock?.tableId == null ? activeBlock?.id : blocks.filter(b => b.tableId === activeBlock.tableId).at(-1)?.id; }
+  /** Where an image chosen from the "+" under a clause goes; null: after the selected block. */
+  const imageAnchor = useRef<string | null>(null);
+  function anchorId() {
+    const base = imageAnchor.current ? blocks.find(b => b.id === imageAnchor.current) : activeBlock;
+    return base?.tableId == null ? base?.id : blocks.filter(b => b.tableId === base.tableId).at(-1)?.id;
+  }
+  /** A new line right under `block`, in the same form (indent, numbering, font): "1.2 …" gets "1.3 ", "a) …" gets "b) ". */
+  function addLineAfter(block: Block) {
+    const text = block.text;
+    const number = text.match(/^(\s*)((?:\d+\.)*)(\d+)([.)]?)(\s+)/u);
+    const letter = text.match(/^(\s*)([a-zA-Z])([.)])(\s+)/u);
+    const bullet = text.match(/^(\s*)([-–•+*])(\s+)/u);
+    const start = number ? number[1] + number[2] + (Number(number[3]) + 1) + number[4] + " "
+      : letter ? letter[1] + String.fromCharCode(letter[2].charCodeAt(0) + 1) + letter[3] + " "
+      : bullet ? bullet[1] + bullet[2] + " " : "";
+    setAdditions(old => [...old, { id: crypto.randomUUID(), afterBlockId: block.id, kind: "paragraph", title: "", text: start, widthCm: 12, align: "center", order: nextOrder() }]);
+    invalidate();
+  }
+  /** A list of the clause titles, placed after the selected block (Mục lục). */
+  function addContents() {
+    const afterBlockId = anchorId(); if (!afterBlockId) return;
+    const titles = blocks.filter(b => b.tableId == null && /^\s*(điều|chương|phụ\s+lục|mục)\s+[\dIVXLC]+/iu.test(b.text)).map(b => b.text.trim());
+    setAdditions(old => [...old, { id: crypto.randomUUID(), afterBlockId, kind: "clause", title: "MỤC LỤC", text: titles.join("\n"), widthCm: 12, align: "center", order: nextOrder() }]); invalidate();
+  }
   function addContent(kind: Exclude<AddedContent["kind"], "image">) {
     const afterBlockId = anchorId(); if (!afterBlockId) return;
     setAdditions(old => [...old,{id:crypto.randomUUID(),afterBlockId,kind,title:kind === "definition" ? "Định nghĩa" : kind === "appendix" ? "Phụ lục" : "",text:"",widthCm:12,align:"center",order:nextOrder()}]); invalidate();
@@ -357,9 +405,51 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     try {
       const base64 = await new Promise<string>((resolve,reject) => {const reader=new FileReader(); reader.onload=()=>resolve(String(reader.result).split(",")[1]); reader.onerror=()=>reject(new Error("Không đọc được ảnh.")); reader.readAsDataURL(file);});
       setAdditions(old => [...old,{id:crypto.randomUUID(),afterBlockId,kind:"image",title:"",text:"",imageBase64:base64,imageMime:file.type,widthCm:12,align:"center",order:nextOrder()}]); invalidate();
-    } catch(e) {setError((e as Error).message);} finally {setBusy(false); if(imageInput.current) imageInput.current.value="";}
+    } catch(e) {setError((e as Error).message);} finally {setBusy(false); imageAnchor.current = null; if(imageInput.current) imageInput.current.value="";}
   }
   const canInsert = !busy && !!activeBlock?.location.startsWith("Nội dung") && additions.length < 50;
+  // The items table of the contract works like the old items box: its amount, VAT and total cells follow the items.
+  const itemsTable = useMemo(() => {
+    if (!inline || !extraction) return null;
+    const kept = new Set(cards.flatMap(c => c.ids));
+    // Rows and columns removed are not part of it (deleting the VAT row leaves no VAT row to fill).
+    return readItemsTable(visibleBlocks(blocks.filter(b => kept.has(b.id)), layouts), rowAdds, inline.content.vatPercent, layouts);
+  }, [inline?.content.vatPercent, extraction, cards, blocks, rowAdds, layouts]);
+  useEffect(() => {
+    if (!inline || inline.readOnly || !itemsTable) return;
+    const blocksChange = blocks.some(b => itemsTable.cellText.has(b.id) && b.text !== itemsTable.cellText.get(b.id));
+    const rowsChange = rowAdds.some(r => itemsTable.addedRowText.has(r.id) && JSON.stringify(r.cells) !== JSON.stringify(itemsTable.addedRowText.get(r.id)));
+    if (blocksChange) setBlocks(current => current.map(b => itemsTable.cellText.has(b.id) ? { ...b, text: itemsTable.cellText.get(b.id)! } : b));
+    if (rowsChange) setRowAdds(current => current.map(r => itemsTable.addedRowText.has(r.id) ? { ...r, cells: itemsTable.addedRowText.get(r.id)! } : r));
+    if (blocksChange || rowsChange) invalidate();
+  }, [itemsTable]);
+  const itemsKey = itemsTable ? JSON.stringify([itemsTable.items, itemsTable.vatPercent]) : extraction ? "none" : "";
+  useEffect(() => {
+    if (!inline?.onItems || !itemsKey) return;
+    inline.onItems(itemsTable ? { items: itemsTable.items, vatPercent: itemsTable.vatPercent } : null);
+  }, [itemsKey]);
+  const wordTableRows = {
+    added: rowAdds,
+    // "+" under the total row of the items table adds the row with the total in words, under the amount.
+    add: (anchor: string, cells: number) => { setRowAdds(old => [...old, { id: crypto.randomUUID(), afterBlockId: anchor, cells: Array.from({ length: cells }, () => ""), order: Math.max(0, ...old.map(r => r.order)) + 1,
+      ...(anchor === itemsTable?.wordsAnchor ? { words: true } : {}) }]); invalidate(); },
+    change: (id: string, cells: string[]) => { setRowAdds(old => old.map(r => r.id === id ? { ...r, cells } : r)); invalidate(); },
+    remove: (id: string) => { setRowAdds(old => old.filter(r => r.id !== id)); invalidate(); },
+  };
+  // The items table shows its total in words too: a row goes under its total row once (it can be removed).
+  const wordsAdded = useRef(false);
+  useEffect(() => {
+    const anchor = itemsTable?.wordsAnchor;
+    if (!inline || inline.readOnly || !anchor || wordsAdded.current) return;
+    wordsAdded.current = true;
+    const source = blocks.find(b => b.id === anchor);
+    const cells = new Set(blocks.filter(b => b.tableId === source?.tableId && b.row === source?.row).map(b => b.cell)).size;
+    if (cells) wordTableRows.add(anchor, cells);
+  }, [itemsTable?.wordsAnchor]);
+  const tableLayouts = {
+    get: (tableId: number) => layouts.find(l => l.tableId === tableId),
+    set: (layout: TableLayout) => { setLayouts(old => [...old.filter(l => l.tableId !== layout.tableId), layout]); invalidate(); },
+  };
   function insertedAfter(block: Block) {
     return [...tables.filter(t => t.afterBlockId === block.id).map(t => ({order:t.order ?? 0,id:t.id,table:t,content:null})),
       ...additions.filter(a => a.afterBlockId === block.id).map(a => ({order:a.order,id:a.id,table:null,content:a}))]
@@ -369,13 +459,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         onChange={value => {setAdditions(old => old.map(a => a.id === value.id ? value : a)); invalidate();}}
         onDelete={() => {setAdditions(old => old.filter(a => a.id !== item.id)); invalidate();}}/>}</div>);
   }
-  const editor = <section className={styles.pane} aria-label="Khung chỉnh mẫu">
-    <div className={styles.toolbar}>
-      <strong>Chỉnh nội dung</strong>
-      <select aria-label="Đi tới mục trong tài liệu" className={styles.select} value="" onChange={e => {
-        const target = inputs.current[e.target.value]; target?.focus(); target?.scrollIntoView({ block: "center", behavior: "smooth" });
-      }}><option value="">Đi tới mục…</option>{headings.map(b => <option value={b.id} key={b.id}>{b.text.slice(0, 100)}</option>)}</select>
-      {extraction && <>
+  /** Formatting and insert tools of the template editor, kept with the contract settings above the two panes. */
+  const tools = extraction && <div className="grid gap-3">
         <span className={styles.selection}>Bôi đen chữ để chỉnh độ đậm và cỡ chữ. Chọn một đoạn để chèn nội dung.</span>
         <div className={styles.formatBar} role="group" aria-label="Định dạng chữ đã chọn">
           <Button type="button" variant="outline" disabled={busy || !activeBlock} onMouseDown={e => e.preventDefault()} onClick={() => formatSelection({ bold: true })}><strong>In đậm</strong></Button>
@@ -398,12 +483,14 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <select aria-label="Thêm mục sau vị trí chọn" className={styles.select} disabled={!canInsert} value="" onChange={e => {
             const kind = e.target.value;
             if (kind === "paragraph" || kind === "clause" || kind === "definition" || kind === "appendix") addContent(kind);
+            else if (kind === "contents") addContents();
           }}>
             <option value="">Thêm mục</option>
             <option value="paragraph">Đoạn văn</option>
             <option value="clause">Điều khoản</option>
             <option value="definition">Định nghĩa</option>
             <option value="appendix">Phụ lục</option>
+            <option value="contents">Mục lục</option>
           </select>
           <Button type="button" variant="outline" disabled={!canInsert} onClick={() => imageInput.current?.click()}>Chèn ảnh</Button>
           <input ref={imageInput} type="file" aria-label="Ảnh chèn thêm" accept="image/png,image/jpeg" hidden disabled={!canInsert} onChange={e => void addImage(e.target.files?.[0])}/>
@@ -413,10 +500,16 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <label className={styles.toolField}>Cột <input aria-label="Số cột bảng mới" className={styles.tableDimension} type="number" min={1} max={12} value={tableColumns} disabled={busy} onChange={e => setTableColumns(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}/></label>
           <Button type="button" variant="outline" disabled={busy || tables.length >= 20 || !activeBlock?.location.startsWith("Nội dung")} onClick={addTable}>Chèn bảng</Button>
         </div>
-      </>}
+  </div>;
+  const editor = <section className={styles.pane} aria-label="Khung chỉnh mẫu">
+    <div className={styles.toolbar}>
+      <strong>Chỉnh nội dung</strong>
+      <select aria-label="Đi tới mục trong tài liệu" className={styles.select} value="" onChange={e => {
+        const target = inputs.current[e.target.value]; target?.focus(); target?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }}><option value="">Đi tới mục…</option>{headings.map(b => <option value={b.id} key={b.id}>{b.text.slice(0, 100)}</option>)}</select>
     </div>
     <div className={styles.scroll}>
-      {extraction ? <div className={styles.paper}><WordDocumentLayout blocks={blocks}
+      {extraction ? <div className={styles.paper}><WordDocumentLayout blocks={blocks} layouts={tableLayouts}
         afterBlock={insertedAfter} renderBlock={block => <>
         {block.pageBreak && <div className={styles.pageBreak} role="separator" aria-label="Ngắt trang">Trang mới</div>}
         {!block.dropImages && block.images?.map((image,index) => <div key={index} style={{textAlign:block.align === "justify" ? undefined : block.align ?? undefined}}>
@@ -428,6 +521,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           ref={el => {inputs.current[block.id] = el;}} value={block.text} rows={1} maxLength={20000} disabled={busy} style={{textAlign:block.align ?? undefined}}
           onFocus={() => setActive(block.id)}
           onChange={e => {setBlocks(old => old.map(b => b.id === block.id ? withText(b, e.target.value) : b)); invalidate();}}/>
+        {block.tableId == null && block.location.startsWith("Nội dung") && block.text.trim() && <button type="button" className={styles.lineAdd} disabled={busy}
+          title="Thêm dòng bên dưới, cùng định dạng" aria-label={`Thêm dòng sau: ${block.text.trim().slice(0, 40)}`} onClick={() => addLineAfter(block)}>+</button>}
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
@@ -464,7 +559,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
       font={inline.content.templateSnapshot?.printFormat?.wordOverrides?.includes("font") ? inline.content.templateSnapshot.printFormat.fontFamily : undefined}
       update={(next,values)=>{setCards(next);setBlocks(values);invalidate();}} anchors={new Set([...tables,...additions].map(a=>a.afterBlockId))}
-      after={insertedAfter} table={addTable} image={()=>imageInput.current?.click()}/>}
+      after={insertedAfter} table={addTable} image={(at?: string)=>{imageAnchor.current=at ?? null; imageInput.current?.click();}}
+      signers={{ a: inline.content.fields.CUSTOMER_CONTACT_NAME || inline.content.fields.CUSTOMER_COMPANY, b: inline.content.fields.PROVIDER_REPRESENTATIVE_NAME }}
+      rows={wordTableRows} layouts={tableLayouts} itemsTable={itemsTable && { tableId: itemsTable.tableId, anchors: itemsTable.wordsAnchor ? new Set([...itemsTable.itemAnchors, itemsTable.wordsAnchor]) : itemsTable.itemAnchors }}/>}
     <input type="file" aria-label="Ảnh chèn thêm" ref={imageInput} hidden accept="image/png,image/jpeg" onChange={e=>void addImage(e.target.files?.[0])}/>
     {inline.previewHost && createPortal(previewPane, inline.previewHost)}
   </>;
@@ -487,9 +584,20 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
             <Button type="button" disabled={!categoryName.trim()} onClick={() => void chooseCategory()}>Dùng loại này</Button>
           </div>}
         </fieldset>
+        {(extraction || format) && <details className="shrink-0 rounded-md border p-3">
+          <summary className="cursor-pointer font-medium">Công cụ soạn thảo &amp; tham số hợp đồng (in đậm, cỡ chữ, căn lề, chèn mục, phông chữ, lề, khoảng cách){formatChanged ? " · tham số chưa lưu" : ""}</summary>
+          {/* Scrolls inside, so opening it never pushes the two panes out of the dialog. */}
+          <div className="mt-3 grid max-h-[40vh] gap-4 overflow-y-auto pr-2">
+            {tools && <section aria-label="Công cụ soạn thảo" className="grid gap-2"><strong className="text-sm">Công cụ soạn thảo</strong>{tools}</section>}
+            {format && <section aria-label="Thiết lập tham số hợp đồng" className="grid gap-2 border-t pt-3"><strong className="text-sm">Thiết lập tham số hợp đồng</strong>
+              <ContractFormatPanel value={format} fonts={fonts} word={formatWord} name={name} templateId={formatTemplateId} disabled={busy}
+                onChange={next => { setFormat(next); setFormatChanged(true); }}/>
+              <p className="text-sm text-muted-foreground">Lưu cùng mẫu khi bấm kích hoạt hoặc lưu thay đổi.</p></section>}
+          </div>
+        </details>}
         <div className={styles.tabs}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
         <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editPane}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
-          <PanelGroup direction="horizontal"><Panel defaultSize={62} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
+          <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung">⋮</PanelResizeHandle><Panel defaultSize={38} minSize={25}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}

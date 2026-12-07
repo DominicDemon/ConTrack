@@ -78,7 +78,12 @@ public sealed record SignedEvidenceOverviewDto(
     bool CanUpload,
     string? UploadBlockedReason,
     IReadOnlyList<SignedEvidenceDto> Evidences,
-    IReadOnlyList<SignedEvidenceEventDto> History);
+    IReadOnlyList<SignedEvidenceEventDto> History,
+    /** Paper-signing steps done for the current version: TAX_CHECKED, PRINTED, SIGNED_ON_PAPER. */
+    IReadOnlyList<string>? PaperSteps = null);
+
+/// <summary>POST /api/contract-documents/{documentId}/paper-steps: ticks or unticks one paper-signing step.</summary>
+public sealed record PaperStepRequest(string Step, bool Done);
 
 public sealed record ScanSearchMatchDto(string Type, string Value, int? Page, string Source);
 

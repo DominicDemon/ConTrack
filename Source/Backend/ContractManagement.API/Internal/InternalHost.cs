@@ -307,7 +307,7 @@ public static class InternalHost
         var org = Screen("/org", "Bạn không có quyền quản lý phòng ban.", CatalogRules.DepartmentManage);
         org.MapGet("/departments", async (ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Departments(ct)));
         org.MapPut("/departments/{id:long}", async (long id, DepartmentInput input, HttpContext c, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.UpdateDepartment(id, input, Current(c), ct)));
-        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 3 phòng ban (Kỹ thuật, Kế toán, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
+        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 2 phòng ban (Kỹ thuật, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
         var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
@@ -401,6 +401,10 @@ public static class InternalHost
             Results.Ok(await repository.RestoreTemplate(id, Current(c), ct)));
         // Contract print format (Thiết lập tham số hợp đồng): read by everyone, changed by Hành chính.
         secured.MapGet("/contract-templates/{id:long}/format", async (long id, ContractFormatSettings s, CancellationToken ct) => Results.Ok(await s.Get(id, ct)));
+        // The settings a new Word template starts with, shown while it is being made (it has no id yet).
+        secured.MapGet("/contract-templates/format-defaults", () => Results.Ok(new {
+            format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = [] },
+            fonts = ContractManagement.Domain.Internal.ContractFormat.Fonts }));
         secured.MapPost("/contract-templates/{id:long}/format-preview", async (long id, ContractManagement.Domain.Internal.ContractFormat input, HttpContext c, IInternalRepository repository, InternalWordTemplates word, CancellationToken ct) =>
         {
             if (!Current(c).CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu.");

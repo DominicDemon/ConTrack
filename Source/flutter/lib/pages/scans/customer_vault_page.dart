@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:typed_data';
-import 'package:cross_file/cross_file.dart';
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
+import 'scan_review_page.dart';
 import '../../utils/vault_search.dart';
 
 const _keywordLabels = {'ContractCode': 'Số HĐ', 'TaxCode': 'MST', 'PhoneNumber': 'SĐT', 'CustomerName': 'Tên', 'Email': 'Email'};
@@ -92,7 +91,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
 
   void _failed(CustomerScanException e) {
     if (!mounted) return;
-    if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/scans/login', (route) => route.isFirst); return; }
+    if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false, arguments: 'session_expired'); return; }
     setState(() => _error = e.message);
   }
 
@@ -118,18 +117,22 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
   Future<void> _add() async {
     final files = <ScanFile>[];
     final images = <Uint8List>[];
+    var pageSize = ScanPageSize.a4;
     final title = TextEditingController(), note = TextEditingController(), expires = TextEditingController();
     var category = '';
     String? error;
     final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, useSafeArea: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) {
       Future<void> scan() async {
-        try {
-          final paths = await CunningDocumentScanner.getPictures(noOfPages: 30, scannerSource: ScannerSource.camera);
-          if (paths == null || paths.isEmpty) return;
-          final bytes = await Future.wait(paths.map((p) => XFile(p).readAsBytes()));
-          try { await CunningDocumentScanner.cleanCache(); } catch (_) {}
-          setSheet(() { images.addAll(bytes); error = null; });
-        } on CunningDocumentScannerException catch (e) { setSheet(() => error = 'Không mở được trình quét: ${e.message}'); }
+        // Camera first, then the document (crop, filters, rotate, reorder, delete) with the pages kept so far.
+        final reviewed = await ScanReviewPage.scan(context, pages: List.of(images));
+        if (reviewed == null) return;
+        setSheet(() {
+          images..clear()..addAll(reviewed.pages);
+          pageSize = reviewed.pageSize;
+          // The name given in the scan names the document, unless one is typed already.
+          if (title.text.trim().isEmpty) title.text = reviewed.name;
+          error = null;
+        });
       }
       Future<void> pick() async {
         final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png']);
@@ -181,7 +184,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
       if (images.isNotEmpty) {
         setState(() => _busy = 'upload:Đang ghép ảnh thành PDF…');
         final name = title.text.trim().isEmpty ? 'tai-lieu' : title.text.trim();
-        files.add(ScanFile(bytes: await compute(buildScanPdf, images), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
+        files.add(ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(images, pageSize: pageSize)), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
       }
       for (final (index, file) in files.indexed) {
         setState(() => _busy = 'upload:Đang lưu ${index + 1}/${files.length}…');

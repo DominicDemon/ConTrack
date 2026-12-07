@@ -1,4 +1,5 @@
 import type { DraftContent } from "../SystemAdmin/services/internal-api";
+import { vietnameseMoneyWords } from "./money-words";
 
 const money = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
 export function renderContract(content: DraftContent) {
@@ -18,7 +19,7 @@ export function renderContract(content: DraftContent) {
   });
   const fields: Record<string, string> = { ...content.fields, CONTRACT_NAME: content.name, EFFECTIVE_DATE: content.effectiveDate ?? "", EXPIRE_DATE: content.expireDate ?? "",
     CONTRACT_NUMBER: content.contractNumber ?? "", PAYMENT_METHOD: paymentMethodLabel(content.paymentMethod),
-    SUBTOTAL: money(totals.subtotal), DISCOUNT: money(totals.discount), VAT: money(totals.vat), TOTAL_AMOUNT: money(totals.total),
+    SUBTOTAL: money(totals.subtotal), DISCOUNT: money(totals.discount), VAT: money(totals.vat), TOTAL_AMOUNT: money(totals.total), TOTAL_AMOUNT_WORDS: vietnameseMoneyWords(totals.total),
     PAYMENT_SCHEDULE: milestones.map(m => `${m.title}: ${money(m.amount)} VND — ${m.due}${m.condition ? "; " + m.condition : ""}`).join("\n") };
   const resolve = (text: string) => text.replace(/\{\{([^{}]*)\}\}/g, (_, key: string) => fields[key]?.trim() || `[Chưa điền: ${key}]`);
   const fill = (text: string) => (content.formatVersion ?? 1) < 2 ? text : resolve(text);

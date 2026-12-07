@@ -13,7 +13,6 @@ BEGIN
     VALUES (1, 'BGD',    N'Ban Giám Đốc',                N'Ban điều hành và phê duyệt cấp cao', 'ACTIVE', SYSUTCDATETIME()),
            (2, 'KTHUAT', N'Phòng Kỹ Thuật & Hỗ Trợ',     N'Phòng xử lý kỹ thuật và hỗ trợ khách hàng (Support Ticket)', 'ACTIVE', SYSUTCDATETIME()),
            (3, 'KD',     N'Phòng Kinh Doanh',            N'Phòng tư vấn và chăm sóc hợp đồng khách hàng', 'ACTIVE', SYSUTCDATETIME()),
-           (4, 'KTTC',   N'Phòng Kế Toán - Tài Chính',   N'Phòng quản lý hóa đơn, thanh toán và công nợ', 'ACTIVE', SYSUTCDATETIME()),
            (5, 'HCNS',   N'Phòng Hành Chính - Pháp Chế', N'Phòng kiểm soát pháp lý và quản trị nội bộ', 'ACTIVE', SYSUTCDATETIME());
     SET IDENTITY_INSERT DEPARTMENT OFF;
 END;
@@ -59,8 +58,6 @@ FROM (VALUES
     ('INTERNAL_PAGES',    'audit.contract',     N'Xem nhật ký hợp đồng'),
     ('INTERNAL_PAGES',    'ticket.handle',      N'Xử lý ticket hỗ trợ được giao'),
     ('INTERNAL_PAGES',    'ticket.manage.all',  N'Xem và phân công mọi ticket của phòng'),
-    ('INTERNAL_PAGES',    'finance.manage',     N'Quản lý hóa đơn và thanh toán'),
-    ('INTERNAL_PAGES',    'payment.approve',    N'Duyệt thanh toán và công nợ'),
     ('INTERNAL_PAGES',    'contract.read',      N'Xem hợp đồng (chỉ đọc)'),
     ('INTERNAL_PAGES',    'template.read',      N'Xem mẫu hợp đồng'),
     ('INTERNAL_PAGES',    'template.manage',    N'Quản lý mẫu hợp đồng'),
@@ -77,8 +74,6 @@ INSERT INTO @roles VALUES
     ('INTERNAL_SALE_MANAGER',      N'Quản lý kinh doanh',            'KD',     1),
     ('INTERNAL_TECHNICAL',         N'Nhân viên kỹ thuật',            'KTHUAT', 0),
     ('INTERNAL_TECHNICAL_MANAGER', N'Quản lý kỹ thuật',              'KTHUAT', 1),
-    ('INTERNAL_FINANCE',           N'Nhân viên kế toán',             'KTTC',   0),
-    ('INTERNAL_FINANCE_MANAGER',   N'Quản lý kế toán - tài chính',   'KTTC',   1),
     ('INTERNAL_LEGAL',             N'Nhân viên hành chính - pháp chế', 'HCNS', 0),
     ('INTERNAL_LEGAL_MANAGER',     N'Quản lý hành chính - pháp chế', 'HCNS',   1);
 
@@ -97,14 +92,11 @@ INSERT INTO @grants VALUES
     ('INTERNAL_SALE_MANAGER', 'draft.manage.all'), ('INTERNAL_SALE_MANAGER', 'product.manage'), ('INTERNAL_SALE_MANAGER', 'audit.contract'),
     ('INTERNAL_TECHNICAL', 'ticket.handle'), ('INTERNAL_TECHNICAL', 'product.read'),
     ('INTERNAL_TECHNICAL_MANAGER', 'ticket.handle'), ('INTERNAL_TECHNICAL_MANAGER', 'product.read'), ('INTERNAL_TECHNICAL_MANAGER', 'ticket.manage.all'),
-    ('INTERNAL_FINANCE', 'finance.manage'), ('INTERNAL_FINANCE', 'contract.read'),
-    ('INTERNAL_FINANCE_MANAGER', 'finance.manage'), ('INTERNAL_FINANCE_MANAGER', 'contract.read'), ('INTERNAL_FINANCE_MANAGER', 'payment.approve'),
     ('INTERNAL_LEGAL', 'template.read'), ('INTERNAL_LEGAL', 'legal.manage'), ('INTERNAL_LEGAL', 'contract.read'),
     ('INTERNAL_LEGAL_MANAGER', 'template.read'), ('INTERNAL_LEGAL_MANAGER', 'legal.manage'), ('INTERNAL_LEGAL_MANAGER', 'contract.read'),
     ('INTERNAL_LEGAL', 'contract.check'), ('INTERNAL_LEGAL_MANAGER', 'contract.check'),
     ('INTERNAL_LEGAL', 'template.manage'), ('INTERNAL_LEGAL_MANAGER', 'template.manage'),
-    -- Hỗ trợ: ticket chỉ gửi tới 3 phòng (Kỹ thuật, Kế toán, Hành chính - Pháp chế); trưởng phòng phân công trong phòng mình.
-    ('INTERNAL_FINANCE', 'ticket.handle'), ('INTERNAL_FINANCE_MANAGER', 'ticket.handle'), ('INTERNAL_FINANCE_MANAGER', 'ticket.manage.all'),
+    -- Hỗ trợ: ticket chỉ gửi tới 2 phòng (Kỹ thuật, Hành chính - Pháp chế; không còn phòng Kế toán, xem 025); trưởng phòng phân công trong phòng mình.
     ('INTERNAL_LEGAL', 'ticket.handle'), ('INTERNAL_LEGAL_MANAGER', 'ticket.handle'), ('INTERNAL_LEGAL_MANAGER', 'ticket.manage.all'),
     -- Scan & bản ký giấy (007-scan-permissions.sql): Phòng Hành Chính - Pháp Chế thao tác, BGD/Quản lý HCNS cấp key mở tệp.
     ('INTERNAL_LEGAL', 'contract.signed_evidence.view'), ('INTERNAL_LEGAL', 'contract.signed_evidence.upload'), ('INTERNAL_LEGAL', 'contract.signed_evidence.review'),

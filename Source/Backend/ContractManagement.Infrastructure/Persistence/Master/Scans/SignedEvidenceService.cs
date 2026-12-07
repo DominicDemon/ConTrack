@@ -37,6 +37,10 @@ public sealed class SignedEvidenceService(
     public const string KeywordAddedAction = "SignedEvidenceKeywordAdded";
     public const string KeywordRemovedAction = "SignedEvidenceKeywordRemoved";
     private const string ContractSignedAction = "ContractSignedOnPaper";
+    /// <summary>A paper-signing step ticked or unticked for a version (AUDIT_LOG, entity CONTRACT_VERSION).</summary>
+    public const string PaperStepAction = "PaperSigningStep";
+    private const string VersionEntity = "CONTRACT_VERSION";
+    public static readonly string[] PaperSteps = ["TAX_CHECKED", "PRINTED", "SIGNED_ON_PAPER"];
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -200,7 +204,39 @@ public sealed class SignedEvidenceService(
             blocked is null,
             blocked,
             evidences.OrderByDescending(item => item.EvidenceId).ToList(),
-            await HistoryAsync(rows, cancellationToken));
+            await HistoryAsync(rows, cancellationToken),
+            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken));
+    }
+
+    /// <summary>The steps whose last record for this version says done.</summary>
+    private async Task<IReadOnlyList<string>> PaperStepsAsync(long versionId, CancellationToken cancellationToken)
+    {
+        var records = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.ActionType == PaperStepAction && a.EntityName == VersionEntity && a.EntityId == versionId.ToString())
+            .OrderBy(a => a.AuditLogId).Select(a => a.NewData).ToListAsync(cancellationToken);
+        var done = new Dictionary<string, bool>();
+        foreach (var json in records)
+        {
+            if (json is null) continue;
+            try
+            {
+                var step = JsonSerializer.Deserialize<PaperStepRequest>(json, Json);
+                if (step is not null && PaperSteps.Contains(step.Step)) done[step.Step] = step.Done;
+            }
+            catch (JsonException) { }
+        }
+        return PaperSteps.Where(step => done.GetValueOrDefault(step)).ToList();
+    }
+
+    /// <summary>Records a paper-signing step for the contract's current version, so it survives a reload and shows who did it.</summary>
+    public async Task<SignedEvidenceOverviewDto> SetPaperStepAsync(long documentId, PaperStepRequest request, CancellationToken cancellationToken)
+    {
+        if (request is null || !PaperSteps.Contains(request.Step)) throw new ArgumentException("Bước ký giấy không hợp lệ.");
+        var contract = await GetContractAsync(documentId, cancellationToken);
+        var versionId = contract.CurrentVersionId ?? throw new InvalidOperationException("Hợp đồng chưa có phiên bản.");
+        db.AuditLogs.Add(Audit(PaperStepAction, VersionEntity, versionId, null, new { step = request.Step, done = request.Done }));
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetOverviewAsync(documentId, cancellationToken);
     }
 
     public async Task<long> DocumentOfAsync(long evidenceId, CancellationToken cancellationToken) =>

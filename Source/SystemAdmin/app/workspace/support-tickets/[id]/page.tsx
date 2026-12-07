@@ -653,7 +653,7 @@ export default function AdminSupportTicketDetailPage() {
             Không có quyền truy cập
           </h2>
           <p className="text-sm text-muted-foreground">
-            Chức năng Hỗ trợ khách hàng chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ, Phòng Kế Toán - Tài Chính và Phòng Hành Chính - Pháp Chế.
+            Chức năng Hỗ trợ khách hàng chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.
           </p>
         </div>
       </div>

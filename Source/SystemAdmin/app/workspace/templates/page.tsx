@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
-import Link from "next/link";
 import { EyeOff, FilePlus2, Files, FileCheck2, RefreshCw, MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
@@ -79,12 +78,11 @@ export default function TemplatesPage() {
           <td className={s.muted}>{dateTime(r.updatedAt ?? r.createdAt)}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end", whiteSpace: "nowrap" }}>
             {r.active ? <>
-              <button className={ui.secondaryButton} disabled={acting} onClick={() => setEditingWord(r)}>Sửa nội dung</button>
+              <button className={ui.secondaryButton} disabled={acting} onClick={() => setEditingWord(r)} title="Sửa nội dung và thiết lập tham số hợp đồng">Sửa nội dung</button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild><button className={ui.secondaryButton} disabled={acting} aria-label={`Thao tác cho ${r.name}`}><MoreHorizontal size={18}/></button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setEditing(r)}>Sửa thông tin mẫu</DropdownMenuItem>
-                  <DropdownMenuItem asChild><Link href={`/workspace/templates/${r.id}/format`}>Thiết lập tham số hợp đồng</Link></DropdownMenuItem>
                   {r.word && <DropdownMenuItem onSelect={() => setUpload({ row: r, replace: true })}>Thay file Word</DropdownMenuItem>}
                   {r.documentType === 1 && <DropdownMenuItem onSelect={() => setUpload({ row: r, replace: false })}>Tạo mẫu con</DropdownMenuItem>}
                   <DropdownMenuSeparator/>

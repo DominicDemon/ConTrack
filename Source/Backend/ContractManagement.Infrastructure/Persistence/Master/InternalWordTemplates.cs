@@ -62,7 +62,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             throw new ArgumentException("Trường mở rộng trùng trường lõi hoặc dữ liệu không hợp lệ.");
         var fields = DraftCompletionPolicy.PartyFields.Concat(input.Fields).ToList();
         InternalWordDocument.Validate(document);
-        var edited = InternalWordDocument.Edit(document, input.Blocks, input.Tables, input.Additions, input.BodyOrder);
+        var edited = InternalWordDocument.Edit(document, input.Blocks, input.Tables, input.Additions, input.BodyOrder, input.Rows, input.Layouts);
         var terms = InternalWordDocument.Blocks(edited).Select(b => new DraftTerm(b.Id, b.Location, b.Text)).ToList();
         // Validate field definitions using the existing policy, then scan every paragraph including headers/tables.
         DraftCompletionPolicy.ValidateTemplate(new(0, input.Name, "", false, fields, [new("BODY", "Nội dung", "")]));
@@ -91,6 +91,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             ["CONTRACT_NUMBER"] = "HD-20261117-000001",
             ["VAT"] = "100.000",
             ["TOTAL_AMOUNT"] = "1.100.000",
+            ["TOTAL_AMOUNT_WORDS"] = "Một triệu một trăm nghìn đồng chẵn",
             ["PAYMENT_METHOD"] = "Chuyển khoản",
             ["PAYMENT_SCHEDULE"] = "Đợt 1: 1.100.000 VND — 5 ngày lịch sau ngày ký đủ",
             ["ITEM_LIST"] = "1. Phần mềm quản lý: 1 bộ × 1.000.000 VND, VAT 10%, thành tiền 1.100.000 VND"
@@ -466,6 +467,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             ["PAYMENT_METHOD"] = InternalDraftPolicy.PaymentMethodLabel(content.PaymentMethod),
             ["SUBTOTAL"] = Money(content.Totals.Subtotal), ["DISCOUNT"] = Money(content.Totals.Discount),
             ["VAT"] = Money(content.Totals.Vat), ["TOTAL_AMOUNT"] = Money(content.Totals.Total),
+            // The total in words, as contracts write it next to the figure: "Mười bốn triệu đồng chẵn".
+            ["TOTAL_AMOUNT_WORDS"] = ContractManagement.Domains.Services.Contract.VietnameseMoneyTextFormatter.Format(content.Totals.Total, "VND"),
             ["CONTRACT_TOTAL_AMOUNT"] = Money(content.Totals.Total), ["CONTRACT_CURRENCY"] = "VND",
             // The items as one line each, so a payment or value clause can name what is bought.
             ["ITEM_LIST"] = string.Join("; ", content.Items.Select((item, i) =>

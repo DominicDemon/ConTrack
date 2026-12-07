@@ -8,12 +8,12 @@ import { keepInView } from "./word-clause-form";
 import NumberRule from "./number-rule";
 import { customerCreateReady } from "./customer-create-fields";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users, Wallet } from "lucide-react";
-import { completePartyFields, internalApi, InternalApiError, estimateTotals, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
+import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
+import { completePartyFields, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import { internalStyles as ui } from "./internal-theme";
 import DraftPreview from "./draft-preview";
@@ -21,6 +21,7 @@ import WordDraftPreview from "./word-draft-preview";
 import TemplateUpload from "./template-upload";
 import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
+import ItemsTableEditor from "./items-table-editor";
 import ApprovalPanel from "./approval-panel";
 import { useInternalUser } from "./internal-shell";
 import s from "./workspace.module.css";
@@ -33,12 +34,6 @@ const taxKey = (value: string) => value.replace(/[\s-]/g, "").toUpperCase();
 /** Same list as InternalDraftPolicy.EnglishFieldKeys: what reads differently in English; numbers and codes are shared. */
 const ENGLISH_FIELDS = ["CUSTOMER_COMPANY", "CUSTOMER_ADDRESS", "CUSTOMER_CONTACT_TITLE", "CUSTOMER_BANK_NAME", "PROVIDER_LEGAL_NAME", "PROVIDER_ADDRESS", "PROVIDER_REPRESENTATIVE_TITLE", "PROVIDER_BANK_NAME"];
 function Field({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) { return <label className={s.label}><span>{label}{required && <span className="text-destructive" aria-hidden> *</span>}</span>{children}</label>; }
-/** Whole VND or whole quantities: digits only, shown with "." thousands separators, no leading zeros. */
-function NumberInput({ value, min = 0, onChange, ...rest }: { value: number; min?: number; onChange: (value: number) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "min">) {
-  return <input {...rest} inputMode="numeric" className={ui.field} value={value ? money(value) : ""} placeholder={String(min)}
-    onChange={e => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 13)) || 0)}
-    onBlur={() => { if (value < min) onChange(min); }}/>;
-}
 export default function DraftEditor({ id }: { id?: string }) {
   const user = useInternalUser(); const categories = useDocumentCategories(); const router = useRouter(); const [content, setContent] = useState<DraftContent>(blank); const [record, setRecord] = useState<DraftRecord | null>(null);
   const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]); const [products, setProducts] = useState<ProductOption[]>([]);
@@ -49,6 +44,8 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [wordInfo, setWordInfo] = useState("");
   /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
+  /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
+  const [wordItems, setWordItems] = useState(false);
   const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations } | null>(null);
   /** The contract this saved document belongs to, and the documents attached to it. */
   const [related, setRelated] = useState<{ id: string; data: DraftRelations } | null>(null);
@@ -179,7 +176,6 @@ export default function DraftEditor({ id }: { id?: string }) {
     void internalApi<DraftRecord>(`/contract-drafts/${parentDocId}`).then(r => { if (active) setParentDraft({ id: parentDocId, milestones: r.content.milestones ?? [] }); }).catch(() => undefined);
     return () => { active = false; }; }, [rule.parentMilestone, parentDocId, parent]);
   const parentMilestones = parent ? parent.record.content.milestones ?? [] : parentDraft?.id === parentDocId ? parentDraft.milestones : null;
-  const totals = estimateTotals(content);
   const issues = sendIssues({...content, templateSnapshot: template ?? null});
   const missing = issues.map(i => i.message);
   function selectCustomer(customer: CustomerOption, businessId: string | null = null, justCreated = false) {
@@ -340,7 +336,6 @@ export default function DraftEditor({ id }: { id?: string }) {
     } catch (e) { setError((e as Error).message); if(e instanceof InternalApiError && e.issues.length) focusIssue(e.issues[0].path); setConflict(e instanceof InternalApiError && e.status === 409); } finally { setBusy(false); }
   }
   async function reload() { if (dirty && !window.confirm("Tải lại sẽ bỏ nội dung chưa lưu của bạn. Tiếp tục?")) return; retryLoad(v => v + 1); setConflict(false); }
-  function editItem(index: number, patch: Partial<DraftItem>) { change(c => ({ ...c, items: c.items.map((item, i) => i === index ? { ...item, ...patch } : item) })); }
   function moveTerm(index: number, offset: number) { keepInView(`contract-term-${content.terms[index].key}`, offset < 0 ? `Đưa điều ${index + offset + 1} lên` : `Đưa điều ${index + offset + 1} xuống`); change(c => { const terms = [...c.terms]; [terms[index], terms[index + offset]] = [terms[index + offset], terms[index]]; return { ...c, terms }; }); }
   /** The Sếp drafts only renewals: one they are making now, or one they made. */
   const directorDraft = user.canApprove && !user.canCheck && (record ? record.content.directorOrigin === true && String(record.employeeId) === String(user.id) : !!renewal);
@@ -457,28 +452,16 @@ export default function DraftEditor({ id }: { id?: string }) {
         owner={content.customerBusinessId || ""} customerId={content.customerId} openSetup selected={!!content.customerBusinessId && content.numberingBusinessId === content.customerBusinessId}
         choose={() => change(c => c.customerBusinessId === content.customerBusinessId && c.customerId === content.customerId ? {...c, numberingBusinessId:c.customerBusinessId} : c)}/>}    </section>}
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
-    <section id="contract-items" tabIndex={-1} className={s.section}><h2><Wallet/>{rule.itemPrices ? rule.itemsLabel : rule.itemsLabel + " (tên và số lượng)"}</h2>
-      {content.items.map((item, index) => <div key={index} className={s.lineItem}><header><strong style={{ fontSize: 12 }}>Hạng mục {index + 1}</strong><button type="button" className={s.iconButton} aria-label={`Xóa hạng mục ${index + 1}`} onClick={() => change(c => ({ ...c, items: c.items.filter((_, i) => i !== index) }))}><Trash2 size={16}/></button></header>
-        <Field label="Tên sản phẩm / dịch vụ" required><input required maxLength={500} className={ui.field} value={item.name} onChange={e => editItem(index, { name: e.target.value })}/></Field>
-        <div className={s.columns}>
-          <Field label="Số lượng" required><NumberInput required min={1} value={item.quantity} onChange={quantity => editItem(index, { quantity })}/></Field>
-          <Field label="Đơn vị tính"><input maxLength={50} className={ui.field} placeholder="Ví dụ: bộ, tháng, giờ" value={item.unit ?? ""} onChange={e => editItem(index, { unit: e.target.value })}/></Field>
-          {rule.itemPrices && <>
-            <Field label="Đơn giá (VND)"><NumberInput value={item.unitPrice} onChange={unitPrice => editItem(index, { unitPrice })}/></Field>
-            <Field label="Giảm giá (%)"><input type="number" min="0" max="100" step="0.01" className={ui.field} value={item.discountPercent} onChange={e => editItem(index, { discountPercent: e.target.valueAsNumber || 0, discountAmount: 0 })}/></Field>
-            <Field label="Hoặc giảm số tiền (VND)"><NumberInput value={item.discountAmount} onChange={discountAmount => editItem(index, { discountAmount, discountPercent: 0 })}/></Field>
-            <Field label="VAT (%)"><input type="number" min="0" max="100" step="0.01" className={ui.field} placeholder={`${content.vatPercent} (theo hợp đồng)`} value={item.vatPercent ?? ""} onChange={e => editItem(index, { vatPercent: Number.isNaN(e.target.valueAsNumber) ? null : e.target.valueAsNumber })}/></Field>
-            <Field label="Thành tiền (gồm VAT)"><output className={ui.field}>{money(estimateTotals({ ...content, items: [item] }).total)} ₫</output></Field>
-          </>}</div>
-      </div>)}
-      <div className={s.fields}><button type="button" className={ui.secondaryButton} onClick={() => change(c => ({ ...c, items: [...c.items, { productId: null, name: "", quantity: 1, unitPrice: 0, discountPercent: 0, discountAmount: 0 }] }))}><Plus size={16}/>Thêm dòng</button>
-        {products.length > 0 && <select className={ui.field} aria-label="Thêm sản phẩm từ danh mục" value="" onChange={e => { const p = products.find(p => p.id === e.target.value); if (p) change(c => ({ ...c, items: [...c.items, { productId: p.id, name: p.name, unit: p.unit ?? undefined, quantity: 1, unitPrice: p.price, discountPercent: 0, discountAmount: 0 }] })); }}><option value="">Hoặc chọn sản phẩm trong danh mục…</option>{products.map(p => <option value={p.id} key={p.id}>{p.name} — {money(p.price)} ₫</option>)}</select>}
-        {rule.itemPrices && <Field label="VAT mặc định của hợp đồng (%)"><input type="number" min="0" max="100" step="0.01" className={ui.field} value={content.vatPercent} onChange={e => change(c => ({ ...c, vatPercent: e.target.valueAsNumber || 0 }))}/></Field>}
-      </div>{rule.itemPrices && <div className={s.totals}><div><span>Tạm tính</span><span>{money(totals.subtotal)} ₫</span></div><div><span>Giảm giá</span><span>{money(totals.discount)} ₫</span></div><div><span>VAT</span><span>{money(totals.vat)} ₫</span></div><div><span>Tổng giá trị</span><span>{money(totals.total)} ₫</span></div></div>}
-    </section>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
+      {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
+      {!(wordItems && template.wordStorageKey) && <ItemsTableEditor content={content} change={change} rule={rule} products={products} readOnly={readOnly}/>}
       {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
-        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");}}}/>}
+        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
+          onItems: value => {
+            setWordItems(!!value);
+            if (!value || readOnly || (JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent)) return;
+            change(c => ({ ...c, items: value.items, vatPercent: value.vatPercent }));
+          }}}/>}
       <fieldset hidden={!!template.wordStorageKey} disabled={!canEditTerms || showWordSections} style={{border:0,padding:0}}>
       {!template.isImported && <Field label="Căn cứ hợp đồng"><textarea className={`${ui.field} ${s.termContent}`} maxLength={4000} value={content.fields.CONTRACT_LEGAL_BASES ?? ""} onChange={e => setField("CONTRACT_LEGAL_BASES", e.target.value)}/></Field>}
       <div style={{ marginTop: 18 }}>{showWordSections
@@ -512,9 +495,9 @@ export default function DraftEditor({ id }: { id?: string }) {
     </div>
     <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
     <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
-      <Panel defaultSize={48} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
       {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
-      <Panel defaultSize={52} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
         {inlineWord && <div ref={setPreviewHost} style={{height:"calc(100% - 80px)",overflow:"auto"}}/>}
         {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
       </Panel></PanelGroup></div>

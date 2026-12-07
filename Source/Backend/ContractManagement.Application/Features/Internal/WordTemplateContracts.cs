@@ -14,13 +14,27 @@ public sealed record WordExtraction(string Name, string DocumentBase64, List<Wor
     public string SourceToken { get; init; } = "";
 }
 public sealed record WordTableCell(string Text, int ColSpan = 1);
-public sealed record WordTable(string Id, string AfterBlockId, bool Borders, List<List<WordTableCell>> Rows, int Order = 0);
+/// <param name="ColumnWidths">Relative width of each column (any unit, e.g. percent); null shares the width equally.</param>
+/// <param name="RowHeights">Minimum height of each row in twips; 0 or missing leaves the row to its content.</param>
+public sealed record WordTable(string Id, string AfterBlockId, bool Borders, List<List<WordTableCell>> Rows, int Order = 0,
+    List<double>? ColumnWidths = null, List<int>? RowHeights = null);
+/// <summary>Changes to a table of the Word file (TableId as in WordBlock): rows (by index) and grid columns to remove, the relative
+/// width of every grid column (deleted ones ignored), minimum row heights in twips by row index and columns added. Removing every
+/// row or every column removes the table.</summary>
+public sealed record WordTableLayout(int TableId, List<int>? DeletedRows = null, List<int>? DeletedColumns = null,
+    List<double>? ColumnWidths = null, Dictionary<int, int>? RowHeights = null, List<WordTableColumnInsertion>? InsertedColumns = null);
+/// <summary>A column added after grid column After (-1: before the first). Texts by row: the row index for a row of the Word file,
+/// the row's Id for a row added to it. Width is relative, like ColumnWidths. Columns added at the same place keep their order.</summary>
+public sealed record WordTableColumnInsertion(int After, Dictionary<string, string>? Texts = null, double? Width = null);
 public sealed record WordContent(string Id, string AfterBlockId, string Kind, string Title, string Text,
     string? ImageBase64 = null, decimal WidthCm = 12, string Align = "center", int Order = 0);
+/// <summary>A row added to a table of the Word file: a copy of the row holding AfterBlockId, keeping its look, with these cell texts.</summary>
+public sealed record WordTableRowAddition(string Id, string AfterBlockId, List<string> Cells, int Order = 0);
 public sealed record WordBodyEntry(string Id, string? Text = null, bool Heading = false, string? Align = null);
 public sealed record WordTemplateInput(string FileName, string Base64, string DocumentBase64, string Name,
     int DocumentType, List<WordBlock> Blocks, List<DraftField> Fields, Dictionary<string, string> SampleValues, string SourceToken,
-    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, List<WordBodyEntry>? BodyOrder = null);
+    List<WordTable>? Tables = null, List<WordContent>? Additions = null, bool ManualContent = false, List<WordBodyEntry>? BodyOrder = null,
+    List<WordTableRowAddition>? Rows = null, List<WordTableLayout>? Layouts = null);
 public sealed record WordPreview(string PdfBase64, string PreviewToken);
 /// <param name="ParentTemplateId">Attach the new child template (types 2-5) to this contract template.</param>
 /// <param name="ReplaceTemplateId">Replace the Word content of this existing template instead of creating one.</param>

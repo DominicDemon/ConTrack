@@ -7,6 +7,7 @@ import { PartyEditor, PaymentEditor } from "./draft-details";
 import { keepInView } from "./word-clause-form";
 import NumberRule from "./number-rule";
 import { customerCreateReady } from "./customer-create-fields";
+import { quotationApi, type Quotation } from "@/services/quotations-api";
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -43,6 +44,10 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [wordInfo, setWordInfo] = useState("");
   /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
+  const [quotationOrigin, setQuotationOrigin] = useState<string | null>(null);
+  /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
+  const [wordItems, setWordItems] = useState(false);
+
   const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations } | null>(null);
   /** The contract this saved document belongs to, and the documents attached to it. */
   const [related, setRelated] = useState<{ id: string; data: DraftRelations } | null>(null);
@@ -59,10 +64,24 @@ export default function DraftEditor({ id }: { id?: string }) {
   useEffect(() => { const mq = window.matchMedia("(max-width: 850px)"); const update = () => setMobile(mq.matches); update(); mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }, []);
   useEffect(() => { let active = true;
     const query = id ? null : new URLSearchParams(window.location.search); const parentId = query?.get("parent") ?? null;
+    const quoteId = query?.get("quotationId") ?? null;
     void Promise.all([internalApi<TemplateDefinition[]>("/contract-templates"), internalApi<ProductOption[]>("/products"), id ? internalApi<DraftRecord>(`/contract-drafts/${id}`) : Promise.resolve(null),
-      parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null)]).then(([ts, ps, draft, attached, source]) => {
+      parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null),
+      quoteId ? quotationApi.get(Number(quoteId)) : Promise.resolve(null)]).then(([ts, ps, draft, attached, source, quotation]) => {
       if (!active) return; ts = ts.map(completePartyFields); setTemplates(ts); setProducts(ps); setRecord(draft);
       setRenewal(source);
+      setQuotationOrigin(null);
+      if (quotation) {
+        if (quotation.status !== "Accepted" || quotation.relatedContractId) throw new Error("Chỉ báo giá đã được khách hàng đồng ý và chưa liên kết hợp đồng mới có thể tạo hợp đồng nháp.");
+        const chosen = ts.find(t => (t.documentType ?? 1) === 1);
+        if (!chosen) throw new Error("Chưa có mẫu hợp đồng đang hoạt động.");
+        setQuotationOrigin(String(quotation.id));
+        setContent({ ...blank(), templateId: String(chosen.id), templateSnapshot: chosen, terms: structuredClone(chosen.terms), name: quotation.title,
+          customerId: String(quotation.customerId), fields: withTemplateDefaults(chosen), items: quotation.items.map(item => ({
+            productId: item.productId, name: item.name, unit: item.unit ?? undefined, quantity: item.quantity, unitPrice: item.unitPrice,
+            discountPercent: 0, discountAmount: item.discountAmount, vatPercent: item.taxRate
+          })) });
+      } else
       if (source) {
         const next = new Date(source.content.expireDate! + "T00:00:00Z");
         next.setUTCDate(next.getUTCDate() + 1);
@@ -325,12 +344,13 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function save() { if (!form.current?.reportValidity()) return;
     if (!content.customerId) { setError("Tìm và chọn khách hàng trước khi lưu nháp."); focusIssue("partyType"); return; } setBusy(true); setError(""); setSuccess(""); setConflict(false);
     try { if (receipt.current === null) throw new Error("Cập nhật bản xem trước Word trước khi lưu nháp.");
-      const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null });
+      const payload = { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null };
+      const saved = await internalApi<DraftRecord>(quotationOrigin ? `/quotations/${quotationOrigin}/contract-draft` : id ? `/contract-drafts/${id}` : "/contract-drafts", id || !quotationOrigin ? id ? "PUT" : "POST" : "POST", payload);
       receipt.current = undefined;
       refilled.current = `${saved.id}:${saved.versionNo}`;
       setRecord(saved);
       setContent({ ...saved.content, fields: { ...DEFAULT_PROVIDER_FIELDS, ...saved.content.fields } });
-      setDirty(false); dirtyRef.current = false; setSuccess("Đã lưu bản nháp thành công."); if (!id) router.replace(`/workspace/contracts/drafts/${saved.id}`);
+      setQuotationOrigin(null); setDirty(false); dirtyRef.current = false; setSuccess("Đã lưu bản nháp thành công."); if (!id) router.replace(`/workspace/contracts/drafts/${saved.id}`);
     } catch (e) { setError((e as Error).message); if(e instanceof InternalApiError && e.issues.length) focusIssue(e.issues[0].path); setConflict(e instanceof InternalApiError && e.status === 409); } finally { setBusy(false); }
   }
   async function reload() { if (dirty && !window.confirm("Tải lại sẽ bỏ nội dung chưa lưu của bạn. Tiếp tục?")) return; retryLoad(v => v + 1); setConflict(false); }

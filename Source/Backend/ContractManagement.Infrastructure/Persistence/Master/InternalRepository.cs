@@ -50,7 +50,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (isSalesEmployee)
             permissions = permissions.Append("draft.write").Distinct().ToArray();
         if (isSysAdmin)
-            permissions = permissions.Concat(["draft.write", "draft.manage.all", "customer.manage", "product.read", "product.manage"]).Distinct().ToArray();
+            permissions = permissions.Concat(["draft.write", "draft.manage.all", "customer.manage", "product.read", "product.manage", "quotation.manage"]).Distinct().ToArray();
         if (isSupportDepartment)
         {
             if (isManager)

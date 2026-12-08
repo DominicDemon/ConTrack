@@ -447,6 +447,7 @@ namespace ContractManagement.Domains.Services.Contract
                  */
                 await using var transaction =
                     await _dbContext.Database.BeginTransactionAsync();
+                string? quotationTermsSnapshot = null;
 
                 try
                 {
@@ -466,7 +467,27 @@ namespace ContractManagement.Domains.Services.Contract
                     await ValidateParentContractAsync(
                         request,
                         createdEmployeeId);
-                    await ValidateCatalogSourcesAsync(request.Items, request.LanguageMode);
+                    if (request.SourceQuotationVersionId is null)
+                        await ValidateCatalogSourcesAsync(request.Items, request.LanguageMode);
+                    if (request.SourceQuotationVersionId is int quotationVersionId)
+                    {
+                        var acceptedQuotation = await _dbContext.QuotationVersions
+                            .Include(x => x.Items)
+                            .SingleOrDefaultAsync(x => x.Id == quotationVersionId);
+                        var quotationRoot = acceptedQuotation is null
+                            ? null
+                            : await _dbContext.QuotationRecords.SingleOrDefaultAsync(x => x.Id == acceptedQuotation.QuotationId);
+                        if (acceptedQuotation?.Status != "Accepted" || quotationRoot?.CustomerId != request.CustomerId)
+                            throw new InvalidOperationException("Chỉ có thể tạo hợp đồng cho đúng khách hàng từ một phiên bản báo giá đã được đồng ý.");
+                        if (await _dbContext.QuotationContractOrigins.AnyAsync(x => x.QuotationVersionId == quotationVersionId))
+                            throw new InvalidOperationException("Phiên bản báo giá này đã được dùng để tạo hợp đồng.");
+                        if (request.Items.Count != acceptedQuotation.Items.Count || request.Items.Any(item =>
+                            !acceptedQuotation.Items.Any(source => source.Name == item.ItemName
+                                && source.ProductId == item.SourceProductId && source.ServiceId == item.SourceServiceId
+                                && source.Quantity == item.Quantity && source.UnitPrice == item.UnitPrice)))
+                            throw new InvalidOperationException("Các hạng mục hợp đồng phải khớp với phiên bản báo giá đã được khách đồng ý.");
+                        quotationTermsSnapshot = acceptedQuotation.TermsAndConditions;
+                    }
 
                     // Lấy điều khoản từ đúng template version đã chọn.
                     var templateTerms = await _dbContext
@@ -643,6 +664,17 @@ namespace ContractManagement.Domains.Services.Contract
 
                     _dbContext.TblContracts.Add(contract);
                     await _dbContext.SaveChangesAsync();
+
+                    if (request.SourceQuotationVersionId is int sourceQuotationVersionId)
+                    {
+                        _dbContext.QuotationContractOrigins.Add(new QuotationContractOrigin
+                        {
+                            QuotationVersionId = sourceQuotationVersionId,
+                            ContractId = contract.ContractId,
+                            CreatedAtUtc = now,
+                            TermsSnapshot = quotationTermsSnapshot
+                        });
+                    }
 
                     // ContractId đảm bảo duy nhất nên ContractCode cũng duy nhất.
                     contract.ContractCode =

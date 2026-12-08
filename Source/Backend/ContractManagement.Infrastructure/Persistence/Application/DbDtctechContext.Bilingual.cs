@@ -123,6 +123,7 @@ public partial class DbDtctechContext
             .HasMaxLength(500).IsUnicode();
 
         ConfigureElectronicSigning(modelBuilder);
+        ConfigureQuotationEntities(modelBuilder);
         ExcludeSupportTablesFromTenantMigrations(modelBuilder);
     }
 }

@@ -4,9 +4,14 @@ using System.Threading.RateLimiting;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.API.Domains.Support;
 using ContractManagement.Application.Features.Internal;
-using ContractManagement.Infrastructure.Persistence.Application;
+using ContractManagement.Domains.DTOs.Requests.Quotation;
+using ContractManagement.Domains.DTOs.Responses.Quotation;
 using ContractManagement.Application.Features.Contracts.Signing;
 using ContractManagement.Infrastructure.Persistence.Master;
+using ContractManagement.Domains.Interfaces.Quotation;
+using ContractManagement.Domains.Services.Quotation;
+using ContractManagement.Infrastructure.Persistence.Application;
+using ContractManagement.Infrastructure.Persistence.Application.Models;
 using ContractManagement.Infrastructure.Sms;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Antiforgery;
@@ -43,6 +48,9 @@ public static class InternalHost
         if (string.IsNullOrWhiteSpace(masterConn))
             throw new InvalidOperationException("Internal mode requires ConnectionStrings:MasterDatabase.");
         builder.Services.AddMasterDatabase(builder.Configuration);
+        builder.Services.AddScoped<IQuotationWorkflowStore, MasterQuotationWorkflowStore>();
+        builder.Services.AddScoped<IQuotationWorkflowService>(services =>
+            new QuotationWorkflowService(services.GetRequiredService<IQuotationWorkflowStore>()));
         builder.Services.AddScoped<InternalRepository>();
         builder.Services.AddScoped<DocumentCategories>();
         builder.Services.AddScoped<ContractHardDelete>();
@@ -146,6 +154,8 @@ public static class InternalHost
             catch (ContractManagement.Domain.Internal.DraftValidationException e) { context.Response.StatusCode = 422; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = "draft_validation", issues = e.Issues }); }
             catch (InternalAppException e) { context.Response.StatusCode = e.Status; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = e.Code }); }
             catch (ArgumentException e) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
+            catch (KeyNotFoundException e) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
+            catch (InvalidOperationException e) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
             catch (BadHttpRequestException e) { app.Logger.LogWarning(e, "Bad HTTP request: {Message}", e.Message); context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
             catch (AntiforgeryValidationException) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = "Phiên bảo vệ đã hết hạn. Tải lại trang và thử lại." }); }
             catch (DbUpdateException e) { app.Logger.LogWarning(e, "Internal database write failed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = "Dữ liệu trùng hoặc đã thay đổi. Kiểm tra rồi thử lại." }); }
@@ -168,6 +178,7 @@ public static class InternalHost
         {
             await db.ContractDocuments.AsNoTracking().Take(1).ToListAsync(ct);
             await db.Employees.AsNoTracking().Take(1).ToListAsync(ct);
+            await db.QuotationRecords.AsNoTracking().Take(1).ToListAsync(ct);
             return Results.Ok(new { status = "Ready", mode = "Internal" });
         });
         var api = app.MapGroup("/api/internal");
@@ -234,6 +245,118 @@ public static class InternalHost
             if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
             return await next(invocation);
         });
+
+        var quotations = Screen("/quotations", "Bạn không có quyền quản lý báo giá.", CatalogRules.QuotationManage)
+            .AddEndpointFilter(async (invocation, next) =>
+            {
+                var c = invocation.HttpContext;
+                if (long.TryParse(Convert.ToString(c.Request.RouteValues.GetValueOrDefault("id")), out var quotationId))
+                {
+                    var service = c.RequestServices.GetRequiredService<IQuotationWorkflowService>();
+                    var quote = await service.GetAsync(checked((int)quotationId), c.RequestAborted);
+                    await EnsureQuotationCustomerAccessAsync(c.RequestServices.GetRequiredService<MasterDbContext>(), Current(c), quote.CustomerId, c.RequestAborted);
+                }
+                return await next(invocation);
+            });
+        quotations.MapGet("/customers", async (string? search, HttpContext c, MasterDbContext db, CancellationToken ct) =>
+        {
+            var user = Current(c);
+            var customers = db.Customers.AsNoTracking().Where(customer => customer.CustomerStatus == 1
+                && (CanManageAllQuotations(user) || customer.CustomerOwnerEmployeeId == user.Id));
+            var term = search?.Trim();
+            if (!string.IsNullOrWhiteSpace(term))
+                customers = customers.Where(customer => customer.CustomerDisplayName.Contains(term)
+                    || customer.CustomerPersonalPhone.Contains(term)
+                    || (customer.CustomerEmail != null && customer.CustomerEmail.Contains(term)));
+            return Results.Ok(await customers.OrderBy(customer => customer.CustomerDisplayName).Take(50)
+                .Select(customer => new { Id = customer.CustomerId, Name = customer.CustomerDisplayName,
+                    Phone = customer.CustomerPersonalPhone, Email = customer.CustomerEmail }).ToListAsync(ct));
+        });
+        quotations.MapPost("/customers", async (CustomerInput input, HttpContext c, IInternalRepository repository,
+            ICatalogAdmin catalog, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
+        {
+            var created = await repository.CreateCustomer(input, Current(c).Id, ct);
+            if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
+            return Results.Ok(await catalog.CustomerRow(created.Id, ct));
+        });
+        quotations.MapGet("", async (HttpContext c, IQuotationWorkflowService service, MasterDbContext db, CancellationToken ct) =>
+        {
+            var rows = await service.ListAsync(ct);
+            var user = Current(c);
+            if (!CanManageAllQuotations(user))
+            {
+                var owned = await db.Customers.AsNoTracking().Where(x => x.CustomerOwnerEmployeeId == user.Id).Select(x => x.CustomerId).ToArrayAsync(ct);
+                rows = rows.Where(x => owned.Contains(x.CustomerId)).ToArray();
+            }
+            return Results.Ok(rows);
+        });
+        quotations.MapGet("/{id:int}", async (int id, IQuotationWorkflowService service, CancellationToken ct) => Results.Ok(await service.GetAsync(id, ct)));
+        quotations.MapGet("/{id:int}/versions", async (int id, IQuotationWorkflowService service, CancellationToken ct) => Results.Ok(await service.GetHistoryAsync(id, ct)));
+        quotations.MapPost("/{id:int}/contract-draft", async (int id, SaveDraftRequest input, HttpContext c,
+            IQuotationWorkflowService quotationService, InternalDraftService drafts, MasterDbContext db, CancellationToken ct) =>
+        {
+            var quote = await quotationService.GetAsync(id, ct);
+            if (quote.Status != "Accepted") throw new InternalAppException(409, "Chỉ tạo hợp đồng nháp từ báo giá đã được khách hàng đồng ý.");
+            if (!string.IsNullOrEmpty(quote.RelatedContractId)) throw new InternalAppException(409, "Báo giá này đã liên kết với một hợp đồng.");
+            var content = input.Content ?? throw new ArgumentException("Thiếu nội dung bản nháp.");
+            if (content.CustomerId != quote.CustomerId) throw new ArgumentException("Khách hàng của hợp đồng phải trùng với báo giá.");
+            // Preserve the approved commercial snapshot while letting the contract template supply its own clauses and fields.
+            content.Name = string.IsNullOrWhiteSpace(content.Name) ? quote.Title : content.Name;
+            content.Items = quote.Items.Select(item => new ContractManagement.Domain.Internal.DraftItem(
+                item.ProductId, item.Name, item.Quantity, item.UnitPrice, 0, item.DiscountAmount, item.Unit, item.TaxRate)).ToList();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var draft = await drafts.Save(null, input with { Content = content }, Current(c), ct);
+            db.QuotationContractOrigins.Add(new QuotationContractOrigin
+            {
+                QuotationVersionId = quote.VersionId,
+                ContractId = draft.Id,
+                CreatedAtUtc = DateTime.UtcNow,
+                TermsSnapshot = quote.TermsAndConditions
+            });
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return Results.Ok(draft);
+        });
+        quotations.MapPost("", async (SaveQuotationRequest input, HttpContext c, MasterDbContext db, IQuotationWorkflowService service, CancellationToken ct) =>
+        {
+            await EnsureQuotationCustomerAccessAsync(db, Current(c), input.CustomerId, ct);
+            return Results.Ok(await service.CreateAsync(input, Current(c).Id, ct));
+        });
+        quotations.MapPut("/{id:int}", async (int id, SaveQuotationRequest input, IQuotationWorkflowService service, CancellationToken ct) =>
+            Results.Ok(await service.UpdateDraftAsync(id, input, ct)));
+        quotations.MapPost("/{id:int}/duplicate", async (int id, HttpContext c, IQuotationWorkflowService service, CancellationToken ct) =>
+            Results.Ok(await service.DuplicateAsync(id, Current(c).Id, ct)));
+        quotations.MapPost("/{id:int}/versions", async (int id, HttpContext c, IQuotationWorkflowService service, CancellationToken ct) =>
+            Results.Ok(await service.CreateVersionAsync(id, Current(c).Id, ct)));
+        quotations.MapDelete("/{id:int}", async (int id, IQuotationWorkflowService service, CancellationToken ct) =>
+        { await service.DeleteDraftAsync(id, ct); return Results.NoContent(); });
+        quotations.MapPost("/{id:int}/send", async (int id, ShareQuotationRequest input, HttpContext c, IQuotationWorkflowService service, MasterDbContext db, IEmailTransport email, IConfiguration config, ILoggerFactory loggerFactory, CancellationToken ct) =>
+            await DeliverQuotationAsync(id, await service.SendAsync(id, input, ct), c, service, db, email, config, loggerFactory, ct));
+        quotations.MapPost("/{id:int}/send/retry", async (int id, HttpContext c, IQuotationWorkflowService service, MasterDbContext db, IEmailTransport email, IConfiguration config, ILoggerFactory loggerFactory, CancellationToken ct) =>
+            await DeliverQuotationAsync(id, await service.RetrySendAsync(id, ct), c, service, db, email, config, loggerFactory, ct));
+        quotations.MapPost("/{id:int}/revoke", async (int id, IQuotationWorkflowService service, CancellationToken ct) =>
+        { await service.RevokeAsync(id, ct); return Results.NoContent(); });
+        quotations.MapGet("/{id:int}/export/docx", async (int id, IQuotationWorkflowService service, CancellationToken ct) =>
+            Results.File(await service.ExportDocxAsync(id, ct), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"quotation-{id}.docx"));
+        quotations.MapGet("/{id:int}/export/xlsx", async (int id, IQuotationWorkflowService service, CancellationToken ct) =>
+            Results.File(await service.ExportXlsxAsync(id, ct), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"quotation-{id}.xlsx"));
+
+        async Task<IResult> GetPublicQuotation(string token, HttpContext c, IQuotationWorkflowService service, CancellationToken ct)
+        {
+            SetQuotationPrivateHeaders(c);
+            return Results.Ok(await service.GetPublicAsync(token, ct));
+        }
+        async Task<IResult> RespondToPublicQuotation(string token, QuotationResponseRequest input, HttpContext c, IQuotationWorkflowService service, CancellationToken ct)
+        {
+            SetQuotationPrivateHeaders(c);
+            await service.RespondAsync(token, input, ct);
+            return Results.NoContent();
+        }
+        app.MapGet("/public/quotations/{token}", GetPublicQuotation);
+        app.MapGet("/api/public/quotations/{token}", GetPublicQuotation);
+        app.MapPost("/public/quotations/{token}/response", RespondToPublicQuotation).RequireRateLimiting("public-signing");
+        app.MapPost("/api/public/quotations/{token}/response", RespondToPublicQuotation).RequireRateLimiting("public-signing");
+
         // Sale (customer.manage) sees and manages the customers they look after; Hành chính and Ban Giám Đốc
         // (customer.manage.all) every customer, and they choose who looks after it (016-customer-owner.sql).
         var crm = Screen("/crm", "Bạn không có quyền quản lý khách hàng.", CatalogRules.CustomerManage, CatalogRules.CustomerManageAll);
@@ -666,6 +789,68 @@ public static class InternalHost
         await app.RunAsync();
     }
     private static InternalUser Current(HttpContext c) => (InternalUser)c.Items[UserKey]!;
+    private static void SetQuotationPrivateHeaders(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store, no-cache";
+        context.Response.Headers.Pragma = "no-cache";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    }
+
+    private static bool CanManageAllQuotations(InternalUser user) => user.CanManageAll
+        || user.Username == "sysadmin"
+        || user.Permissions.Contains(CatalogRules.CustomerManageAll);
+
+    private static async Task EnsureQuotationCustomerAccessAsync(MasterDbContext db, InternalUser user, long customerId, CancellationToken cancellationToken)
+    {
+        var accessible = await db.Customers.AsNoTracking().AnyAsync(customer => customer.CustomerId == customerId
+            && (CanManageAllQuotations(user) || customer.CustomerOwnerEmployeeId == user.Id), cancellationToken);
+        if (!accessible) throw new KeyNotFoundException("Không tìm thấy khách hàng hoặc bạn không có quyền truy cập báo giá này.");
+    }
+
+    private static async Task<IResult> DeliverQuotationAsync(
+        int id, QuotationShareResponse share, HttpContext context, IQuotationWorkflowService service,
+        MasterDbContext db, IEmailTransport email, IConfiguration configuration,
+        ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+    {
+        var logger = loggerFactory.CreateLogger("InternalQuotationDelivery");
+        var publicBase = (configuration["Quotation:PublicBaseUrl"]
+            ?? configuration["AccountRecovery:TenantFrontendBaseUrl"]
+            ?? $"{context.Request.Scheme}://{context.Request.Host}").TrimEnd('/');
+        var link = $"{publicBase}/public/quotations/{Uri.EscapeDataString(share.AccessUrl)}";
+        var quotation = await service.GetAsync(id, cancellationToken);
+        var address = await db.Customers.AsNoTracking().Where(x => x.CustomerId == quotation.CustomerId)
+            .Select(x => x.CustomerEmail).SingleOrDefaultAsync(cancellationToken);
+        var delivered = false;
+        string? deliveryError = null;
+        if (!string.IsNullOrWhiteSpace(address))
+        {
+            try
+            {
+                var safeTitle = System.Net.WebUtility.HtmlEncode(quotation.Title);
+                var safeLink = System.Net.WebUtility.HtmlEncode(link);
+                var message = new EmailMessage(address, $"Báo giá {quotation.Number} từ ConTrack",
+                    $"Kính gửi Quý khách,\n\nMời Quý khách xem báo giá {quotation.Number} ({quotation.Title}) tại: {link}\nLiên kết có hiệu lực đến {share.ExpiresAtUtc:dd/MM/yyyy HH:mm} UTC.\n\nViệc đồng ý báo giá không thay thế chữ ký hợp đồng.",
+                    $"<p>Kính gửi Quý khách,</p><p>Mời Quý khách xem báo giá <strong>{safeTitle}</strong> tại liên kết riêng dưới đây:</p><p><a href=\"{safeLink}\">Xem báo giá {System.Net.WebUtility.HtmlEncode(quotation.Number)}</a></p><p>Liên kết có hiệu lực đến {share.ExpiresAtUtc:dd/MM/yyyy HH:mm} UTC.</p><p>Việc đồng ý báo giá không thay thế chữ ký hợp đồng.</p>");
+                await email.SendAsync(message, cancellationToken);
+                delivered = true;
+            }
+            catch (Exception exception)
+            {
+                deliveryError = exception.Message;
+                logger.LogWarning(exception, "Internal quotation email delivery failed for quotation {QuotationId}", id);
+            }
+        }
+        else deliveryError = "Khách hàng chưa có email trong hồ sơ.";
+
+        await service.RecordDeliveryAsync(share.AccessUrl, delivered, deliveryError, cancellationToken);
+        return Results.Ok(share with
+        {
+            AccessUrl = link,
+            DeliveryStatus = delivered ? "Delivered" : "Failed",
+            DeliveryError = deliveryError
+        });
+    }
+
     private static (int Id, string Name) TicketActor(HttpContext c) { var user = Current(c); return (CustomerPortalEndpoints.TicketId(user.Id), user.Name); }
     /// <summary>Assigning, closing, replying to the customer and changing status are the department head's (main's workflow; the service relies on the UI for assign).</summary>
     private static (int Id, string Name) TicketManager(HttpContext c) =>

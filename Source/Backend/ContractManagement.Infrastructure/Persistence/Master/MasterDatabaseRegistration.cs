@@ -36,6 +36,7 @@ internal sealed class MasterDatabaseHealthCheck(MasterDbContext db) : IHealthChe
             await db.ContractDocuments.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Employees.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Tenants.AsNoTracking().Take(1).ToListAsync(cancellationToken);
+            await db.QuotationRecords.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             return HealthCheckResult.Healthy();
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

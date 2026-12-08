@@ -50,6 +50,7 @@ import {
   getContractTypeLabel,
   getContractDirectionLabel,
   getContractCounterpartyLabel,
+  type QuotationOriginResponse,
   UpdateContractDraftRequest,
   ContractTermKind,
 } from "@/services/contract-api";
@@ -192,6 +193,16 @@ export default function ContractDetailPage() {
   const hasAnyUnsavedChanges = hasUnsavedChanges || hasUnsavedAppendixChanges;
   const [knownCustomerAccessLink, setKnownCustomerAccessLink] =
     useState<KnownCustomerAccessLink | null>(null);
+  const [quotationOrigin, setQuotationOrigin] = useState<QuotationOriginResponse | null>(null);
+
+  useEffect(() => {
+    if (!currentPermissions?.includes(RBAC_PERMISSIONS.quotationManage)) return;
+    let active = true;
+    contractApi.getQuotationOrigin(Number(params.id)).then((origin) => {
+      if (active) setQuotationOrigin(origin);
+    }).catch(() => { if (active) setQuotationOrigin(null); });
+    return () => { active = false; };
+  }, [currentPermissions, params.id]);
 
   useEffect(() => {
     let isMounted = true;
@@ -941,6 +952,11 @@ export default function ContractDetailPage() {
             <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
               {contract.contractName}
             </p>
+            {quotationOrigin && (
+              <Link className="mt-2 inline-flex text-sm font-medium text-primary hover:underline" href={`/quotations/${quotationOrigin.id}`}>
+                Báo giá nguồn {quotationOrigin.number} · phiên bản {quotationOrigin.versionNumber}
+              </Link>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">

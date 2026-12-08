@@ -38,6 +38,10 @@ namespace ContractManagement.API.Domains.DTOs.Requests.Contract
         [Range(1, int.MaxValue)]
         public int? ParentContractId { get; set; }
 
+        /// <summary>Set only when creating a draft from an accepted quotation version.</summary>
+        [Range(1, int.MaxValue)]
+        public int? SourceQuotationVersionId { get; set; }
+
         [Required]
         [MaxLength(1000)]
         public string ContractName { get; set; } = string.Empty;

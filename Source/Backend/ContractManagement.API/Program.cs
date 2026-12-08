@@ -327,6 +327,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IQuotationService,
     QuotationService>();
+builder.Services.AddScoped<IQuotationWorkflowService, QuotationWorkflowService>();
 
 builder.Services.AddScoped<
     IFileStorageService,

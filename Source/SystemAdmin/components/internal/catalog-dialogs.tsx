@@ -29,7 +29,9 @@ function useSave<T>(onSaved: (result: T) => void) {
   return { busy, error, save };
 }
 
-export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: CustomerRow | null; onClose: () => void; onSaved: (row: CustomerRow) => void }) {
+export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/crm/customers" }: {
+  customer: CustomerRow | null; onClose: () => void; onSaved: (row: CustomerRow) => void; createUrl?: string;
+}) {
   const [name, setName] = useState(customer?.name ?? ""); const [phone, setPhone] = useState(customer?.phone ?? ""); const [email, setEmail] = useState(customer?.email ?? "");
   const [address, setAddress] = useState(customer?.address ?? ""); const [tax, setTax] = useState(customer?.taxIdentifier ?? "");
   const [createForm, setCreateForm] = useState(newCustomer);
@@ -41,7 +43,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   return <FormDialog title={creating ? "Thêm khách hàng" : `Sửa ${customer.name}`} busy={busy} error={error} ready={ready} submit={creating ? "Thêm khách hàng" : "Lưu thay đổi"} onClose={onClose}
     description={creating ? "Khách dùng số điện thoại này để đăng nhập cổng khách hàng. Có email thì khách nhận thư mời kèm nút đặt mật khẩu." : "Đổi số điện thoại hoặc email thì khách phải xác minh lại ở lần đăng nhập kế tiếp."}
     onSubmit={() => void save(() => creating
-      ? internalApi<CustomerRow>("/crm/customers", "POST", createForm)
+      ? internalApi<CustomerRow>(createUrl, "POST", createForm)
       : internalApi<CustomerRow>(`/crm/customers/${customer.id}`, "PUT", { name, phone, email, address, taxIdentifier: tax }))}>
     {creating ? <CustomerCreateFields value={createForm} onChange={setCreateForm} busy={busy}/> : <div className="grid gap-4 sm:grid-cols-2">
       <label className={`${field} sm:col-span-2`}>Tên khách hàng *<Input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>

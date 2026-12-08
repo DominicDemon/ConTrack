@@ -14,6 +14,9 @@ import {
   DollarSign,
   Clock,
   Users,
+  Copy,
+  Send,
+  Link2Off,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -79,6 +82,38 @@ export default function QuotationListPage() {
   const handleView = (id: number) => {
     setLoadingId(id);
     router.push(`/quotations/${id}`);
+  };
+
+  const handleDuplicate = async (id: number) => {
+    try {
+      const quotation = await quotationApi.duplicate(id);
+      toast.success("Đã nhân bản báo giá thành bản nháp mới.");
+      router.push(`/quotations/${quotation.id}`);
+    } catch {
+      toast.error("Không thể nhân bản báo giá.");
+    }
+  };
+
+  const handleShare = async (id: number) => {
+    try {
+      const { accessUrl, deliveryStatus } = await quotationApi.share(id);
+      await navigator.clipboard.writeText(accessUrl);
+      if (deliveryStatus === "Delivered") toast.success("Đã gửi email cho khách và sao chép liên kết.");
+      else toast.error("Email chưa gửi được; liên kết đã sao chép để bạn gửi thủ công.");
+    } catch {
+      toast.error("Không thể tạo liên kết chia sẻ.");
+    }
+  };
+
+  const handleRevoke = async (id: number) => {
+    try {
+      await quotationApi.revoke(id);
+      toast.success("Đã thu hồi liên kết của phiên bản hiện tại.");
+      const values = await quotationApi.getAll();
+      setQuotations(values);
+    } catch {
+      toast.error("Không thể thu hồi liên kết báo giá.");
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -227,11 +262,27 @@ export default function QuotationListPage() {
               isLoading={loadingId === item.quotationId}
               menuItems={[
                 {
+                  label: "Nhân bản báo giá",
+                  icon: <Copy className="w-4 h-4" />,
+                  onClick: () => void handleDuplicate(item.quotationId),
+                },
+                ...(item.quatationStatus === "Draft" ? [{
+                  label: "Tạo liên kết gửi khách",
+                  icon: <Send className="w-4 h-4" />,
+                  onClick: () => void handleShare(item.quotationId),
+                }] : []),
+                ...(["Sent", "Viewed"].includes(item.quatationStatus) ? [{
+                  label: "Thu hồi liên kết",
+                  icon: <Link2Off className="w-4 h-4" />,
+                  isDestructive: true,
+                  onClick: () => void handleRevoke(item.quotationId),
+                }] : []),
+                ...(item.quatationStatus === "Draft" ? [{
                   label: "Xóa báo giá",
                   icon: <Trash2 className="w-4 h-4" />,
                   isDestructive: true,
                   onClick: () => setDeleteId(item.quotationId),
-                },
+                }] : []),
               ]}
             />
           );
@@ -243,10 +294,12 @@ export default function QuotationListPage() {
 
   const QUOTATION_STATUS_OPTIONS = [
     { label: "Tất cả trạng thái", value: "All" },
-    { label: "Đã duyệt", value: "Approved" },
+    { label: "Đã đồng ý", value: "Accepted" },
     { label: "Từ chối", value: "Rejected" },
     { label: "Bản nháp", value: "Draft" },
+    { label: "Đã xem", value: "Viewed" },
     { label: "Đã gửi", value: "Sent" },
+    { label: "Hết hạn", value: "Expired" },
   ];
   const CustomFilters = (
     <>
@@ -263,7 +316,7 @@ export default function QuotationListPage() {
 
   const totalQuotations = quotations.length;
   const pendingCount = quotations.filter(
-    (q) => q.quatationStatus === "Pending",
+    (q) => ["Sent", "Viewed"].includes(q.quatationStatus),
   ).length;
   const totalValue = quotations.reduce(
     (acc, curr) => acc + (curr.totalAmount || 0),
@@ -308,7 +361,7 @@ export default function QuotationListPage() {
               Quản lý, theo dõi trạng thái và tạo các báo giá gửi cho đối tác.
             </p>
           </div>
-          <Button className="shadow-sm">
+          <Button className="shadow-sm" onClick={() => router.push("/quotations/new")}>
             <FileText className="w-4 h-4 mr-2" /> Tạo báo giá mới
           </Button>
         </div>
@@ -392,7 +445,7 @@ export default function QuotationListPage() {
           onClose={() => setDeleteId(null)}
           onConfirm={handleDeleteConfirm}
           title="Xác nhận xóa báo giá"
-          description="Bạn có chắc chắn muốn xóa báo giá này không? Hành động này không thể hoàn tác và toàn bộ dữ liệu sẽ bị xóa khỏi hệ thống."
+          description="Bản Nháp hiện tại sẽ bị xóa. Nếu báo giá có phiên bản trước, lịch sử được giữ nguyên và bản gần nhất sẽ trở thành hiện hành. Nếu đây là phiên bản duy nhất, toàn bộ báo giá sẽ bị xóa."
           icon={<Trash2 className="w-5 h-5" />}
           confirmText="Xóa báo giá"
           variant="destructive"

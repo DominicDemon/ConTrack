@@ -1028,6 +1028,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     [
         // "STT" / "TT": the row number, filled 1, 2, 3… by FillItemsTotals; never read into an item.
         ("no", new(@"^(stt|tt|số\s*tt)\.?$", Vi)),
+        // "Thành tiền sau VAT" / "Tổng tiền (gồm VAT)": before "amount", which "Thành tiền" would also match.
+        ("amountAfterVat", new(@"(sau|gồm)\s*(thuế|vat)", Vi)),
         ("quantity", new(@"số\s*lượng|^sl\b", Vi)), ("price", new(@"đơn\s*giá", Vi)), ("amount", new(@"thành\s*tiền", Vi)),
         ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
         ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
@@ -1166,9 +1168,16 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 number++;
                 if (table.Columns.TryGetValue("no", out var noAt) && CellAt(row, noAt) is { } noCell && noAt != table.Columns["name"])
                     SetCellText(noCell, number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                if (ParseAmount(table.Read(row, "price")) is null || table.AmountCell(row) is not { } cell) continue;
+                // A row without a price keeps its own words ("Miễn phí").
+                if (ParseAmount(table.Read(row, "price")) is not { } price) continue;
                 var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(row, "quantity")) ?? 1), 1, 1_000_000);
-                SetCellText(cell, Money(InternalDraftPolicy.Round(quantity * Math.Round(ParseAmount(table.Read(row, "price"))!.Value, 2))));
+                if (table.AmountCell(row) is { } cell) SetCellText(cell, Money(InternalDraftPolicy.Round(quantity * Math.Round(price, 2))));
+                // The items were read from these named rows in this order, so item n is the n-th named row.
+                if (table.Columns.TryGetValue("amountAfterVat", out var afterAt) && CellAt(row, afterAt) is { } afterCell && number <= content.Items.Count)
+                {
+                    var (line, reduction, vat) = InternalDraftPolicy.LineAmounts(content.Items[number - 1], content.VatPercent);
+                    SetCellText(afterCell, Money(line - reduction + vat));
+                }
             }
             var totals = content.Totals;
             var words = ContractManagement.Domains.Services.Contract.VietnameseMoneyTextFormatter.Format(totals.Total, "VND");

@@ -87,6 +87,17 @@ public static class InternalDraftPolicy
 
     public static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// One line's money: quantity × price, its discount and its VAT on the discounted amount. A line without its own VAT uses
+    /// <paramref name="contractVat"/>. Its amount after VAT is Line − Reduction + Vat.
+    /// </summary>
+    public static (decimal Line, decimal Reduction, decimal Vat) LineAmounts(DraftItem item, decimal contractVat)
+    {
+        var line = Round(item.Quantity * item.UnitPrice);
+        var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
+        return (line, reduction, Round((line - reduction) * (item.VatPercent ?? contractVat) / 100));
+    }
+
     public static DraftContent Prepare(DraftContent input, TemplateDefinition template, bool forPreview = false)
     {
         input.Name = Text(input.Name, 1000);
@@ -123,12 +134,9 @@ public static class InternalDraftPolicy
                 || (item.DiscountPercent > 0 && item.DiscountAmount > 0)
                 || item.VatPercent is < 0 or > 100 || (item.VatPercent is decimal rate && Round(rate) != rate))
                 throw new ArgumentException("Hạng mục không hợp lệ: số lượng là số nguyên từ 1, chỉ dùng một hình thức giảm giá cho mỗi dòng.");
-            var line = Round(item.Quantity * item.UnitPrice);
-            var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
+            var (line, reduction, lineVat) = LineAmounts(item, input.VatPercent);
             if (reduction > line) throw new ArgumentException("Giảm giá không được lớn hơn giá trị dòng.");
-            subtotal += line; discount += reduction;
-            // A line without its own VAT uses the contract's rate.
-            vat += Round((line - reduction) * (item.VatPercent ?? input.VatPercent) / 100);
+            subtotal += line; discount += reduction; vat += lineVat;
             var unit = Text(item.Unit, 50);
             return item with { Name = name, Unit = unit.Length == 0 ? null : unit };
         }).ToList();

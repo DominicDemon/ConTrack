@@ -110,6 +110,29 @@ public class WordItemsTableTests
         Assert.Equal("124.000", rows[4][^1]);
     }
 
+    [Fact]
+    public void Fills_each_line_amount_after_its_own_VAT()
+    {
+        var bytes = Contract(
+            Row("Hạng mục", "Số lượng", "Đơn giá", "VAT", "Thành tiền", "Thành tiền sau VAT"),
+            Row("Phần mềm", "2", "1.000.000", "8%", "", ""),
+            Row("Đào tạo", "1", "500.000", "/", "", ""),
+            Row("Bảo trì", "1", "300.000", "", "", ""),
+            Row("Thuế VAT (10%)", "", "", "", "", ""),
+            Row("Tổng cộng", "", "", "", "", ""));
+
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        var prepared = InternalDraftPolicy.Prepare(new DraftContent { TemplateId = 1, Items = items, VatPercent = rate },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, prepared));
+
+        Assert.Equal(["2.000.000", "2.160.000"], rows[1][4..]);   // 8% of its own
+        Assert.Equal(["500.000", "500.000"], rows[2][4..]);       // not taxed
+        Assert.Equal(["300.000", "330.000"], rows[3][4..]);       // the 10% of the VAT row
+        Assert.Equal("190.000", rows[4][4]);
+        Assert.Equal("2.990.000", rows[5][4]);                    // = 2.160.000 + 500.000 + 330.000
+    }
+
     [Theory]
     [InlineData("/", 0)]
     [InlineData(" KCT ", 0)]

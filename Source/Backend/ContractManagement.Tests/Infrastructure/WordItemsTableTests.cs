@@ -67,6 +67,133 @@ public class WordItemsTableTests
         Assert.StartsWith("Bằng chữ: Mười tám triệu", rows[5][0]);
     }
 
+    [Fact]
+    public void Numbers_the_STT_column_of_named_rows_and_never_reads_it_as_an_item()
+    {
+        var bytes = Contract(
+            Row("STT", "Mô tả", "Số lượng", "Đơn giá", "Thành tiền"),
+            Row("", "Phần mềm", "1", "1.000.000", ""),
+            Row("7", "", "", "", ""),
+            Row("abc", "Đào tạo", "2", "500.000", ""),
+            Row("Tổng cộng", "", "", "", ""));
+
+        var (items, _) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal(["Phần mềm", "Đào tạo"], items.Select(i => i.Name));
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, new DraftContent { Items = items, Totals = new(2_000_000, 0, 200_000, 2_200_000) }));
+        Assert.Equal("1", rows[1][0]);
+        Assert.Equal("7", rows[2][0]);
+        Assert.Equal("2", rows[3][0]);
+    }
+
+    [Fact]
+    public void A_line_with_VAT_slash_is_not_taxed_and_keeps_its_slash()
+    {
+        var bytes = Contract(
+            Row("Hạng mục", "Số lượng", "Đơn giá", "VAT (%)", "Thành tiền"),
+            Row("Phần mềm", "1", "1.000.000", "10", ""),
+            Row("Đào tạo", "1", "500.000", "/", ""),
+            Row("Bảo trì", "1", "300.000", "", ""),
+            Row("Thuế VAT (8%)", "", "", "", ""),
+            Row("Tổng cộng", "", "", "", ""));
+
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal([10m, 0m, null], items.Select(i => i.VatPercent));
+        Assert.Equal([null, true, null], items.Select(i => i.VatExempt));
+        Assert.Equal(["10%", "/", "8%"], items.Select(i => InternalDraftPolicy.VatText(i, 8)));
+
+        var content = new DraftContent { TemplateId = 1, Items = items, VatPercent = rate };
+        // Đào tạo is not taxed; Bảo trì, with no own VAT, takes the 8% of the VAT row: 100.000 + 0 + 24.000.
+        var prepared = InternalDraftPolicy.Prepare(content, new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+        Assert.Equal(124_000, prepared.Totals.Vat);
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, prepared));
+        Assert.Equal("/", rows[2][3]);
+        Assert.Equal("124.000", rows[4][^1]);
+    }
+
+    [Fact]
+    public void Fills_each_line_amount_after_its_own_VAT()
+    {
+        var bytes = Contract(
+            Row("Hạng mục", "Số lượng", "Đơn giá", "VAT", "Thành tiền", "Thành tiền sau VAT"),
+            Row("Phần mềm", "2", "1.000.000", "8%", "", ""),
+            Row("Đào tạo", "1", "500.000", "/", "", ""),
+            Row("Bảo trì", "1", "300.000", "", "", ""),
+            Row("Thuế VAT (10%)", "", "", "", "", ""),
+            Row("Tổng cộng", "", "", "", "", ""));
+
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        var prepared = InternalDraftPolicy.Prepare(new DraftContent { TemplateId = 1, Items = items, VatPercent = rate },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, prepared));
+
+        Assert.Equal(["2.000.000", "2.160.000"], rows[1][4..]);   // 8% of its own
+        Assert.Equal(["500.000", "500.000"], rows[2][4..]);       // not taxed
+        Assert.Equal(["300.000", "330.000"], rows[3][4..]);       // the 10% of the VAT row
+        Assert.Equal("190.000", rows[4][4]);
+        Assert.Equal(["", "2.990.000"], rows[5][4..]);            // the total goes under "after VAT": 2.160.000 + 500.000 + 330.000
+    }
+
+    private static byte[] Discounted(string first, string second) => Contract(
+        Row("Hạng mục", "Số lượng", "Đơn giá", "Giảm giá", "Thành tiền", "Thành tiền sau VAT"),
+        Row("Phần mềm", "1", "10.000.000", first, "", ""),
+        Row("Đào tạo", "2", "1.000.000", second, "", ""),
+        Row("Cộng", "", "", "", "", ""),
+        Row("Chiết khấu", "", "", "", "", ""),
+        Row("Thuế VAT (10%)", "", "", "", "", ""),
+        Row("Tổng cộng", "", "", "", "", ""));
+
+    [Fact]
+    public void Reads_a_discount_column_and_taxes_the_discounted_amount()
+    {
+        var bytes = Discounted("10%", "500.000");
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal((10m, 0m), (items[0].DiscountPercent, items[0].DiscountAmount));
+        Assert.Equal((0m, 500_000m), (items[1].DiscountPercent, items[1].DiscountAmount));
+
+        var prepared = InternalDraftPolicy.Prepare(new DraftContent { TemplateId = 1, Items = items, VatPercent = rate },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+        // 12.000.000 − (1.000.000 + 500.000) = 10.500.000; VAT 10% on it = 1.050.000.
+        Assert.Equal(new DraftTotals(12_000_000, 1_500_000, 1_050_000, 11_550_000), prepared.Totals);
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, prepared));
+        Assert.Equal(["10.000.000", "9.900.000"], rows[1][4..]);  // (10.000.000 − 1.000.000) + 10%
+        Assert.Equal(["2.000.000", "1.650.000"], rows[2][4..]);   // (2.000.000 − 500.000) + 10%
+        Assert.Equal("10.500.000", rows[3][4]);                   // Cộng, after the discount
+        Assert.Equal("1.500.000", rows[4][4]);                    // Chiết khấu
+        Assert.Equal("1.050.000", rows[5][4]);
+        Assert.Equal(["", "11.550.000"], rows[6][4..]);
+        Assert.Equal("10%", rows[1][3]);                          // what was typed stays
+    }
+
+    [Fact]
+    public void A_discount_larger_than_its_line_is_refused() =>
+        Assert.Throws<ArgumentException>(() => InternalDraftPolicy.Prepare(
+            new DraftContent { TemplateId = 1, Items = InternalWordDocument.ReadItemsTable(Discounted("", "3.000.000"), 10)!.Value.Items, VatPercent = 10 },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true));
+
+    [Fact]
+    public void A_line_not_taxed_has_no_VAT_whatever_its_rate_and_keeps_the_flag_in_JSON()
+    {
+        // Typed in the form: not taxed, with a stale 10% left over from before.
+        var content = new DraftContent { TemplateId = 1, VatPercent = 8, Items = [new(null, "Đào tạo", 1, 500_000, 0, 0, null, 10, true), new(null, "Phần mềm", 1, 1_000_000, 0, 0)] };
+        var prepared = InternalDraftPolicy.Prepare(content, new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+
+        Assert.Equal(80_000, prepared.Totals.Vat);
+        Assert.Equal((0m, true), (prepared.Items[0].VatPercent, prepared.Items[0].VatExempt));
+        var json = System.Text.Json.JsonSerializer.Serialize(prepared.Items, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.Contains("\"vatExempt\":true", json);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "vatExempt"));
+    }
+
+    [Theory]
+    [InlineData("/", 0)]
+    [InlineData(" KCT ", 0)]
+    [InlineData("Không chịu thuế", 0)]
+    [InlineData("8%", 8)]
+    public void Reads_a_line_VAT(string text, decimal expected) => Assert.Equal(expected, InternalWordDocument.ParseVat(text));
+
     [Theory]
     [InlineData("8.000.000", 8_000_000)]
     [InlineData("16,000,000", 16_000_000)]
@@ -75,6 +202,14 @@ public class WordItemsTableTests
     [InlineData("500.000 VNĐ", 500_000)]
     public void Parses_amounts_as_contracts_write_them(string text, decimal expected) =>
         Assert.Equal(expected, InternalWordDocument.ParseAmount(text));
+
+    [Fact]
+    public void Tells_whether_a_file_has_an_items_table_and_counts_its_fields()
+    {
+        Assert.True(InternalWordDocument.HasItemsTable(Screenshot()));
+        Assert.False(InternalWordDocument.HasItemsTable(Contract(Row("Bên A", "Bên B"))));
+        Assert.Equal(2, InternalWordDocument.PlaceholderPattern.Count("Bên A: {{CUSTOMER_COMPANY}}, ngày {{EFFECTIVE_DATE}}, {{sai}}"));
+    }
 
     [Fact]
     public void A_file_without_an_items_table_has_no_items_and_is_left_alone()

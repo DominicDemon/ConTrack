@@ -248,7 +248,8 @@ public sealed class CustomerSigningService(
         var placement = new PdfSignaturePlacement(signer.ContractElectronicPagenumber ?? 1,
             signer.ContractElectronicPositionx ?? 50, signer.ContractElectronicPositiony ?? 680,
             signer.ContractElectronicWidth ?? 190, signer.ContractElectronicHeight ?? 54);
-        var signed = signatures.StampSignature(source, png, placement);
+        // As the company's: every signature block of the customer in the file (contract, appendix printed with it) is signed.
+        var signed = InternalSigningService.StampAll(signatures, source, png, InternalSigningService.CustomerLabel, placement);
         var signedKey = $"{link.ContractDocumentId}-{link.ContractVersionId}-final-{Guid.NewGuid():N}.pdf";
         await storage.WriteAsync(Path.Combine(root, signedKey), signed, ct);
         try

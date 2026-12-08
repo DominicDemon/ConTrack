@@ -30,8 +30,13 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (blocks.Sum(b => b.Text.Length) > 100000 || blocks.Count > 2000) throw new ArgumentException("Mẫu quá lớn để chỉnh sửa.");
         // A signed normalization receipt prevents replacing the converted document with an unrelated file.
         var receipt = new Receipt(actor, input.FileName, Hash(InternalWordDocument.Decode(input.Base64)), Hash(document), DateTime.UtcNow.AddHours(8));
+        // A file that opens but does not work as a template is accepted; the editor warns so it is fixed before activation.
         return new(Path.GetFileNameWithoutExtension(input.FileName), Convert.ToBase64String(document), blocks, CoreFields.ToList())
-        { SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)) };
+        {
+            SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)),
+            PlaceholderCount = blocks.Sum(b => InternalWordDocument.PlaceholderPattern.Count(b.Text)),
+            HasItemsTable = InternalWordDocument.HasItemsTable(document),
+        };
     }
 
     private Receipt ReadReceipt(string token, long actor)
@@ -528,11 +533,9 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             // The items as one line each, so a payment or value clause can name what is bought.
             ["ITEM_LIST"] = string.Join("; ", content.Items.Select((item, i) =>
             {
-                var line = InternalDraftPolicy.Round(item.Quantity * item.UnitPrice);
-                var reduction = item.DiscountPercent > 0 ? InternalDraftPolicy.Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
-                var rate = item.VatPercent ?? content.VatPercent;
-                var total = line - reduction + InternalDraftPolicy.Round((line - reduction) * rate / 100);
-                return $"{i + 1}. {item.Name}: {item.Quantity.ToString("0", culture)} {item.Unit ?? ""} × {Money(item.UnitPrice)} VND, VAT {rate.ToString("0.##", culture)}%, thành tiền {Money(total)} VND".Replace("  ", " ");
+                var (line, reduction, vat) = InternalDraftPolicy.LineAmounts(item, content.VatPercent);
+                var vatText = item.VatExempt == true ? "không chịu thuế" : "VAT " + InternalDraftPolicy.VatText(item, content.VatPercent);
+                return $"{i + 1}. {item.Name}: {item.Quantity.ToString("0", culture)} {item.Unit ?? ""} × {Money(item.UnitPrice)} VND, {vatText}, thành tiền {Money(line - reduction + vat)} VND".Replace("  ", " ");
             })),
             ["PAYMENT_SCHEDULE"] = string.Join("; ", content.Milestones.Select(m =>
                 legacy ? $"{m.Title}: {Money(m.Amount)}"

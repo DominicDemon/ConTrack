@@ -21,7 +21,6 @@ export type NavItem = { label: string; icon: LucideIcon; href: string; permissio
 
 /** Order follows the departments: Ban Giám Đốc, Kinh doanh, Kỹ thuật, Kế toán, Hành chính - Pháp chế (005-department-roles.sql). */
 export const NAV_ITEMS: NavItem[] = [
-  { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["quotation.manage"] },
   { label: "Tổng quan", icon: LayoutDashboard, href: "/workspace", permissions: [] },
   { label: "Quản lý văn bản", icon: Files, href: "/workspace/templates", permissions: ["template.manage"] },
   { label: "Loại văn bản", icon: Files, href: "/workspace/document-categories", permissions: ["template.manage"] },
@@ -38,6 +37,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Quản lý key", icon: KeyRound, href: "/workspace/encryption-keys", permissions: ["system.encryption_key.manage"] },
   { label: "Khách hàng", icon: Contact, href: "/workspace/customers", permissions: ["customer.manage", "customer.manage.all"] },
   { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] },
+  { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["quotation.manage"] },
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 

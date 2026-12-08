@@ -17,7 +17,7 @@ public sealed record TemplateDefinition(long Id, string Name, string Revision, b
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRule? Rule = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractFormat? PrintFormat = null);
 public sealed record DraftItem(long? ProductId, string Name, decimal Quantity, decimal UnitPrice,
-    decimal DiscountPercent, decimal DiscountAmount);
+    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null);
 public sealed record DraftTotals(decimal Subtotal, decimal Discount, decimal Vat, decimal Total);
 public sealed class DraftContent
 {

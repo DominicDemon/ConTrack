@@ -1069,6 +1069,10 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         return decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
     }
 
+    private static readonly Regex VatExempt = new(@"^(/|-|–|kct|không\s*chịu\s*thuế)$", Vi);
+    /// <summary>A line's own VAT: "/" (or "KCT", "-") is not taxed, so 0, not the contract's rate; null when the cell is empty or unreadable.</summary>
+    internal static decimal? ParseVat(string text) => VatExempt.IsMatch(text.Trim()) ? 0 : ParseAmount(text);
+
     private sealed record ItemsTable(Dictionary<string, int> Columns, List<TableRow> ItemRows, List<TableRow> SummaryRows)
     {
         public string Read(TableRow row, string kind) => Columns.TryGetValue(kind, out var at) && CellAt(row, at) is { } cell ? CellText(cell) : "";
@@ -1121,7 +1125,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         {
             var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(r.row, "quantity")) ?? 1), 1, 1_000_000);
             var price = Math.Round(ParseAmount(table.Read(r.row, "price")) ?? 0, 2);
-            var vat = hasVat ? ParseAmount(table.Read(r.row, "vat")) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
+            var vat = hasVat ? ParseVat(table.Read(r.row, "vat")) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
             var unit = table.Read(r.row, "unit");
             return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, 0, 0,
                 unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat);

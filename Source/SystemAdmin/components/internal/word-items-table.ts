@@ -50,6 +50,11 @@ export function parseAmount(text: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** A line's own VAT: "/" (or "KCT", "-") is not taxed, so 0, not the contract's rate; null when empty or unreadable. */
+export function parseVat(text: string): number | null {
+  return /^(\/|-|–|kct|không\s*chịu\s*thuế)$/iu.test(text.trim()) ? 0 : parseAmount(text);
+}
+
 const isWordsRow = (text: string) => /bằng\s*chữ/iu.test(text);
 /** A cell holding only an amount in words: "Mười sáu triệu đồng", "… đồng chẵn". */
 const isWordsLine = (text: string) => /^[^\d]{4,}đồng(\s*chẵn)?\.?$/iu.test(text.trim());
@@ -173,7 +178,7 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       const quantityText = line.read("quantity"), priceText = line.read("price");
       const quantity = Math.max(1, Math.round(parseAmount(quantityText) ?? 1));
       const price = parseAmount(priceText);
-      const ownVat = columns.vat === undefined && !addedColumns.vat ? null : parseAmount(line.read("vat"));
+      const ownVat = columns.vat === undefined && !addedColumns.vat ? null : parseVat(line.read("vat"));
       const unit = line.read("unit");
       const amount = round(quantity * (price ?? 0));
       subtotal += amount;

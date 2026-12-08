@@ -12,6 +12,10 @@ public sealed record WordImagePreview(string Mime, string Base64);
 public sealed record WordExtraction(string Name, string DocumentBase64, List<WordBlock> Blocks, List<DraftField> CoreFields)
 {
     public string SourceToken { get; init; } = "";
+    /// <summary>How many {{KEY}} fields the file has: none means nothing is filled in when a contract is written from it.</summary>
+    public int PlaceholderCount { get; init; }
+    /// <summary>The file has an items table (a header with "Số lượng" and "Đơn giá") whose amounts and totals are computed.</summary>
+    public bool HasItemsTable { get; init; }
 }
 public sealed record WordTableCell(string Text, int ColSpan = 1);
 /// <param name="ColumnWidths">Relative width of each column (any unit, e.g. percent); null shares the width equally.</param>

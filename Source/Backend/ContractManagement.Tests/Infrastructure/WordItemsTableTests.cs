@@ -127,6 +127,14 @@ public class WordItemsTableTests
         Assert.Equal(expected, InternalWordDocument.ParseAmount(text));
 
     [Fact]
+    public void Tells_whether_a_file_has_an_items_table_and_counts_its_fields()
+    {
+        Assert.True(InternalWordDocument.HasItemsTable(Screenshot()));
+        Assert.False(InternalWordDocument.HasItemsTable(Contract(Row("Bên A", "Bên B"))));
+        Assert.Equal(2, InternalWordDocument.PlaceholderPattern.Count("Bên A: {{CUSTOMER_COMPANY}}, ngày {{EFFECTIVE_DATE}}, {{sai}}"));
+    }
+
+    [Fact]
     public void A_file_without_an_items_table_has_no_items_and_is_left_alone()
     {
         var other = Contract(Row("Bên A", "Bên B"));

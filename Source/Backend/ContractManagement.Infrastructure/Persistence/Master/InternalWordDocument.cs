@@ -1105,6 +1105,17 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         var itemRows = below.TakeWhile(r => !IsSummary(r)).ToList();
         return new(columns, itemRows, below.Skip(itemRows.Count).ToList());
     }
+    /// <summary>A {{KEY}} field, as <see cref="Fill"/> replaces it.</summary>
+    internal static readonly Regex PlaceholderPattern = new(@"\{\{[A-Z][A-Z0-9_]*\}\}", RegexOptions.Compiled);
+
+    /// <summary>Whether the file has an items table that <see cref="ReadItemsTable"/> and <see cref="FillItemsTotals"/> work.</summary>
+    public static bool HasItemsTable(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        return FindItemsTable(doc) is not null;
+    }
+
     private static bool IsItemsHeader(TableRow row)
     {
         var texts = row.Elements<TableCell>().Select(CellText).ToList();

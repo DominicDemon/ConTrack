@@ -53,7 +53,7 @@ const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đ�
 const PARTY_VALUES: [string, string][] = [["CUSTOMER_COMPANY", "Tên bên khách hàng"], ["CUSTOMER_CONTACT_NAME", "Người đại diện khách hàng"],
   ["CUSTOMER_ADDRESS", "Địa chỉ khách hàng"], ["CUSTOMER_CONTACT_PHONE", "SĐT khách hàng"], ["CUSTOMER_EMAIL", "Email khách hàng"], ["CUSTOMER_TAX_CODE", "Mã số thuế khách hàng"],
   ["PROVIDER_LEGAL_NAME", "Tên pháp lý công ty"], ["PROVIDER_REPRESENTATIVE_NAME", "Đại diện công ty"], ["PROVIDER_ADDRESS", "Địa chỉ công ty"], ["PROVIDER_TAX_CODE", "Mã số thuế công ty"]];
-type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string };
+type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string; placeholderCount?: number; hasItemsTable?: boolean };
 export function wordBlob(base64: string, type: string) {
   return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
 }
@@ -616,6 +616,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       {preview ? <><a href={preview.url} target="_blank" rel="noreferrer">Mở PDF</a><WordPdfViewer key={preview.url} url={preview.url}/></> : <p className={styles.empty}>{busy ? "Đang chuyển Word sang bản xem trước…" : extraction ? "Chưa có bản in. Bấm Cập nhật bản xem trước để thử lại." : "Chọn file Word để xem bản in tại đây."}</p>}
     </div>
   </section>;
+  // A file that opens but will not work as a template: uploaded anyway, fixed in the editor before activation.
+  const templateWarnings = !extraction || inline ? [] : [
+    ...(extraction.placeholderCount === 0 ? ["Mẫu chưa có trường dữ liệu {{…}} nào: khi soạn văn bản, hệ thống sẽ không tự điền thông tin. Chép trường dữ liệu rồi dán vào văn bản."] : []),
+    ...(documentType === 1 && extraction.hasItemsTable === false ? ["Không tìm thấy bảng hạng mục (dòng tiêu đề có \"Số lượng\" và \"Đơn giá\"): thành tiền, VAT và tổng sẽ không tự tính."] : []),
+  ];
   if (inline) return <>
     {partyWarnings.map(message => <p key={message} role="status">{message}</p>)}
     {error && <p role="alert">{error}</p>}
@@ -669,6 +674,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung" hidden={fullScreen}>⋮</PanelResizeHandle><Panel ref={previewPanel} collapsible collapsedSize={0} defaultSize={38} minSize={25} onExpand={() => setFull(false)}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
+        {templateWarnings.map(message => <p key={message} role="status">{message}</p>)}
         {error && <p role="alert" className="text-red-600">{error}</p>}
         <div className={styles.footer}>
           {preview && <label><input type="checkbox" checked={confirmed} disabled={busy || !previewCurrent} onChange={e => setConfirmed(e.target.checked)}/> Tôi đã kiểm tra nội dung và bố cục PDF đối chiếu.</label>}

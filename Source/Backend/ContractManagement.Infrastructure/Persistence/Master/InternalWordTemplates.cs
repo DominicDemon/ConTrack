@@ -30,8 +30,13 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (blocks.Sum(b => b.Text.Length) > 100000 || blocks.Count > 2000) throw new ArgumentException("Mẫu quá lớn để chỉnh sửa.");
         // A signed normalization receipt prevents replacing the converted document with an unrelated file.
         var receipt = new Receipt(actor, input.FileName, Hash(InternalWordDocument.Decode(input.Base64)), Hash(document), DateTime.UtcNow.AddHours(8));
+        // A file that opens but does not work as a template is accepted; the editor warns so it is fixed before activation.
         return new(Path.GetFileNameWithoutExtension(input.FileName), Convert.ToBase64String(document), blocks, CoreFields.ToList())
-        { SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)) };
+        {
+            SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)),
+            PlaceholderCount = blocks.Sum(b => InternalWordDocument.PlaceholderPattern.Count(b.Text)),
+            HasItemsTable = InternalWordDocument.HasItemsTable(document),
+        };
     }
 
     private Receipt ReadReceipt(string token, long actor)

@@ -133,6 +133,44 @@ public class WordItemsTableTests
         Assert.Equal("2.990.000", rows[5][4]);                    // = 2.160.000 + 500.000 + 330.000
     }
 
+    private static byte[] Discounted(string first, string second) => Contract(
+        Row("Hạng mục", "Số lượng", "Đơn giá", "Giảm giá", "Thành tiền", "Thành tiền sau VAT"),
+        Row("Phần mềm", "1", "10.000.000", first, "", ""),
+        Row("Đào tạo", "2", "1.000.000", second, "", ""),
+        Row("Cộng", "", "", "", "", ""),
+        Row("Chiết khấu", "", "", "", "", ""),
+        Row("Thuế VAT (10%)", "", "", "", "", ""),
+        Row("Tổng cộng", "", "", "", "", ""));
+
+    [Fact]
+    public void Reads_a_discount_column_and_taxes_the_discounted_amount()
+    {
+        var bytes = Discounted("10%", "500.000");
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal((10m, 0m), (items[0].DiscountPercent, items[0].DiscountAmount));
+        Assert.Equal((0m, 500_000m), (items[1].DiscountPercent, items[1].DiscountAmount));
+
+        var prepared = InternalDraftPolicy.Prepare(new DraftContent { TemplateId = 1, Items = items, VatPercent = rate },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+        // 12.000.000 − (1.000.000 + 500.000) = 10.500.000; VAT 10% on it = 1.050.000.
+        Assert.Equal(new DraftTotals(12_000_000, 1_500_000, 1_050_000, 11_550_000), prepared.Totals);
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, prepared));
+        Assert.Equal(["10.000.000", "9.900.000"], rows[1][4..]);  // (10.000.000 − 1.000.000) + 10%
+        Assert.Equal(["2.000.000", "1.650.000"], rows[2][4..]);   // (2.000.000 − 500.000) + 10%
+        Assert.Equal("10.500.000", rows[3][4]);                   // Cộng, after the discount
+        Assert.Equal("1.500.000", rows[4][4]);                    // Chiết khấu
+        Assert.Equal("1.050.000", rows[5][4]);
+        Assert.Equal("11.550.000", rows[6][4]);
+        Assert.Equal("10%", rows[1][3]);                          // what was typed stays
+    }
+
+    [Fact]
+    public void A_discount_larger_than_its_line_is_refused() =>
+        Assert.Throws<ArgumentException>(() => InternalDraftPolicy.Prepare(
+            new DraftContent { TemplateId = 1, Items = InternalWordDocument.ReadItemsTable(Discounted("", "3.000.000"), 10)!.Value.Items, VatPercent = 10 },
+            new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true));
+
     [Theory]
     [InlineData("/", 0)]
     [InlineData(" KCT ", 0)]

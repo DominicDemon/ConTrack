@@ -1031,11 +1031,13 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         // "Thành tiền sau VAT" / "Tổng tiền (gồm VAT)": before "amount", which "Thành tiền" would also match.
         ("amountAfterVat", new(@"(sau|gồm)\s*(thuế|vat)", Vi)),
         ("quantity", new(@"số\s*lượng|^sl\b", Vi)), ("price", new(@"đơn\s*giá", Vi)), ("amount", new(@"thành\s*tiền", Vi)),
+        // "Giảm giá" / "Chiết khấu" / "CK": an amount, or a percent when written with "%". After "amount" ("Thành tiền sau giảm giá").
+        ("discount", new(@"giảm\s*giá|chiết\s*khấu|^ck\b", Vi)),
         ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
         ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
     ];
     private static readonly Regex VatRow = new(@"^\s*(thuế|vat)", Vi), TotalRow = new(@"tổng", Vi),
-        SubtotalRow = new(@"^\s*(cộng|tạm\s*tính)", Vi), WordsRow = new(@"bằng\s*chữ", Vi), WordsLine = new(@"^[^\d]{4,}đồng(\s*chẵn)?\.?$", Vi),
+        SubtotalRow = new(@"^\s*(cộng|tạm\s*tính)", Vi), DiscountRow = new(@"^\s*(tổng\s*)?(giảm\s*giá|chiết\s*khấu)", Vi), WordsRow = new(@"bằng\s*chữ", Vi), WordsLine = new(@"^[^\d]{4,}đồng(\s*chẵn)?\.?$", Vi),
         Percent = new(@"(\d+(?:[.,]\d+)?)\s*%", Vi);
 
     private static string CellText(TableCell cell) => string.Join("\n", cell.Elements<Paragraph>().Select(p => string.Concat(TextNodes(p).Select(t => t.Text)))).Trim();
@@ -1075,6 +1077,10 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     /// <summary>A line's own VAT: "/" (or "KCT", "-") is not taxed, so 0, not the contract's rate; null when the cell is empty or unreadable.</summary>
     internal static decimal? ParseVat(string text) => VatExempt.IsMatch(text.Trim()) ? 0 : ParseAmount(text);
 
+    /// <summary>A line's discount: "10%" is a percent, "500.000" an amount; empty or unreadable is none. Checked by InternalDraftPolicy.Prepare.</summary>
+    internal static (decimal Percent, decimal Amount) ParseDiscount(string text) =>
+        ParseAmount(text) is not { } value ? (0, 0) : text.Contains('%') ? (Math.Round(value, 2), 0) : (0, Math.Round(value, 2));
+
     private sealed record ItemsTable(Dictionary<string, int> Columns, List<TableRow> ItemRows, List<TableRow> SummaryRows)
     {
         public string Read(TableRow row, string kind) => Columns.TryGetValue(kind, out var at) && CellAt(row, at) is { } cell ? CellText(cell) : "";
@@ -1102,7 +1108,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
         if (!columns.ContainsKey("name")) columns["name"] = starts.FirstOrDefault(s => !columns.ContainsValue(s));
         static bool IsSummary(TableRow r) => r.Elements<TableCell>().FirstOrDefault() is { } first && CellText(first) is var t
-            && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || WordsRow.IsMatch(t));
+            && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || DiscountRow.IsMatch(t) || WordsRow.IsMatch(t));
         var below = rows.SkipWhile(r => r != header).Skip(1).ToList();
         var itemRows = below.TakeWhile(r => !IsSummary(r)).ToList();
         return new(columns, itemRows, below.Skip(itemRows.Count).ToList());
@@ -1140,7 +1146,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
             var price = Math.Round(ParseAmount(table.Read(r.row, "price")) ?? 0, 2);
             var vat = hasVat ? ParseVat(table.Read(r.row, "vat")) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
             var unit = table.Read(r.row, "unit");
-            return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, 0, 0,
+            var (discountPercent, discountAmount) = ParseDiscount(table.Read(r.row, "discount"));
+            return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, discountPercent, discountAmount,
                 unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat);
         }).ToList();
         return (items, table.Rate is { } found ? Math.Min(Math.Round(found, 2), 100) : defaultVat);
@@ -1190,6 +1197,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     SetCellText(cells[0], (Regex.Match(label, @"^.*?bằng\s*chữ", Vi) is { Success: true } m ? m.Value : "Bằng chữ") + ": " + words);
                 else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(amountCell, words);
                 else if (amountCell == cells[0]) continue;
+                // Before the total row: "Tổng chiết khấu" is the discount, not the total.
+                else if (DiscountRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Discount));
                 else if (VatRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Vat));
                 else if (TotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Total));
                 else if (SubtotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));

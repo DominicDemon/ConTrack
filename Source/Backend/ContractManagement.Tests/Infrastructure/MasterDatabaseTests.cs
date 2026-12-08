@@ -1,5 +1,6 @@
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master;
+using ContractManagement.Infrastructure.Persistence.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Configuration;
@@ -16,10 +17,14 @@ public class MasterDatabaseTests
         using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>()
             .UseSqlServer("Server=unused;Database=unused;Integrated Security=True").Options);
         var entities = db.Model.GetEntityTypes().ToList();
-        Assert.Equal(79, entities.Count); // +2: CUSTOMER_ENCRYPTION_KEY, CUSTOMER_FILE_KEY (017), +1 DOCUMENT_CATEGORY (020), +1 CONTRACT_FORMAT_SETTING (021), +2 CUSTOMER_VAULT_FILE, CUSTOMER_VAULT_KEYWORD (022)
-        Assert.Equal(890, entities.Sum(entity => entity.GetProperties().Count())); // +1 (016), +14 (017), +1 (019), +17 (020), +4 (021), +13 (022), +6 (023), +1 (023 template print format)
+        Assert.Equal(85, entities.Count); // 79 existing master entities plus six quotation workflow records.
+        Assert.Equal(946, entities.Sum(entity => entity.GetProperties().Count()));
         Assert.All(entities, entity => Assert.NotNull(entity.FindPrimaryKey()));
-        Assert.Empty(entities.SelectMany(entity => entity.GetForeignKeys()));
+        var quotationTypes = new[] { typeof(QuotationRecord), typeof(QuotationVersionRecord), typeof(QuotationItemSnapshot),
+            typeof(QuotationAccessLink), typeof(QuotationCustomerResponse), typeof(QuotationContractOrigin) };
+        var foreignKeys = entities.SelectMany(entity => entity.GetForeignKeys()).ToArray();
+        Assert.Equal(6, foreignKeys.Length);
+        Assert.All(foreignKeys, relationship => Assert.Contains(relationship.DeclaringEntityType.ClrType, quotationTypes));
         Assert.Equal(new[] { "EmployeeId", "DepartmentId" },
             db.Model.FindEntityType(typeof(EmployeeDepartment))!.FindPrimaryKey()!
                 .Properties.Select(property => property.Name));

@@ -17,6 +17,7 @@ import styles from "./template-workspace.module.css";
 import { internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
 import ContractFormatPanel from "./contract-format-panel";
 import { pxToTwips } from "./table-resize";
+import { NumberInput } from "./number-input";
 import { typeOptions, useDocumentCategories } from "./use-document-categories";
 
 type Block = DocumentBlock;
@@ -555,8 +556,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <input ref={imageInput} type="file" aria-label="Ảnh chèn thêm" accept="image/png,image/jpeg" hidden disabled={!canInsert} onChange={e => void addImage(e.target.files?.[0])}/>
         </div>
         <div className={styles.insertTools} role="group" aria-label="Chèn bảng">
-          <label className={styles.toolField}>Hàng <input aria-label="Số hàng bảng mới" className={styles.tableDimension} type="number" min={1} max={50} value={tableRows} disabled={busy} onChange={e => setTableRows(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}/></label>
-          <label className={styles.toolField}>Cột <input aria-label="Số cột bảng mới" className={styles.tableDimension} type="number" min={1} max={12} value={tableColumns} disabled={busy} onChange={e => setTableColumns(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}/></label>
+          <label className={styles.toolField}>Hàng <NumberInput aria-label="Số hàng bảng mới" className={styles.tableDimension} min={1} max={50} value={tableRows} disabled={busy} onValueChange={v => setTableRows(Math.max(1, Math.min(50, v ?? 1)))}/></label>
+          <label className={styles.toolField}>Cột <NumberInput aria-label="Số cột bảng mới" className={styles.tableDimension} min={1} max={12} value={tableColumns} disabled={busy} onValueChange={v => setTableColumns(Math.max(1, Math.min(12, v ?? 1)))}/></label>
           <Button type="button" variant="outline" disabled={busy || tables.length >= 20 || !activeBlock?.location.startsWith("Nội dung")} onClick={addTable}>Chèn bảng</Button>
         </div>
   </div>;

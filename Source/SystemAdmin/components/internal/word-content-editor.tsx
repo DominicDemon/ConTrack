@@ -1,6 +1,7 @@
 "use client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "./number-input";
 
 export type AddedContent = { id: string; afterBlockId: string; kind: "clause" | "paragraph" | "definition" | "appendix" | "image"; title: string; text: string;
   imageBase64?: string; imageMime?: string; widthCm: number; align: "left" | "center" | "right"; order: number };
@@ -18,7 +19,7 @@ export default function WordContentEditor({ value, disabled, onChange, onDelete 
         value={value.title} maxLength={500} onChange={e => onChange({...value,title:e.target.value})}/></label>}
     {value.kind === "image" ? <>
       <div className="my-2 flex flex-wrap items-center gap-3">
-        <label>Rộng (cm) <input aria-label="Chiều rộng ảnh" type="number" min={1} max={16} step={0.5} value={value.widthCm} className="w-16 rounded border px-1" onChange={e => onChange({...value,widthCm:Math.max(1,Math.min(16,Number(e.target.value)||1))})}/></label>
+        <label>Rộng (cm) <NumberInput aria-label="Chiều rộng ảnh" min={1} max={16} step={0.5} value={value.widthCm} className="w-16 rounded border px-1" onValueChange={v => onChange({...value,widthCm:Math.max(1,Math.min(16,v ?? 1))})}/></label>
         <select aria-label="Căn lề ảnh" value={value.align} className="rounded border bg-white px-2 text-black" onChange={e => onChange({...value,align:e.target.value as AddedContent["align"]})}>
           <option value="left">Căn trái</option><option value="center">Căn giữa</option><option value="right">Căn phải</option>
         </select>

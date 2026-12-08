@@ -7,7 +7,7 @@ export type AddedRow = { id: string; afterBlockId: string; cells: string[]; orde
   /** The row under the items table's total that shows it in words (under the amount). */
   words?: boolean };
 
-type Column = "name" | "unit" | "quantity" | "price" | "vat" | "amount";
+type Column = "no" | "name" | "unit" | "quantity" | "price" | "vat" | "amount";
 /** `key`: the row index, as the texts of added columns are kept. */
 type Row = { anchor: string; key: string; cells: DocumentBlock[][] };
 
@@ -27,6 +27,8 @@ export type ItemsTable = {
 };
 
 const headers: [Column, RegExp][] = [
+  // "STT" / "TT": the row number, filled 1, 2, 3…; never read into an item.
+  ["no", /^(stt|tt|số\s*tt)\.?$/iu],
   ["quantity", /số\s*lượng|^sl\b/iu],
   ["price", /đơn\s*giá/iu],
   ["amount", /thành\s*tiền/iu],
@@ -115,7 +117,8 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       const kind = kindOf((column.texts[header.key] ?? "").trim());
       if (kind) addedColumns[kind] = column;
     }
-    if (columns.name === undefined && !addedColumns.name) columns.name = starts[0];
+    // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
+    if (columns.name === undefined && !addedColumns.name) columns.name = starts.find(s => !Object.values(columns).includes(s)) ?? starts[0];
     const below = rows.slice(headerIndex + 1);
     const isSummary = (r: Row) => { const t = cellText(r.cells[0]); return isVatRow(t) || isTotalRow(t) || isSubtotalRow(t) || isWordsRow(t); };
     const firstSummary = below.findIndex(isSummary);
@@ -125,25 +128,33 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     const rate = vatRow ? parseAmount(cellText(vatRow.cells[0]).match(/(\d+(?:[.,]\d+)?)\s*%/u)?.[1] ?? "") ?? defaultVat : defaultVat;
 
     // An item row read the same way whether it came from the Word file or was added with "+".
-    type Line = { read: (column: Column) => string; amount: (text: string) => void; amountText: string };
+    type Line = { read: (column: Column) => string; amount: (text: string) => void; amountText: string; no: (text: string) => void };
     const fromColumn = (column: Column, key: string) => addedColumns[column] ? (addedColumns[column]!.texts[key] ?? "").trim() : undefined;
     const lines: Line[] = [];
     const cellText_ = new Map<string, string>();
     const addedText = new Map<string, string[]>();
     const original = (row: Row): Line => {
       const at = (column: Column) => columns[column] === undefined ? undefined : cellAt(row, columns[column]!);
-      const amountCell = at("amount");
+      const amountCell = at("amount"), noCell = numberCell(at);
       return { read: c => { const own = fromColumn(c, row.key); if (own !== undefined) return own; const i = at(c); return i === undefined ? "" : cellText(row.cells[i]); },
         amountText: amountCell === undefined ? "" : cellText(row.cells[amountCell]),
-        amount: text => { if (amountCell !== undefined && row.cells[amountCell][0]) cellText_.set(row.cells[amountCell][0].id, text); } };
+        amount: text => { if (amountCell !== undefined && row.cells[amountCell][0]) cellText_.set(row.cells[amountCell][0].id, text); },
+        no: text => { if (noCell !== undefined && row.cells[noCell]?.[0]) cellText_.set(row.cells[noCell][0].id, text); } };
     };
     const fromAdded = (row: Row, addedRow: AddedRow): Line => {
       const at = (column: Column) => columns[column] === undefined ? undefined : cellAt(row, columns[column]!);
-      const amountCell = at("amount");
+      const amountCell = at("amount"), noCell = numberCell(at);
+      const write = (cell: number | undefined, text: string) => { if (cell === undefined) return; const cells = [...(addedText.get(addedRow.id) ?? addedRow.cells)]; cells[cell] = text; addedText.set(addedRow.id, cells); };
       return { read: c => { const own = fromColumn(c, addedRow.id); if (own !== undefined) return own; const i = at(c); return i === undefined ? "" : (addedRow.cells[i] ?? "").trim(); },
         amountText: amountCell === undefined ? "" : addedRow.cells[amountCell] ?? "",
-        amount: text => { if (amountCell === undefined) return; const cells = [...(addedText.get(addedRow.id) ?? addedRow.cells)]; cells[amountCell] = text; addedText.set(addedRow.id, cells); } };
+        amount: text => write(amountCell, text),
+        no: text => write(noCell, text) };
     };
+    // The "STT" cell of a row, unless it is also the cell the item's name is read from.
+    function numberCell(at: (column: Column) => number | undefined) {
+      const cell = at("no");
+      return cell === undefined || cell === at("name") ? undefined : cell;
+    }
     const after = (anchor: string) => added.filter(a => a.afterBlockId === anchor).sort((a, b) => a.order - b.order);
     // Rows added under the header come first, then each item row followed by the rows added under it.
     const source = header;
@@ -154,10 +165,11 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     }
 
     const items: DraftItem[] = [];
-    let subtotal = 0, vat = 0;
+    let subtotal = 0, vat = 0, number = 0;
     for (const line of lines) {
       const name = line.read("name");
       if (!name) continue;
+      line.no(String(++number));
       const quantityText = line.read("quantity"), priceText = line.read("price");
       const quantity = Math.max(1, Math.round(parseAmount(quantityText) ?? 1));
       const price = parseAmount(priceText);

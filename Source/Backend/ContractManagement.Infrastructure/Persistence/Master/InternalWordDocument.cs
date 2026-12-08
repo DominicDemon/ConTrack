@@ -1026,6 +1026,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     private const RegexOptions Vi = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly (string Kind, Regex Pattern)[] ItemColumns =
     [
+        // "STT" / "TT": the row number, filled 1, 2, 3… by FillItemsTotals; never read into an item.
+        ("no", new(@"^(stt|tt|số\s*tt)\.?$", Vi)),
         ("quantity", new(@"số\s*lượng|^sl\b", Vi)), ("price", new(@"đơn\s*giá", Vi)), ("amount", new(@"thành\s*tiền", Vi)),
         ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
         ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
@@ -1081,15 +1083,18 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         var rows = table.Elements<TableRow>().ToList();
         var header = rows.First(IsItemsHeader);
         var columns = new Dictionary<string, int>();
+        var starts = new List<int>();
         var start = 0;
         foreach (var cell in header.Elements<TableCell>())
         {
             var text = CellText(cell);
             var kind = ItemColumns.FirstOrDefault(c => !columns.ContainsKey(c.Kind) && c.Pattern.IsMatch(text)).Kind;
             if (kind is not null) columns[kind] = start;
+            starts.Add(start);
             start += Span(cell);
         }
-        columns.TryAdd("name", 0);
+        // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
+        if (!columns.ContainsKey("name")) columns["name"] = starts.FirstOrDefault(s => !columns.ContainsValue(s));
         static bool IsSummary(TableRow r) => r.Elements<TableCell>().FirstOrDefault() is { } first && CellText(first) is var t
             && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || WordsRow.IsMatch(t));
         var below = rows.SkipWhile(r => r != header).Skip(1).ToList();
@@ -1139,9 +1144,14 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         using (var doc = WordprocessingDocument.Open(stream, true))
         {
             if (FindItemsTable(doc) is not { } table) return bytes;
+            var number = 0;
             foreach (var row in table.ItemRows)
             {
-                if (table.Read(row, "name").Length == 0 || ParseAmount(table.Read(row, "price")) is null || table.AmountCell(row) is not { } cell) continue;
+                if (table.Read(row, "name").Length == 0) continue;
+                number++;
+                if (table.Columns.TryGetValue("no", out var noAt) && CellAt(row, noAt) is { } noCell && noAt != table.Columns["name"])
+                    SetCellText(noCell, number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (ParseAmount(table.Read(row, "price")) is null || table.AmountCell(row) is not { } cell) continue;
                 var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(row, "quantity")) ?? 1), 1, 1_000_000);
                 SetCellText(cell, Money(InternalDraftPolicy.Round(quantity * Math.Round(ParseAmount(table.Read(row, "price"))!.Value, 2))));
             }

@@ -67,6 +67,25 @@ public class WordItemsTableTests
         Assert.StartsWith("Bằng chữ: Mười tám triệu", rows[5][0]);
     }
 
+    [Fact]
+    public void Numbers_the_STT_column_of_named_rows_and_never_reads_it_as_an_item()
+    {
+        var bytes = Contract(
+            Row("STT", "Mô tả", "Số lượng", "Đơn giá", "Thành tiền"),
+            Row("", "Phần mềm", "1", "1.000.000", ""),
+            Row("7", "", "", "", ""),
+            Row("abc", "Đào tạo", "2", "500.000", ""),
+            Row("Tổng cộng", "", "", "", ""));
+
+        var (items, _) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal(["Phần mềm", "Đào tạo"], items.Select(i => i.Name));
+
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, new DraftContent { Items = items, Totals = new(2_000_000, 0, 200_000, 2_200_000) }));
+        Assert.Equal("1", rows[1][0]);
+        Assert.Equal("7", rows[2][0]);
+        Assert.Equal("2", rows[3][0]);
+    }
+
     [Theory]
     [InlineData("8.000.000", 8_000_000)]
     [InlineData("16,000,000", 16_000_000)]

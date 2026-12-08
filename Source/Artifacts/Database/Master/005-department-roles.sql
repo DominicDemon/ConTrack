@@ -95,7 +95,7 @@ INSERT INTO @grants VALUES
     ('INTERNAL_LEGAL', 'template.read'), ('INTERNAL_LEGAL', 'legal.manage'), ('INTERNAL_LEGAL', 'contract.read'),
     ('INTERNAL_LEGAL_MANAGER', 'template.read'), ('INTERNAL_LEGAL_MANAGER', 'legal.manage'), ('INTERNAL_LEGAL_MANAGER', 'contract.read'),
     ('INTERNAL_LEGAL', 'contract.check'), ('INTERNAL_LEGAL_MANAGER', 'contract.check'),
-    ('INTERNAL_LEGAL_MANAGER', 'template.manage'),
+    ('INTERNAL_LEGAL', 'template.manage'), ('INTERNAL_LEGAL_MANAGER', 'template.manage'),
     -- Hỗ trợ: ticket chỉ gửi tới 2 phòng (Kỹ thuật, Hành chính - Pháp chế; không còn phòng Kế toán, xem 025); trưởng phòng phân công trong phòng mình.
     ('INTERNAL_LEGAL', 'ticket.handle'), ('INTERNAL_LEGAL_MANAGER', 'ticket.handle'), ('INTERNAL_LEGAL_MANAGER', 'ticket.manage.all'),
     -- Scan & bản ký giấy (007-scan-permissions.sql): Phòng Hành Chính - Pháp Chế thao tác, BGD/Quản lý HCNS cấp key mở tệp.

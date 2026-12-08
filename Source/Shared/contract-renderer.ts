@@ -1,13 +1,12 @@
 import type { DraftContent } from "../SystemAdmin/services/internal-api";
 import { vietnameseMoneyWords } from "./money-words";
+import { draftTotals, roundMoney } from "./draft-money";
 
 const money = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
 export function renderContract(content: DraftContent) {
-  const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-  let subtotal = 0, discount = 0;
-  for (const item of content.items) { const line = round(item.quantity * item.unitPrice); subtotal += line; discount += item.discountPercent > 0 ? round(line * item.discountPercent / 100) : item.discountAmount; }
-  const vat = round((subtotal - discount) * content.vatPercent / 100);
-  const totals = { subtotal: round(subtotal), discount: round(discount), vat, total: round(subtotal - discount + vat) };
+  const round = roundMoney;
+  // Each line is taxed at its own rate, as the server works it out.
+  const totals = draftTotals(content);
   let allocated = 0;
   const rows = content.milestones ?? [];
   const milestones = rows.map((m, i) => {

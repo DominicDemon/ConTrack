@@ -108,6 +108,7 @@ public static class InternalHost
         builder.Services.AddScoped<ReviewLinkOtp>();
         builder.Services.AddMemoryCache();
         ScanEndpoints.Register(builder.Services, builder.Configuration);
+        OnlyOfficeEndpoints.Register(builder.Services);
         // Contract PDFs, draft Word copies and templates are encrypted at rest (ContractFileCipher); scans have their own keys.
         var templateRoot = InternalTemplateStorage.ResolveRoot(builder.Configuration["InternalStorage:Root"], builder.Environment.ContentRootPath, AppContext.BaseDirectory);
         builder.Services.AddSingleton(sp => new ContractFileCipher(
@@ -475,6 +476,12 @@ public static class InternalHost
         newDraftWord.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        newDraftWord.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
+            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        newDraftWord.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         }
         wordDrafts.MapPost("/extract", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
             var draft = await drafts.Get(id, Current(c), ct);
@@ -484,6 +491,12 @@ public static class InternalHost
         });
         wordDrafts.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        wordDrafts.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
+            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        wordDrafts.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         wordDrafts.MapPost("/preview", async (long id, WordTemplateInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) => Results.Ok(await service.Preview(input, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
@@ -682,6 +695,13 @@ public static class InternalHost
         secured.MapPost("/contract-reviews/{id:long}/resend-otp", async (long id, HttpContext c, ICustomerPortalRepository r, ReviewLinkOtp otp, CancellationToken ct) =>
         { await otp.ResendByEmployee(await r.ActiveLink(id, Current(c), ct), ct); return Results.NoContent(); });
         ScanEndpoints.Map(api);
+        // Template managers write templates in OnlyOffice; whoever writes contract drafts writes their Word content there too.
+        OnlyOfficeEndpoints.Map(api, secured.MapGroup("/onlyoffice").AddEndpointFilter(async (ctx, next) =>
+        {
+            var user = Current(ctx.HttpContext);
+            if (!user.CanManageTemplates && !user.CanWrite && !user.CanCheck && !user.CanApprove) return Results.StatusCode(403);
+            return await next(ctx);
+        }), app.Configuration);
         CustomerPortalEndpoints.Map(app);
         await app.RunAsync();
     }

@@ -5,6 +5,7 @@ import { internalApi, type ContractFormat } from "@/services/internal-api";
 import { internalStyles as ui } from "./internal-theme";
 import { paperStyle } from "./use-contract-format";
 import s from "./workspace.module.css";
+import { NumberInput } from "./number-input";
 
 /** The layout used before the setting existed (Backend ContractFormat.Default). */
 export const DEFAULT_FORMAT: ContractFormat = { fontFamily: "Times New Roman", titleFontSize: 17, headingFontSize: 13, bodyFontSize: 13, marginTopMm: 20, marginBottomMm: 20,
@@ -56,8 +57,8 @@ export default function ContractFormatPanel({ value, fonts, word, onChange, temp
         {fonts.map(f => <option key={f} value={f}>{f}</option>)}</select></label>}
       <div className={s.columns}>{NUMBERS.filter(n => enabled(n.key === "lineSpacing" || n.key === "paragraphSpacingPt" || n.key === "letterSpacingPt" || n.key === "indentMm" ? "spacing" : n.key.startsWith("margin") ? "margins" : "size")).map(n =>
         <label key={n.key} className={s.label}>{n.label} ({n.unit})
-          <input type="number" className={ui.field} min={n.min} max={n.max} step={n.step} value={(value[n.key] as number | undefined) ?? 0}
-            onChange={e => set({ [n.key]: Number.isNaN(e.target.valueAsNumber) ? Math.max(0, n.min) : e.target.valueAsNumber } as Partial<ContractFormat>)}/></label>)}</div>
+          <NumberInput className={ui.field} min={n.min} max={n.max} step={n.step} value={(value[n.key] as number | undefined) ?? 0}
+            onValueChange={v => set({ [n.key]: v ?? Math.max(0, n.min) } as Partial<ContractFormat>)}/></label>)}</div>
       {enabled("title") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.titleUppercase} onChange={e => set({ titleUppercase: e.target.checked })}/>Tên hợp đồng viết hoa</label>}
       {!word && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.showNationalMotto} onChange={e => set({ showNationalMotto: e.target.checked })}/>In quốc hiệu, tiêu ngữ ở đầu trang</label>}
       <div className="flex flex-wrap gap-2">

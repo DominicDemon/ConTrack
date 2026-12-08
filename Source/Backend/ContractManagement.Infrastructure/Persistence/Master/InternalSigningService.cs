@@ -194,8 +194,8 @@ public sealed class InternalSigningService(
             var pdf = await word.Render(content, content.TemplateSnapshot, pdf: true, ct);
             var companyName = content.Fields.GetValueOrDefault("PROVIDER_REPRESENTATIVE_NAME") ?? "";
             var customerName = content.Fields.GetValueOrDefault("CUSTOMER_CONTACT_NAME") ?? customer.CustomerDisplayName;
-            var company = LocateSigningSlot(pdf, companyName, "ĐẠI DIỆN BÊN B", rightSide: true);
-            var customerSlot = LocateSigningSlot(pdf, customerName, "ĐẠI DIỆN BÊN A", rightSide: false);
+            var company = LocateSigningSlot(pdf, companyName, CompanyLabel, rightSide: true);
+            var customerSlot = LocateSigningSlot(pdf, customerName, CustomerLabel, rightSide: false);
             return new(pdf, company, customerSlot);
         }
 
@@ -239,6 +239,82 @@ public sealed class InternalSigningService(
         var x = Math.Clamp(center - width / 2, 10m, (decimal)lastPage.Width - width - 10m);
         return new(pdf.NumberOfPages, x, Math.Max(20m, (decimal)lastPage.Height - 150m), width, 54m);
     }
+
+    internal const string CompanyLabel = "ĐẠI DIỆN BÊN B", CustomerLabel = "ĐẠI DIỆN BÊN A";
+
+    /// <summary>
+    /// Every place a party signs: <paramref name="primary"/> (the slot stored when signing started), then each other signature
+    /// block of the party, such as that of an appendix printed in the same file as the contract. One signature fills them all.
+    /// </summary>
+    internal static IReadOnlyList<PdfSignaturePlacement> SigningSlots(byte[] pdfBytes, string partyLabel, PdfSignaturePlacement primary)
+    {
+        var slots = new List<PdfSignaturePlacement> { primary };
+        var expected = Tokens(partyLabel);
+        using var pdf = PdfPigDocument.Open(pdfBytes);
+        for (var pageNumber = 1; pageNumber <= pdf.NumberOfPages; pageNumber++)
+        {
+            // The stored slot is the block of its page, worked out with the signer's name: never a second signature beside it.
+            if (pageNumber == primary.PageNumber) continue;
+            var page = pdf.GetPage(pageNumber);
+            var words = page.GetWords().ToList();
+            foreach (var label in AllSequences(words, expected))
+            {
+                if (!IsSignatureLabel(words, label)) continue;
+                var slot = BlockSlot(pageNumber, page.Width, page.Height, words, label);
+                if (!slots.Any(s => s.PageNumber == slot.PageNumber && Overlaps(s, slot))) slots.Add(slot with { SignerFullName = primary.SignerFullName });
+            }
+        }
+        return slots;
+    }
+
+    // A signature block's label is printed in capitals and stands alone: "Đại diện bên B: Ông …" in the parties section is not one.
+    private static bool IsSignatureLabel(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, (TextBounds Bounds, int Start, int End) label)
+    {
+        if (words.Skip(label.Start).Take(label.End - label.Start).Any(w => w.Text.Any(char.IsLower))) return false;
+        var bounds = label.Bounds;
+        return !words.Any(w => Math.Abs(w.BoundingBox.Bottom - bounds.Bottom) < 3
+            && w.BoundingBox.Left >= bounds.Right - 1 && w.BoundingBox.Left - bounds.Right < 20);
+    }
+
+    private static IEnumerable<(TextBounds Bounds, int Start, int End)> AllSequences(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, string[] expected)
+    {
+        if (expected.Length == 0) yield break;
+        for (var start = 0; start + expected.Length <= words.Count; start++)
+        {
+            var matches = true;
+            for (var offset = 0; offset < expected.Length && matches; offset++)
+                matches = NormalizeToken(words[start + offset].Text) == expected[offset];
+            if (!matches) continue;
+            var selected = words.Skip(start).Take(expected.Length).ToList();
+            yield return (new(selected.Min(w => w.BoundingBox.Left), selected.Min(w => w.BoundingBox.Bottom),
+                selected.Max(w => w.BoundingBox.Right), selected.Max(w => w.BoundingBox.Top)), start, start + expected.Length);
+        }
+    }
+
+    // Under the label: a line or two ("(Ký, ghi rõ họ tên)"), the space left to sign, then the signer's name. The signature goes
+    // above the first line after that space; without one, just under the label.
+    private static PdfSignaturePlacement BlockSlot(int pageNumber, double pageWidth, double pageHeight, IReadOnlyList<UglyToad.PdfPig.Content.Word> words, (TextBounds Bounds, int Start, int End) label)
+    {
+        var bounds = label.Bounds;
+        var column = words.Where(w => w.BoundingBox.Top < bounds.Bottom && bounds.Bottom - w.BoundingBox.Top < 200
+            && w.BoundingBox.Right > bounds.Left - 60 && w.BoundingBox.Left < bounds.Right + 60).OrderByDescending(w => w.BoundingBox.Top).ToList();
+        var above = bounds.Bottom;
+        foreach (var word in column)
+        {
+            if (above - word.BoundingBox.Top >= 40)
+                // Centred under the label, as the name may be shorter or longer than it.
+                return Placement(pageNumber, pageWidth, pageHeight, new(bounds.Left, word.BoundingBox.Bottom, bounds.Right, word.BoundingBox.Top), aboveName: true);
+            above = Math.Min(above, word.BoundingBox.Bottom);
+        }
+        return Placement(pageNumber, pageWidth, pageHeight, bounds, aboveName: false);
+    }
+
+    private static bool Overlaps(PdfSignaturePlacement a, PdfSignaturePlacement b) =>
+        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+    /// <summary>Stamps one signature into every slot of its party.</summary>
+    internal static byte[] StampAll(IElectronicSigningPdfService signatures, byte[] source, byte[] png, string partyLabel, PdfSignaturePlacement primary) =>
+        SigningSlots(source, partyLabel, primary).Aggregate(source, (pdf, slot) => signatures.StampSignature(pdf, png, slot));
 
     private static PdfSignaturePlacement Placement(int pageNumber, double pageWidth, double pageHeight, TextBounds bounds, bool aboveName)
     {
@@ -413,7 +489,8 @@ public sealed class InternalSigningService(
             var placement = new PdfSignaturePlacement(company.ContractElectronicPagenumber ?? 1,
                 company.ContractElectronicPositionx ?? 50, company.ContractElectronicPositiony ?? 680,
                 company.ContractElectronicWidth ?? 190, company.ContractElectronicHeight ?? 54);
-            var signed = signatures.StampSignature(source, png, placement);
+            // The contract and an appendix printed in the same file each have a signature block: one signature fills them all.
+            var signed = StampAll(signatures, source, png, CompanyLabel, placement);
             var signedKey = $"{company.ContractDocumentId}-{company.ContractVersionId}-company-{Guid.NewGuid():N}.pdf";
             await storage.WriteAsync(Path.Combine(signingRoot, signedKey), signed, ct);
             try

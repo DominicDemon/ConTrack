@@ -17,7 +17,9 @@ public sealed record TemplateDefinition(long Id, string Name, string Revision, b
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRule? Rule = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractFormat? PrintFormat = null);
 public sealed record DraftItem(long? ProductId, string Name, decimal Quantity, decimal UnitPrice,
-    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null);
+    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null,
+    // Not taxed ("/" in the VAT cell): no VAT, printed "/", unlike a 0% rate. Kept in the draft's JSON only.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? VatExempt = null);
 public sealed record DraftTotals(decimal Subtotal, decimal Discount, decimal Vat, decimal Total);
 public sealed class DraftContent
 {
@@ -95,8 +97,15 @@ public static class InternalDraftPolicy
     {
         var line = Round(item.Quantity * item.UnitPrice);
         var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
-        return (line, reduction, Round((line - reduction) * (item.VatPercent ?? contractVat) / 100));
+        return (line, reduction, Round((line - reduction) * VatRate(item, contractVat) / 100));
     }
+
+    /// <summary>The VAT rate a line is taxed at: 0 when it is not taxed, its own rate, else the contract's.</summary>
+    public static decimal VatRate(DraftItem item, decimal contractVat) => item.VatExempt == true ? 0 : item.VatPercent ?? contractVat;
+
+    /// <summary>A line's VAT as printed: "/" when it is not taxed, else its rate ("8%").</summary>
+    public static string VatText(DraftItem item, decimal contractVat) =>
+        item.VatExempt == true ? "/" : VatRate(item, contractVat).ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + "%";
 
     public static DraftContent Prepare(DraftContent input, TemplateDefinition template, bool forPreview = false)
     {
@@ -138,7 +147,9 @@ public static class InternalDraftPolicy
             if (reduction > line) throw new ArgumentException("Giảm giá không được lớn hơn giá trị dòng.");
             subtotal += line; discount += reduction; vat += lineVat;
             var unit = Text(item.Unit, 50);
-            return item with { Name = name, Unit = unit.Length == 0 ? null : unit };
+            // A line not taxed keeps 0 as its rate, so anything reading only the rate still finds no VAT.
+            return item with { Name = name, Unit = unit.Length == 0 ? null : unit,
+                VatExempt = item.VatExempt == true ? true : null, VatPercent = item.VatExempt == true ? 0 : item.VatPercent };
         }).ToList();
         if (subtotal > 9999999999999999.99m) throw new ArgumentException("Tổng giá trị vượt giới hạn lưu trữ.");
         var bilingual = input.LanguageMode == Bilingual;

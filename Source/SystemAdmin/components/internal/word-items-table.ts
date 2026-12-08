@@ -64,8 +64,10 @@ export function parseAmount(text: string): number | null {
 
 /** A line's own VAT: "/" (or "KCT", "-") is not taxed, so 0, not the contract's rate; null when empty or unreadable. */
 export function parseVat(text: string): number | null {
-  return /^(\/|-|–|kct|không\s*chịu\s*thuế)$/iu.test(text.trim()) ? 0 : parseAmount(text);
+  return isVatExempt(text) ? 0 : parseAmount(text);
 }
+/** "/", "-" or "KCT": the line is not taxed. */
+export const isVatExempt = (text: string) => /^(\/|-|–|kct|không\s*chịu\s*thuế)$/iu.test(text.trim());
 
 const isWordsRow = (text: string) => /bằng\s*chữ/iu.test(text);
 /** A cell holding only an amount in words: "Mười sáu triệu đồng", "… đồng chẵn". */
@@ -193,7 +195,8 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       const quantityText = line.read("quantity"), priceText = line.read("price");
       const quantity = Math.max(1, Math.round(parseAmount(quantityText) ?? 1));
       const price = parseAmount(priceText);
-      const ownVat = columns.vat === undefined && !addedColumns.vat ? null : parseVat(line.read("vat"));
+      const vatCell = columns.vat === undefined && !addedColumns.vat ? "" : line.read("vat");
+      const ownVat = columns.vat === undefined && !addedColumns.vat ? null : parseVat(vatCell);
       const unit = line.read("unit");
       const amount = round(quantity * (price ?? 0));
       // As InternalDraftPolicy.LineAmounts: the discount comes off the line, VAT is on what remains.
@@ -204,7 +207,7 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       discount += reduction;
       vat += lineVat;
       items.push({ productId: null, name: name.slice(0, 500), quantity, unitPrice: price ?? 0, ...lineDiscount,
-        ...(unit ? { unit: unit.slice(0, 50) } : {}), ...(ownVat != null ? { vatPercent: ownVat } : {}) });
+        ...(unit ? { unit: unit.slice(0, 50) } : {}), ...(ownVat != null ? { vatPercent: ownVat } : {}), ...(isVatExempt(vatCell) ? { vatExempt: true } : {}) });
       // A row without a price keeps its own words ("Miễn phí"); a priced row shows its amount, before and after its VAT.
       if (price != null) { line.amount(money(amount)); line.afterVat(money(round(amount - reduction + lineVat))); }
     }
@@ -213,7 +216,13 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     let words = false;
     const inWords = vietnameseMoneyWords(total);
     // The cell under the amounts ("Thành tiền"), else the row's last cell.
-    const wordsCell = (row: Row) => (columns.amount === undefined ? undefined : cellAt(row, columns.amount)) ?? row.cells.length - 1;
+    const amountAt = (row: Row) => columns.amount === undefined ? undefined : cellAt(row, columns.amount);
+    // With an "after VAT" column the total (which includes VAT) and its words go under it, as in FillItemsTotals.
+    const afterVatAt = (row: Row) => {
+      const at = columns.amountAfterVat === undefined ? undefined : cellAt(row, columns.amountAfterVat);
+      return at === undefined || at === 0 || at === amountAt(row) ? undefined : at;
+    };
+    const wordsCell = (row: Row) => afterVatAt(row) ?? amountAt(row) ?? row.cells.length - 1;
     for (const row of summaryRows) {
       const label = cellText(row.cells[0]);
       if (isWordsRow(label) && row.cells.length === 1) {
@@ -228,7 +237,9 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
       } else {
         // As FillItemsTotals: "Tổng chiết khấu" is the discount, not the total; "Cộng" is after the discount.
         const value = isDiscountRow(label) ? discount : isVatRow(label) ? vat : isTotalRow(label) ? total : isSubtotalRow(label) ? round(subtotal - discount) : null;
-        if (value != null) original(row).amount(money(value));
+        const totalRow = !isDiscountRow(label) && !isVatRow(label) && isTotalRow(label);
+        if (totalRow && afterVatAt(row) !== undefined) { const line = original(row); line.afterVat(money(total)); line.amount(""); }
+        else if (value != null) original(row).amount(money(value));
       }
       // A row with the total in words added under a summary row.
       for (const a of after(row.anchor)) {

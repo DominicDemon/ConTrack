@@ -1144,11 +1144,12 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         {
             var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(r.row, "quantity")) ?? 1), 1, 1_000_000);
             var price = Math.Round(ParseAmount(table.Read(r.row, "price")) ?? 0, 2);
-            var vat = hasVat ? ParseVat(table.Read(r.row, "vat")) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
+            var vatText = hasVat ? table.Read(r.row, "vat") : "";
+            var vat = hasVat ? ParseVat(vatText) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
             var unit = table.Read(r.row, "unit");
             var (discountPercent, discountAmount) = ParseDiscount(table.Read(r.row, "discount"));
             return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, discountPercent, discountAmount,
-                unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat);
+                unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat, VatExempt.IsMatch(vatText.Trim()) ? true : null);
         }).ToList();
         return (items, table.Rate is { } found ? Math.Min(Math.Round(found, 2), 100) : defaultVat);
     }
@@ -1193,13 +1194,21 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 var cells = row.Elements<TableCell>().ToList();
                 var label = CellText(cells[0]);
                 var amountCell = table.AmountCell(row) ?? cells[^1];
+                // With an "after VAT" column the total (which includes VAT) and its words go under it, not under "Thành tiền".
+                var afterVatCell = table.Columns.TryGetValue("amountAfterVat", out var afterAt) && CellAt(row, afterAt) is { } found
+                    && found != cells[0] && found != amountCell ? found : null;
                 if (WordsRow.IsMatch(label) && cells.Count == 1)
                     SetCellText(cells[0], (Regex.Match(label, @"^.*?bằng\s*chữ", Vi) is { Success: true } m ? m.Value : "Bằng chữ") + ": " + words);
-                else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(amountCell, words);
+                else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(afterVatCell ?? amountCell, words);
                 else if (amountCell == cells[0]) continue;
                 // Before the total row: "Tổng chiết khấu" is the discount, not the total.
                 else if (DiscountRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Discount));
                 else if (VatRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Vat));
+                else if (TotalRow.IsMatch(label) && afterVatCell is not null)
+                {
+                    SetCellText(afterVatCell, Money(totals.Total));
+                    SetCellText(amountCell, "");
+                }
                 else if (TotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Total));
                 else if (SubtotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));
             }

@@ -715,7 +715,7 @@ public sealed class InternalSigningService(
             var item = content.Items[itemIndex];
             var itemLines = Wrap(item.Name, bodyFont, columns[1] - 10);
             var values = new[] { (itemIndex + 1).ToString(), item.Name, item.Unit ?? "[THÔNG TIN CẦN BỔ SUNG]", item.Quantity.ToString("0.####", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
-                FormatMoney(item.UnitPrice), $"{item.VatPercent ?? content.VatPercent:0.##}%", FormatMoney(item.Quantity * item.UnitPrice) };
+                FormatMoney(item.UnitPrice), InternalDraftPolicy.VatText(item, content.VatPercent), FormatMoney(item.Quantity * item.UnitPrice) };
             var maxLines = values.Select((value, index) => (index == 1 ? itemLines : Wrap(value, bodyFont, columns[index] - 10)).Count).Max();
             var rowHeight = Math.Max(30, maxLines * 18 + 12);
             if (EnsureSpace(rowHeight)) DrawItemsHeader(columns);

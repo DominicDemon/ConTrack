@@ -99,6 +99,8 @@ public class WordItemsTableTests
 
         var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
         Assert.Equal([10m, 0m, null], items.Select(i => i.VatPercent));
+        Assert.Equal([null, true, null], items.Select(i => i.VatExempt));
+        Assert.Equal(["10%", "/", "8%"], items.Select(i => InternalDraftPolicy.VatText(i, 8)));
 
         var content = new DraftContent { TemplateId = 1, Items = items, VatPercent = rate };
         // Đào tạo is not taxed; Bảo trì, with no own VAT, takes the 8% of the VAT row: 100.000 + 0 + 24.000.
@@ -130,7 +132,7 @@ public class WordItemsTableTests
         Assert.Equal(["500.000", "500.000"], rows[2][4..]);       // not taxed
         Assert.Equal(["300.000", "330.000"], rows[3][4..]);       // the 10% of the VAT row
         Assert.Equal("190.000", rows[4][4]);
-        Assert.Equal("2.990.000", rows[5][4]);                    // = 2.160.000 + 500.000 + 330.000
+        Assert.Equal(["", "2.990.000"], rows[5][4..]);            // the total goes under "after VAT": 2.160.000 + 500.000 + 330.000
     }
 
     private static byte[] Discounted(string first, string second) => Contract(
@@ -161,7 +163,7 @@ public class WordItemsTableTests
         Assert.Equal("10.500.000", rows[3][4]);                   // Cộng, after the discount
         Assert.Equal("1.500.000", rows[4][4]);                    // Chiết khấu
         Assert.Equal("1.050.000", rows[5][4]);
-        Assert.Equal("11.550.000", rows[6][4]);
+        Assert.Equal(["", "11.550.000"], rows[6][4..]);
         Assert.Equal("10%", rows[1][3]);                          // what was typed stays
     }
 
@@ -170,6 +172,20 @@ public class WordItemsTableTests
         Assert.Throws<ArgumentException>(() => InternalDraftPolicy.Prepare(
             new DraftContent { TemplateId = 1, Items = InternalWordDocument.ReadItemsTable(Discounted("", "3.000.000"), 10)!.Value.Items, VatPercent = 10 },
             new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true));
+
+    [Fact]
+    public void A_line_not_taxed_has_no_VAT_whatever_its_rate_and_keeps_the_flag_in_JSON()
+    {
+        // Typed in the form: not taxed, with a stale 10% left over from before.
+        var content = new DraftContent { TemplateId = 1, VatPercent = 8, Items = [new(null, "Đào tạo", 1, 500_000, 0, 0, null, 10, true), new(null, "Phần mềm", 1, 1_000_000, 0, 0)] };
+        var prepared = InternalDraftPolicy.Prepare(content, new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+
+        Assert.Equal(80_000, prepared.Totals.Vat);
+        Assert.Equal((0m, true), (prepared.Items[0].VatPercent, prepared.Items[0].VatExempt));
+        var json = System.Text.Json.JsonSerializer.Serialize(prepared.Items, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.Contains("\"vatExempt\":true", json);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "vatExempt"));
+    }
 
     [Theory]
     [InlineData("/", 0)]

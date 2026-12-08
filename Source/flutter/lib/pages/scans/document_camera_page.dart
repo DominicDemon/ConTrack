@@ -185,7 +185,8 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   void _onFrameInfo(FrameInfo info) {
     if (!mounted) return;
     final found = info.corners;
-    final blurred = info.sharpness < blurredBelow;
+    // Only a paper in view can be blurred: a dark or empty frame has no edges to be sharp.
+    final blurred = found != null && info.sharpness < blurredBelow;
     List<Offset>? paper;
     if (found != null) {
       paper = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), _sensorTurns)];

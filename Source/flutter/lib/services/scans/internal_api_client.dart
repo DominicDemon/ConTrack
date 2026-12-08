@@ -6,6 +6,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/app_config.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../session.dart';
 
 class InternalApiException implements Exception {
   /// Null when the request never got an answer from the server.
@@ -129,6 +130,8 @@ class InternalApiClient {
 
     if (response.statusCode == 401) {
       await clearSession();
+      // An upload keeps its page open, so the scanned pages are not lost: that page asks to sign in again itself.
+      if (request is! http.MultipartRequest) SessionService.expired();
     } else if (response.statusCode == 400) {
       // A 400 may mean the token expired with the session: the next call asks for a new one.
       _csrfToken = null;

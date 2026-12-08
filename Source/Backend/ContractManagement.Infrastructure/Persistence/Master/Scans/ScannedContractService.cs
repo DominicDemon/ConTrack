@@ -390,13 +390,14 @@ public sealed partial class ScannedContractService(
         db.ContractScanKeywords.Add(keyword);
         db.AuditLogs.Add(Audit(KeywordAddedAction, JobEntity, jobId, new { type = keywordType.ToString(), value = normalised }));
         await db.SaveChangesAsync(cancellationToken);
+        await RefreshReviewStatusAsync(job, cancellationToken);
         return SignedEvidenceService.ToDto(keyword);
     }
 
     /// <summary>Only keywords typed by hand are removed; what OCR read stays as read.</summary>
     public async Task RemoveKeywordAsync(long jobId, long keywordId, CancellationToken cancellationToken)
     {
-        var (_, file) = await GetJobRowAsync(jobId, cancellationToken);
+        var (job, file) = await GetJobRowAsync(jobId, cancellationToken);
         var keyword = await db.ContractScanKeywords.SingleOrDefaultAsync(
                 candidate => candidate.ContractScanKeywordId == keywordId && candidate.FileStorageFileid == file.FileStorageFileid,
                 cancellationToken)
@@ -410,6 +411,38 @@ public sealed partial class ScannedContractService(
         db.AuditLogs.Add(Audit(KeywordRemovedAction, JobEntity, jobId,
             new { type = ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(), value = keyword.ContractScanKeywordValue }));
         await db.SaveChangesAsync(cancellationToken);
+        await RefreshReviewStatusAsync(job, cancellationToken);
+    }
+
+    /// <summary>
+    /// "Cần kiểm tra" ends once the scan has been checked: every kind of keyword is there (read by OCR or typed by hand
+    /// after looking at the paper), or a contract was made from it. A keyword taken away puts it back. A scan OCR could not
+    /// read (FAILED) is left as it is: it has to be read again.
+    /// </summary>
+    private async Task RefreshReviewStatusAsync(OcrJob job, CancellationToken cancellationToken)
+    {
+        if (job.OcrJobProcessingStatus is not (OcrJobStatuses.NeedReview or OcrJobStatuses.Success))
+        {
+            return;
+        }
+
+        var fileId = job.FileStorageFileid;
+        var types = await db.ContractScanKeywords.AsNoTracking()
+            .Where(keyword => keyword.FileStorageFileid == fileId)
+            .Select(keyword => keyword.ContractScanKeywordType)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var checkedScan = ContractScanKeywordExtractor.ExpectedTypes.All(type => types.Contains((int)type))
+            || await db.Contracts.AnyAsync(contract => contract.FileStorageFileid == fileId, cancellationToken);
+        var status = checkedScan ? OcrJobStatuses.Success : OcrJobStatuses.NeedReview;
+        if (status == job.OcrJobProcessingStatus)
+        {
+            return;
+        }
+
+        await db.OcrJobs
+            .Where(candidate => candidate.OcrJobId == job.OcrJobId && candidate.OcrJobProcessingStatus == job.OcrJobProcessingStatus)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(candidate => candidate.OcrJobProcessingStatus, status), cancellationToken);
     }
 
     /// <summary>
@@ -604,6 +637,8 @@ public sealed partial class ScannedContractService(
                 ocrStatus = job.OcrJobProcessingStatus,
             }));
             await db.SaveChangesAsync(cancellationToken);
+            // Made into a contract: whoever did it checked the scan.
+            await RefreshReviewStatusAsync(job, cancellationToken);
             return created.ContractId;
         }, cancellationToken, System.Data.IsolationLevel.Serializable);
     }

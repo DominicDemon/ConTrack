@@ -1,3 +1,4 @@
+import '../main.dart' show navigatorKey;
 import 'scans/customer_scan_api.dart';
 import 'scans/internal_api_client.dart';
 import 'scans/signed_scan_api.dart';
@@ -35,6 +36,14 @@ class SignInException implements Exception {
 
 class SessionService {
   static AppSession? current;
+
+  /// The server no longer knows the session (it restarted, or the session timed out): whatever page is open, go back to
+  /// the sign-in and say why. Only once, and only after a sign-in: a wrong password while signing in is not this.
+  static void expired() {
+    if (current == null) return;
+    current = null;
+    navigatorKey.currentState?.pushNamedAndRemoveUntil('/', (_) => false, arguments: 'session_expired');
+  }
 
   /// A phone number: digits with optional +, spaces, dots or dashes.
   static bool looksLikePhone(String value) => RegExp(r'^\+?[\d\s.\-]{9,15}$').hasMatch(value.trim());

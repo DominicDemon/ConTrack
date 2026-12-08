@@ -139,12 +139,13 @@ export function ScanPagesPicker({ value, onChange, disabled, error }: ScanPagesP
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
+          className="hidden sm:inline-flex" // on a phone "Chọn ảnh" already offers the camera
           disabled={disabled || pdfMode}
           aria-describedby={hintId}
           onClick={() => cameraRef.current?.click()}
         >
           <Camera className="size-4" />
-          {pages.length > 0 ? "Chụp thêm trang" : "Chụp trang"}
+          {pages.length > 0 ? "Chụp thêm trang hợp đồng" : "Chụp ảnh trang hợp đồng"}
         </Button>
         <Button
           type="button"

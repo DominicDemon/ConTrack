@@ -7,7 +7,8 @@ import s from "./workspace.module.css";
 type OwnerIdentity = { businessId: string; customerId: string };
 type Rule = { companyCode: string; typeCode: string; includeDay: boolean };
 const blank: Rule = { companyCode: "", typeCode: "KD", includeDay: false };
-const companyCodePattern = /^[A-Z0-9]{1,16}$/;
+// Words of A–Z or digits separated by single spaces, e.g. "FPT TELECOM"; 16 characters in all.
+const companyCodePattern = /^(?=.{1,16}$)[A-Z0-9]+(?: [A-Z0-9]+)*$/;
 const typeCodePattern = /^[A-Z0-9]{1,10}$/;
 function example(rule: Rule, owner: string) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -27,7 +28,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
   const [error, setError] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const companyCode = draft.companyCode.trim().toUpperCase();
+  const companyCode = draft.companyCode.trim().replace(/\s+/g, " ").toUpperCase();
   const typeCode = draft.typeCode.trim().toUpperCase();
   const valid = companyCodePattern.test(companyCode) && typeCodePattern.test(typeCode);
   const quickSetup = owner !== "0" && !!choose && !manage;
@@ -87,7 +88,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
       <label className={s.label}>{quickSetup ? "Mã viết tắt của khách hàng" : "Mã công ty viết tắt"}<input className={ui.field} placeholder="Ví dụ: FPT" value={draft.companyCode}
         aria-invalid={!!draft.companyCode && !companyCodePattern.test(companyCode)}
         onChange={e => setDraft({...draft,companyCode:e.target.value.toUpperCase()})}/>
-        <small className={s.muted}>Tối đa 16 chữ cái A–Z hoặc chữ số, không dấu, không khoảng trắng.</small></label>
+        <small className={s.muted}>Tối đa 16 ký tự gồm chữ cái A–Z, chữ số và khoảng trắng, không dấu.</small></label>
       <span>Dạng số: <strong>{example({ ...draft, companyCode, typeCode }, owner)}</strong></span>
       {formatOptions}
 

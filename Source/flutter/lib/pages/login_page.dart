@@ -1,585 +1,134 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../main.dart';
-import '../utils/theme_store.dart';
-import '../services/api_client.dart';
-import '../services/auth_api.dart';
-import '../utils/app_toast.dart';
-import '../utils/auth_store.dart';
-import '../widgets/app_text_field.dart';
+import '../services/session.dart';
 
+/// One sign-in for everybody: a customer uses their phone number, an employee their user name;
+/// each lands on their own Scan and Hỗ trợ.
 class LoginPage extends StatefulWidget {
   final String? errorParam;
-
-  const LoginPage({super.key, this.errorParam});
-
+  /// Signing in again in the middle of a task (the session expired while saving): back to it afterwards, nothing lost.
+  final bool returnWhenDone;
+  const LoginPage({super.key, this.errorParam, this.returnWhenDone = false});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  // State management
-  bool _isLoading = true;
-  bool _isSubmitting = false;
-  bool _showPassword = false;
-
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-
-  final _emailFocusNode = FocusNode();
-  final _passwordFocusNode = FocusNode();
-
-  String? _emailError;
-  String? _passwordError;
-
-  bool _emailTouched = false;
-  bool _passwordTouched = false;
-
-  final AuthStore _authStore = AuthStore();
+  final _account = TextEditingController();
+  final _password = TextEditingController();
+  bool _show = false, _busy = false, _restoring = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-
-    _emailFocusNode.addListener(() {
-      if (!_emailFocusNode.hasFocus) {
-        setState(() {
-          _emailTouched = true;
-          _emailError = _validateEmail(_emailController.text);
-        });
-      }
-    });
-
-    _passwordFocusNode.addListener(() {
-      if (!_passwordFocusNode.hasFocus) {
-        setState(() {
-          _passwordTouched = true;
-          _passwordError = _validatePassword(_passwordController.text);
-        });
-      }
-    });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkSessionError();
-      _checkAlreadyLoggedIn();
-    });
+    if (widget.errorParam == 'session_expired') _error = 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.';
+    _restore();
   }
 
   @override
-  void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _emailFocusNode.dispose();
-    _passwordFocusNode.dispose();
-    super.dispose();
+  void dispose() { _account.dispose(); _password.dispose(); super.dispose(); }
+
+  /// Goes straight in when the session from last time is still valid.
+  Future<void> _restore() async {
+    final session = widget.errorParam == null && !widget.returnWhenDone ? await SessionService.restore() : null;
+    if (!mounted) return;
+    if (session != null) { Navigator.of(context).pushReplacementNamed('/home'); return; }
+    setState(() => _restoring = false);
   }
 
-  // --- VALIDATORS ---
-  String? _validateEmail(String value) {
-    if (value.trim().isEmpty) return "Vui lòng nhập tên tài khoản";
-    return null;
-  }
-
-  String? _validatePassword(String value) {
-    if (value.isEmpty) return "Vui lòng nhập mật khẩu";
-    return null;
-  }
-
-  // --- EFFECTS & LOGIC ---
-  void _checkSessionError() {
-    if (widget.errorParam == "session_expired") {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          AppToast.error(
-            context,
-            "Phiên đăng nhập đã hết hạn hoặc không tồn tại, vui lòng đăng nhập lại.",
-          );
-        }
-      });
-    }
-  }
-
-  Future<void> _checkAlreadyLoggedIn() async {
-    if (widget.errorParam == "session_expired") {
-      setState(() => _isLoading = false);
-      return;
-    }
-
-    if (_authStore.isAuthenticated && _authStore.user != null) {
-      _navigateToDashboard();
-      return;
-    }
-
+  Future<void> _submit() async {
+    if (_account.text.trim().isEmpty || _password.text.isEmpty) { setState(() => _error = 'Nhập tài khoản và mật khẩu.'); return; }
+    setState(() { _busy = true; _error = null; });
     try {
-      final userData = await AuthApi.getMe();
-      _authStore.setUser(userData);
-      if (mounted) {
-        _navigateToDashboard();
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-      if (e.statusCode == ApiClient.unreachable) {
-        // Offline: keep the session, say so, and let the user retry or use the customer scan area.
-        if (mounted) AppToast.error(context, e.message);
-        return;
-      }
-      _authStore.clear();
-      ApiClient().clearCookies();
+      await SessionService.signIn(_account.text, _password.text);
+      if (!mounted) return;
+      if (widget.returnWhenDone) { Navigator.of(context).pop(true); } else { Navigator.of(context).pushReplacementNamed('/home'); }
+    } on SignInException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      _authStore.clear();
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-      ApiClient().clearCookies();
-    }
-  }
-
-  Future<void> _handleEmailSignIn(StateSetter bottomSheetSetState) async {
-    final emailErr = _validateEmail(_emailController.text);
-    final passwordErr = _validatePassword(_passwordController.text);
-
-    bottomSheetSetState(() {
-      _emailTouched = true;
-      _passwordTouched = true;
-      _emailError = emailErr;
-      _passwordError = passwordErr;
-    });
-
-    if (emailErr != null || passwordErr != null) {
-      AppToast.error(context, emailErr ?? passwordErr!);
-      return;
-    }
-
-    TextInput.finishAutofillContext();
-    bottomSheetSetState(() => _isSubmitting = true);
-
-    try {
-      final loginResult = await AuthApi.login(
-        accountName: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
-
-      final userData = await AuthApi.getMe();
-      _authStore.setUser(userData);
-
-      if (mounted) {
-        AppToast.show(
-          context,
-          loginResult.message.isNotEmpty
-              ? loginResult.message
-              : "Đăng nhập thành công!",
-        );
-        Navigator.pop(context); // Close bottom sheet
-        _navigateToDashboard();
-      }
-    } catch (error) {
-      if (mounted) {
-        final msg = error.toString().replaceAll(RegExp(r'^Exception:\s*'), '');
-        AppToast.error(context, msg);
-      }
+      if (mounted) setState(() => _error = 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
     } finally {
-      if (mounted) {
-        bottomSheetSetState(() => _isSubmitting = false);
-      }
+      if (mounted) setState(() => _busy = false);
     }
-  }
-
-  void _navigateToDashboard() {
-    Navigator.of(context).pushReplacementNamed('/dashboard');
-  }
-
-  void _showLoginBottomSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setBottomSheetState) {
-            final theme = Theme.of(context);
-            final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
-            return GestureDetector(
-              onTap: () => FocusScope.of(context).unfocus(),
-              child: Container(
-                padding: EdgeInsets.only(
-                  bottom: bottomInset > 0
-                      ? bottomInset
-                      : MediaQuery.of(context).padding.bottom,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
-                  ),
-                ),
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 24,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Header
-                        Center(
-                          child: Container(
-                            width: 40,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.onSurfaceVariant
-                                  .withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          'Đăng nhập',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 32),
-
-                        // Form
-                        AutofillGroup(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Email/Username
-                              _buildLabel('Tên tài khoản'),
-                              const SizedBox(height: 8),
-                              AppTextField(
-                                controller: _emailController,
-                                focusNode: _emailFocusNode,
-                                placeholder: 'Nhập tên đăng nhập',
-                                hasError: _emailError != null && _emailTouched,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                autofillHints: const [
-                                  AutofillHints.username,
-                                  AutofillHints.email,
-                                ],
-                                onChanged: (val) {
-                                  if (_emailTouched) {
-                                    setBottomSheetState(
-                                      () => _emailError = _validateEmail(val),
-                                    );
-                                  }
-                                },
-                              ),
-                              if (_emailError != null && _emailTouched)
-                                _buildErrorText(_emailError!),
-
-                              const SizedBox(height: 16),
-
-                              // Password
-                              _buildLabel('Mật khẩu'),
-                              const SizedBox(height: 8),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: AppTextField(
-                                      controller: _passwordController,
-                                      focusNode: _passwordFocusNode,
-                                      obscureText: !_showPassword,
-                                      maxLength: 64,
-                                      placeholder: '••••••••',
-                                      hasError:
-                                          _passwordError != null &&
-                                          _passwordTouched,
-                                      textInputAction: TextInputAction.done,
-                                      autofillHints: const [
-                                        AutofillHints.password,
-                                      ],
-                                      onSubmitted: (_) => _handleEmailSignIn(
-                                        setBottomSheetState,
-                                      ),
-                                      onChanged: (val) {
-                                        if (_passwordTouched) {
-                                          setBottomSheetState(
-                                            () => _passwordError =
-                                                _validatePassword(val),
-                                          );
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  InkWell(
-                                    onTap: () => setBottomSheetState(
-                                      () => _showPassword = !_showPassword,
-                                    ),
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: Container(
-                                      height: 56,
-                                      width: 56,
-                                      decoration: BoxDecoration(
-                                        color: theme
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: 0.3),
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: Icon(
-                                        _showPassword
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                        size: 22,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (_passwordError != null && _passwordTouched)
-                                _buildErrorText(_passwordError!)
-                              else
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: TextButton(
-                                    onPressed: () {},
-                                    child: Text(
-                                      'Quên mật khẩu?',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        // Submit Button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: ElevatedButton(
-                            onPressed: _isSubmitting
-                                ? null
-                                : () => _handleEmailSignIn(setBottomSheetState),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: theme.colorScheme.primary,
-                              foregroundColor: theme.colorScheme.onPrimary,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              elevation: 2,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (_isSubmitting) ...[
-                                  SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: theme.colorScheme.onPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                ],
-                                Text(
-                                  _isSubmitting ? "Đang xử lý..." : "Đăng nhập",
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
+    final scheme = Theme.of(context).colorScheme;
+    if (_restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Spacer(),
-                // Logo Placeholder
-                Center(
-                  child: Image.asset(
-                    'assets/logo_light.png',
-                    width: 120,
-                    height: 120,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                Text(
-                  'eContract',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: theme.colorScheme.onSurface,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Số hóa hợp đồng thông minh',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-                const Spacer(),
-
-                // Bottom Action Area
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 32.0,
-                    vertical: 48.0,
-                  ),
-                  child: _isLoading
-                      ? Column(
-                          children: [
-                            SizedBox(
-                              width: 200,
-                              child: LinearProgressIndicator(
-                                color: theme.colorScheme.primary,
-                                backgroundColor:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(8),
-                                minHeight: 6,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Đang tải dữ liệu...',
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.6,
-                                ),
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            SizedBox(
-                              width: double.infinity,
-                              height: 56,
-                              child: ElevatedButton(
-                                onPressed: _showLoginBottomSheet,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: theme.colorScheme.primary,
-                                  foregroundColor: theme.colorScheme.onPrimary,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  elevation: 2,
-                                ),
-                                child: const Text(
-                                  "Đăng nhập ngay",
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextButton.icon(
-                              onPressed: () => Navigator.of(context).pushNamed('/scans/login'),
-                              icon: const Icon(Icons.document_scanner_outlined),
-                              label: const Text('Tải bản ký giấy'),
-                            ),
-                          ],
-                        ),
-                ),
-              ],
+      backgroundColor: scheme.surface,
+      body: SingleChildScrollView(child: Column(children: [
+        // Brand header.
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.fromLTRB(28, MediaQuery.of(context).padding.top + 48, 28, 72),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [scheme.primary, Color.lerp(scheme.primary, Colors.black, .35)!], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+              child: Image.asset('assets/logo_light.png', width: 44, height: 44),
             ),
-            Positioned(
-              top: 16,
-              right: 16,
-              child: ValueListenableBuilder<ThemeMode>(
-                valueListenable: themeModeNotifier,
-                builder: (context, currentMode, child) {
-                  final isDark = currentMode == ThemeMode.dark;
-                  return IconButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+            const SizedBox(height: 24),
+            const Text('ConTrack', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: .3)),
+            const SizedBox(height: 6),
+            Text('Quét hợp đồng và hỗ trợ khách hàng', style: TextStyle(color: Colors.white.withValues(alpha: .85), fontSize: 15)),
+          ]),
+        ),
+        // Sign-in card, over the header's lower edge.
+        Transform.translate(
+          offset: const Offset(0, -40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Card(
+              elevation: 3,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('Đăng nhập', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text('Khách hàng dùng số điện thoại, nhân viên dùng tên đăng nhập.', style: TextStyle(color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _account, textInputAction: TextInputAction.next, autocorrect: false, enableSuggestions: false,
+                    autofillHints: const [AutofillHints.username, AutofillHints.telephoneNumber],
+                    decoration: const InputDecoration(labelText: 'Số điện thoại hoặc tên đăng nhập', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _password, obscureText: !_show, onSubmitted: (_) => _submit(),
+                    // A password keyboard: Vietnamese input methods and auto-capitalisation would change what is typed.
+                    keyboardType: TextInputType.visiblePassword, autocorrect: false, enableSuggestions: false, autofillHints: const [AutofillHints.password],
+                    decoration: InputDecoration(
+                      labelText: 'Mật khẩu', prefixIcon: const Icon(Icons.lock_outline), border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(tooltip: _show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu', onPressed: () => setState(() => _show = !_show), icon: Icon(_show ? Icons.visibility_off : Icons.visibility)),
                     ),
-                    icon: Icon(
-                      isDark
-                          ? Icons.light_mode_rounded
-                          : Icons.dark_mode_rounded,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                    onPressed: () {
-                      final newMode = isDark ? ThemeMode.light : ThemeMode.dark;
-                      themeModeNotifier.value = newMode;
-                      ThemeStore.saveThemeMode(!isDark);
-                    },
-                    tooltip: 'Đổi giao diện',
-                  );
-                },
+                  ),
+                  if (_error != null) Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.error_outline, size: 18, color: scheme.error), const SizedBox(width: 8),
+                      Expanded(child: Text(_error!, style: TextStyle(color: scheme.error))),
+                    ]),
+                  ),
+                  const SizedBox(height: 22),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                        : const Text('Đăng nhập', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  ),
+                ])),
               ),
             ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildLabel(String label) {
-    return Text(
-      label,
-      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-    );
-  }
-
-  Widget _buildErrorText(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6, left: 4),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.error,
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
+      ])),
     );
   }
 }

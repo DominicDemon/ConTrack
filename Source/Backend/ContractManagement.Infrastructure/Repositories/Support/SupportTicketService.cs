@@ -190,7 +190,6 @@ public sealed class SupportTicketService : ISupportTicketService
     public SupportTicketService(
         IServiceScopeFactory scopeFactory,
         IEmailTransport emailTransport,
-        IOptions<SmtpEmailOptions> smtpOptions,
         IOptions<PrivateFileStorageOptions> storageOptions,
         IConfiguration configuration,
         ILogger<SupportTicketService> logger)
@@ -2122,8 +2121,8 @@ public sealed class SupportTicketService : ISupportTicketService
         string role,
         int? departmentId)
     {
-        // Chỉ nhân sự thuộc 3 phòng ban tiếp nhận (2: Kỹ thuật, 4: Kế toán, 5: Hành chính) mới có thông báo ticket
-        if (role == "SYSADMIN" || !departmentId.HasValue || (departmentId.Value != 2 && departmentId.Value != 4 && departmentId.Value != 5))
+        // Chỉ nhân sự thuộc 2 phòng ban tiếp nhận (2: Kỹ thuật, 5: Hành chính) mới có thông báo ticket
+        if (role == "SYSADMIN" || !departmentId.HasValue || (departmentId.Value != 2 && departmentId.Value != 5))
         {
             return [];
         }
@@ -2181,8 +2180,8 @@ public sealed class SupportTicketService : ISupportTicketService
             return false;
         }
 
-        // Chỉ nhân sự thuộc 3 phòng ban tiếp nhận (2: Kỹ thuật, 4: Kế toán, 5: Hành chính) mới được xem và xử lý ticket
-        if (!employeeDeptId.HasValue || (employeeDeptId.Value != 2 && employeeDeptId.Value != 4 && employeeDeptId.Value != 5))
+        // Chỉ nhân sự thuộc 2 phòng ban tiếp nhận (2: Kỹ thuật, 5: Hành chính) mới được xem và xử lý ticket
+        if (!employeeDeptId.HasValue || (employeeDeptId.Value != 2 && employeeDeptId.Value != 5))
         {
             return false;
         }
@@ -2498,13 +2497,14 @@ public sealed class SupportTicketService : ISupportTicketService
 
     private static int ResolveDepartmentIdFromInput(int? departmentId, string? departmentText)
     {
-        if (departmentId.HasValue && (departmentId.Value == 2 || departmentId.Value == 4 || departmentId.Value == 5))
+        if (departmentId.HasValue && (departmentId.Value == 2 || departmentId.Value == 5))
         {
             return departmentId.Value;
         }
 
         var d = (departmentText ?? string.Empty).Trim().ToUpperInvariant();
-        if (d.Contains("KẾ TOÁN") || d.Contains("TÀI CHÍNH") || d.Contains("ACCOUNT")) return 4;
+        // There is no accounting department any more: questions about invoices and payments go to Hành chính.
+        if (d.Contains("KẾ TOÁN") || d.Contains("TÀI CHÍNH") || d.Contains("ACCOUNT")) return 5;
         if (d.Contains("GÓP Ý") || d.Contains("PHÁP CHẾ") || d.Contains("HÀNH CHÍNH") || d.Contains("LEGAL")) return 5;
         return 2; // Mặc định: Phòng Kỹ Thuật & Hỗ Trợ (2)
     }
@@ -2515,7 +2515,6 @@ public sealed class SupportTicketService : ISupportTicketService
         {
             2 => "Phòng Kỹ Thuật & Hỗ Trợ",
             3 => "Phòng Kinh Doanh",
-            4 => "Phòng Kế Toán - Tài Chính",
             5 => "Phòng Hành Chính - Pháp Chế",
             _ => !string.IsNullOrWhiteSpace(fallback) ? fallback : "Phòng Kỹ Thuật & Hỗ Trợ"
         };
@@ -3018,7 +3017,6 @@ public sealed class SupportTicketService : ISupportTicketService
             .Replace("Nháº­t bá»‘ cá»§a cÃ¡c loáº¡i bá»‘", "Nhật Bố")
             .Replace("Nh\u00E1\u00BA\u00ADt b\u00E1\u00BB\u2018 c\u00C3\u00A1c lo\u00E1\u00BA\u00A1i b\u00E1\u00BB\u2018", "Nhật Bố")
             .Replace("Nhật bố của các loại bố", "Nhật Bố")
-            .Replace("Ä áº·ng TrÆ°á»Ÿng PhÃ²ng Káº¿ ToÃ¡n", "Đặng Trưởng Phòng Kế Toán")
             .Replace("VÅ© TrÆ°á»Ÿng PhÃ²ng HÃ nh ChÃ­nh - PhÃ¡p Cháº¿", "Vũ Trưởng Phòng Hành Chính - Pháp Chế")
             .Replace("BÃ¹i ChuyÃªn ViÃªn PhÃ¡p Cháº¿", "Bùi Chuyên Viên Pháp Chế");
     }

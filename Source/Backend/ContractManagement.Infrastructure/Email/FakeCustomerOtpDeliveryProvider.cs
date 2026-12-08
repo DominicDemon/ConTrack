@@ -1,8 +1,7 @@
 namespace ContractManagement.API.Domains.CustomerAccess;
 
 /// <summary>
-/// Development-only delivery sink. OTPs are written to the backend console so
-/// the public customer flow can be tested without a real SMS provider.
+/// Development-only delivery sink. Never logs OTP values.
 /// </summary>
 internal sealed class FakeCustomerOtpDeliveryProvider(
     ILogger<FakeCustomerOtpDeliveryProvider> logger)
@@ -16,10 +15,7 @@ internal sealed class FakeCustomerOtpDeliveryProvider(
             ? message.PhoneNumberNormalized
             : message.PhoneNumberNormalized[^4..];
 
-        logger.LogWarning(
-            "DEVELOPMENT ONLY - Customer OTP {Otp} for phone ending {PhoneSuffix}",
-            message.Otp,
-            phoneSuffix);
+        logger.LogWarning("DEVELOPMENT ONLY - Customer OTP delivery skipped for phone ending {PhoneSuffix}.", phoneSuffix);
 
         return Task.CompletedTask;
     }

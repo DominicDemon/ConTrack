@@ -8,7 +8,7 @@
 SET NOCOUNT ON;
 
 DECLARE @managers TABLE (username VARCHAR(100) PRIMARY KEY);
-INSERT INTO @managers VALUES ('sysadmin'), ('test.manager'), ('head.sale'), ('head.accountant'), ('head.legal');
+INSERT INTO @managers VALUES ('sysadmin'), ('test.manager'), ('head.sale'), ('head.legal');
 
 INSERT INTO EMPLOYEE_ROLE (employee_id, system_role_id, created_by)
 SELECT e.employee_id,

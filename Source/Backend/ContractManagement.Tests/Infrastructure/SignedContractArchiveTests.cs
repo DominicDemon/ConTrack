@@ -13,7 +13,7 @@ public sealed class SignedContractArchiveTests
     private static InternalUser Sale(long id) => new(id, "Sale", "sale", ["draft.write"]);
     private static CustomerSigningService Service(MasterDbContext db, string root) =>
         new(db, new InternalTemplateStorage(Path.Combine(root, "templates")), null!, null!,
-            new EphemeralDataProtectionProvider(), null!, null!, null!);
+            new EphemeralDataProtectionProvider(), null!);
 
     [MasterDatabaseFact]
     public async Task ExistingSignedPdfsMatchCustomerPortalOnMasterDatabase()

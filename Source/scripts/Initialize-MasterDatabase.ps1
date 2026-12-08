@@ -8,7 +8,7 @@ if ($Database -notmatch '^[A-Za-z][A-Za-z0-9_]{0,127}$' -or $Database -in @('mas
     throw 'Use a separate application database name.'
 }
 
-$scriptPath = Join-Path $PSScriptRoot '../Artifacts/Database/Master/MasterDB-Optimize.sql'
+$scriptPath = Join-Path $PSScriptRoot '../Artifacts/Database/Master/MasterDB-Optimize_v1.sql'
 if (!(Test-Path -LiteralPath $scriptPath)) { throw "SQL source not found: $scriptPath" }
 
 # Integrated authentication: no credentials are stored in this script.

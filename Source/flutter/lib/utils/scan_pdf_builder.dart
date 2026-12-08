@@ -3,7 +3,31 @@ import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Ghép ảnh các trang bản scan thành một PDF A4: server nhận đúng một file và tối đa 20 MB.
+/// Khổ trang của PDF: A4, Letter, hoặc vừa đúng ảnh từng trang.
+enum ScanPageSize {
+  a4('A4'),
+  letter('Letter'),
+  fit('Vừa ảnh');
+
+  final String label;
+  const ScanPageSize(this.label);
+}
+
+/// Một bản scan đã xem lại: các trang (JPEG), tên đặt cho tài liệu và khổ trang khi ghép PDF.
+class ScanDocument {
+  final List<Uint8List> pages;
+  final String name;
+  final ScanPageSize pageSize;
+  const ScanDocument(this.pages, {this.name = '', this.pageSize = ScanPageSize.a4});
+
+  /// Tên dùng làm tên tệp: bỏ các ký tự không hợp lệ.
+  String get fileName {
+    final safe = name.trim().replaceAll(RegExp(r'[\\/:*?"<>|]+'), '-').replaceAll(RegExp(r'\s+'), ' ');
+    return safe.isEmpty ? 'ban-scan' : safe;
+  }
+}
+
+/// Ghép ảnh các trang bản scan thành một PDF (mặc định A4): server nhận đúng một file và tối đa 20 MB.
 class ScanPdfBuilder {
   /// Giới hạn của server cho bản scan đã ký.
   static const int maxBytes = 20 * 1024 * 1024;
@@ -16,6 +40,7 @@ class ScanPdfBuilder {
   static Future<Uint8List> build(
     List<Uint8List> pages, {
     int maxBytes = ScanPdfBuilder.maxBytes,
+    ScanPageSize pageSize = ScanPageSize.a4,
   }) async {
     if (pages.isEmpty) {
       throw ArgumentError('Chưa có trang nào để tạo PDF.');
@@ -25,9 +50,19 @@ class ScanPdfBuilder {
       final document = pw.Document(compress: true);
       for (final page in pages) {
         final image = pw.MemoryImage(toJpeg(page, maxSide: maxSide, quality: quality));
+        final format = switch (pageSize) {
+          ScanPageSize.a4 => PdfPageFormat.a4,
+          ScanPageSize.letter => PdfPageFormat.letter,
+          // The page as large as the picture, its long side as long as an A4 page.
+          ScanPageSize.fit => () {
+              final w = (image.width ?? 1).toDouble(), h = (image.height ?? 1).toDouble();
+              final scale = PdfPageFormat.a4.height / (w > h ? w : h);
+              return PdfPageFormat(w * scale, h * scale);
+            }(),
+        };
         document.addPage(
           pw.Page(
-            pageFormat: PdfPageFormat.a4,
+            pageFormat: format,
             margin: pw.EdgeInsets.zero,
             build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
           ),
@@ -64,6 +99,9 @@ class ScanPdfBuilder {
 
 /// Top-level so it can run in an isolate with `compute`.
 Future<Uint8List> buildScanPdf(List<Uint8List> pages) => ScanPdfBuilder.build(pages);
+
+/// Một bản scan đã xem lại thành PDF, theo khổ trang đã chọn; gọi qua `compute(buildDocumentPdf, document)`.
+Future<Uint8List> buildDocumentPdf(ScanDocument document) => ScanPdfBuilder.build(document.pages, pageSize: document.pageSize);
 
 class ScanTooLargeException implements Exception {
   final int maxBytes;

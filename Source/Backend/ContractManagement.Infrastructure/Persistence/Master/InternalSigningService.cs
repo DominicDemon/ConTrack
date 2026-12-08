@@ -56,10 +56,18 @@ public sealed class InternalSigningService(
     public Task<SigningStartResult> Start(long documentId, StartCompanySigningRequest request, InternalUser actor, CancellationToken ct) =>
         StartCore(documentId, request, actor, administrativeApproval: false, ct);
 
+    /// <summary>Hành chính opens company signing; for a renewal the Sếp made and sent, the Sếp opens it.</summary>
+    private static void RequireSigningOpener(InternalUser actor, ContractDocument document, DraftContent content)
+    {
+        if (!actor.CanCheck && !InternalDraftService.DirectorOwns(actor, document.EmployeeId, content))
+            throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
+    }
+
     public async Task<SigningStartResult?> StartAfterFinalApproval(long documentId, InternalUser actor, CancellationToken ct)
     {
-        if (!actor.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
+        if (!actor.CanCheck && !actor.CanApprove) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
         var (document, _, _, content) = await Approved(documentId, ct);
+        RequireSigningOpener(actor, document, content);
         InternalDraftService.RequireAccess(actor, document.EmployeeId);
         if (content.PartyType == InternalDraftPolicy.Business) return null;
         var fields = content.Fields;
@@ -81,12 +89,9 @@ public sealed class InternalSigningService(
         bool administrativeApproval, CancellationToken ct) =>
         InTransaction(async () =>
         {
-            if (administrativeApproval)
-            {
-                if (!actor.CanCheck) throw new InternalAppException(403, "Chỉ Hành chính duyệt mới được chuyển hợp đồng vào hàng đợi ký công ty.");
-            }
-            else RequireManager(actor);
+            if (!administrativeApproval) RequireManager(actor);
             var (document, version, customer, content) = await Approved(documentId, ct);
+            if (administrativeApproval) RequireSigningOpener(actor, document, content);
             var versionId = version.ContractVersionId;
             if (content.PartyType == InternalDraftPolicy.Business)
                 throw new InternalAppException(409, "Hợp đồng doanh nghiệp không ký điện tử: in hợp đồng, ký và đóng dấu đỏ rồi tải bản scan ở màn Bản ký giấy.");
@@ -189,8 +194,8 @@ public sealed class InternalSigningService(
             var pdf = await word.Render(content, content.TemplateSnapshot, pdf: true, ct);
             var companyName = content.Fields.GetValueOrDefault("PROVIDER_REPRESENTATIVE_NAME") ?? "";
             var customerName = content.Fields.GetValueOrDefault("CUSTOMER_CONTACT_NAME") ?? customer.CustomerDisplayName;
-            var company = LocateSigningSlot(pdf, companyName, "ĐẠI DIỆN BÊN B", rightSide: true);
-            var customerSlot = LocateSigningSlot(pdf, customerName, "ĐẠI DIỆN BÊN A", rightSide: false);
+            var company = LocateSigningSlot(pdf, companyName, CompanyLabel, rightSide: true);
+            var customerSlot = LocateSigningSlot(pdf, customerName, CustomerLabel, rightSide: false);
             return new(pdf, company, customerSlot);
         }
 
@@ -234,6 +239,82 @@ public sealed class InternalSigningService(
         var x = Math.Clamp(center - width / 2, 10m, (decimal)lastPage.Width - width - 10m);
         return new(pdf.NumberOfPages, x, Math.Max(20m, (decimal)lastPage.Height - 150m), width, 54m);
     }
+
+    internal const string CompanyLabel = "ĐẠI DIỆN BÊN B", CustomerLabel = "ĐẠI DIỆN BÊN A";
+
+    /// <summary>
+    /// Every place a party signs: <paramref name="primary"/> (the slot stored when signing started), then each other signature
+    /// block of the party, such as that of an appendix printed in the same file as the contract. One signature fills them all.
+    /// </summary>
+    internal static IReadOnlyList<PdfSignaturePlacement> SigningSlots(byte[] pdfBytes, string partyLabel, PdfSignaturePlacement primary)
+    {
+        var slots = new List<PdfSignaturePlacement> { primary };
+        var expected = Tokens(partyLabel);
+        using var pdf = PdfPigDocument.Open(pdfBytes);
+        for (var pageNumber = 1; pageNumber <= pdf.NumberOfPages; pageNumber++)
+        {
+            // The stored slot is the block of its page, worked out with the signer's name: never a second signature beside it.
+            if (pageNumber == primary.PageNumber) continue;
+            var page = pdf.GetPage(pageNumber);
+            var words = page.GetWords().ToList();
+            foreach (var label in AllSequences(words, expected))
+            {
+                if (!IsSignatureLabel(words, label)) continue;
+                var slot = BlockSlot(pageNumber, page.Width, page.Height, words, label);
+                if (!slots.Any(s => s.PageNumber == slot.PageNumber && Overlaps(s, slot))) slots.Add(slot with { SignerFullName = primary.SignerFullName });
+            }
+        }
+        return slots;
+    }
+
+    // A signature block's label is printed in capitals and stands alone: "Đại diện bên B: Ông …" in the parties section is not one.
+    private static bool IsSignatureLabel(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, (TextBounds Bounds, int Start, int End) label)
+    {
+        if (words.Skip(label.Start).Take(label.End - label.Start).Any(w => w.Text.Any(char.IsLower))) return false;
+        var bounds = label.Bounds;
+        return !words.Any(w => Math.Abs(w.BoundingBox.Bottom - bounds.Bottom) < 3
+            && w.BoundingBox.Left >= bounds.Right - 1 && w.BoundingBox.Left - bounds.Right < 20);
+    }
+
+    private static IEnumerable<(TextBounds Bounds, int Start, int End)> AllSequences(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, string[] expected)
+    {
+        if (expected.Length == 0) yield break;
+        for (var start = 0; start + expected.Length <= words.Count; start++)
+        {
+            var matches = true;
+            for (var offset = 0; offset < expected.Length && matches; offset++)
+                matches = NormalizeToken(words[start + offset].Text) == expected[offset];
+            if (!matches) continue;
+            var selected = words.Skip(start).Take(expected.Length).ToList();
+            yield return (new(selected.Min(w => w.BoundingBox.Left), selected.Min(w => w.BoundingBox.Bottom),
+                selected.Max(w => w.BoundingBox.Right), selected.Max(w => w.BoundingBox.Top)), start, start + expected.Length);
+        }
+    }
+
+    // Under the label: a line or two ("(Ký, ghi rõ họ tên)"), the space left to sign, then the signer's name. The signature goes
+    // above the first line after that space; without one, just under the label.
+    private static PdfSignaturePlacement BlockSlot(int pageNumber, double pageWidth, double pageHeight, IReadOnlyList<UglyToad.PdfPig.Content.Word> words, (TextBounds Bounds, int Start, int End) label)
+    {
+        var bounds = label.Bounds;
+        var column = words.Where(w => w.BoundingBox.Top < bounds.Bottom && bounds.Bottom - w.BoundingBox.Top < 200
+            && w.BoundingBox.Right > bounds.Left - 60 && w.BoundingBox.Left < bounds.Right + 60).OrderByDescending(w => w.BoundingBox.Top).ToList();
+        var above = bounds.Bottom;
+        foreach (var word in column)
+        {
+            if (above - word.BoundingBox.Top >= 40)
+                // Centred under the label, as the name may be shorter or longer than it.
+                return Placement(pageNumber, pageWidth, pageHeight, new(bounds.Left, word.BoundingBox.Bottom, bounds.Right, word.BoundingBox.Top), aboveName: true);
+            above = Math.Min(above, word.BoundingBox.Bottom);
+        }
+        return Placement(pageNumber, pageWidth, pageHeight, bounds, aboveName: false);
+    }
+
+    private static bool Overlaps(PdfSignaturePlacement a, PdfSignaturePlacement b) =>
+        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+    /// <summary>Stamps one signature into every slot of its party.</summary>
+    internal static byte[] StampAll(IElectronicSigningPdfService signatures, byte[] source, byte[] png, string partyLabel, PdfSignaturePlacement primary) =>
+        SigningSlots(source, partyLabel, primary).Aggregate(source, (pdf, slot) => signatures.StampSignature(pdf, png, slot));
 
     private static PdfSignaturePlacement Placement(int pageNumber, double pageWidth, double pageHeight, TextBounds bounds, bool aboveName)
     {
@@ -408,7 +489,8 @@ public sealed class InternalSigningService(
             var placement = new PdfSignaturePlacement(company.ContractElectronicPagenumber ?? 1,
                 company.ContractElectronicPositionx ?? 50, company.ContractElectronicPositiony ?? 680,
                 company.ContractElectronicWidth ?? 190, company.ContractElectronicHeight ?? 54);
-            var signed = signatures.StampSignature(source, png, placement);
+            // The contract and an appendix printed in the same file each have a signature block: one signature fills them all.
+            var signed = StampAll(signatures, source, png, CompanyLabel, placement);
             var signedKey = $"{company.ContractDocumentId}-{company.ContractVersionId}-company-{Guid.NewGuid():N}.pdf";
             await storage.WriteAsync(Path.Combine(signingRoot, signedKey), signed, ct);
             try
@@ -676,7 +758,7 @@ public sealed class InternalSigningService(
 
         void DrawItemsHeader(double[] columns)
         {
-            var labels = new[] { "STT", L("Hạng mục", "Item"), L("Đơn vị tính", "Unit"), L("Số lượng", "Qty"), L("Đơn giá", "Unit price"), L("Thành tiền", "Amount") };
+            var labels = new[] { "STT", L("Hạng mục", "Item"), L("Đơn vị tính", "Unit"), L("Số lượng", "Qty"), L("Đơn giá", "Unit price"), "VAT", L("Thành tiền", "Amount") };
             var x = marginLeft;
             for (var i = 0; i < columns.Length; i++)
             {
@@ -703,14 +785,14 @@ public sealed class InternalSigningService(
             smallFont, new XSolidBrush(muted), spaceAfter: 7);
 
         AddSectionTitle(L("HẠNG MỤC HỢP ĐỒNG", "CONTRACT ITEMS"));
-        var columns = new[] { innerWidth * .07, innerWidth * .31, innerWidth * .15, innerWidth * .12, innerWidth * .17, innerWidth * .18 };
+        var columns = new[] { innerWidth * .07, innerWidth * .27, innerWidth * .12, innerWidth * .1, innerWidth * .16, innerWidth * .1, innerWidth * .18 };
         DrawItemsHeader(columns);
         for (var itemIndex = 0; itemIndex < content.Items.Count; itemIndex++)
         {
             var item = content.Items[itemIndex];
             var itemLines = Wrap(item.Name, bodyFont, columns[1] - 10);
-            var values = new[] { (itemIndex + 1).ToString(), item.Name, "[THÔNG TIN CẦN BỔ SUNG]", item.Quantity.ToString("0.####", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
-                FormatMoney(item.UnitPrice), FormatMoney(item.Quantity * item.UnitPrice) };
+            var values = new[] { (itemIndex + 1).ToString(), item.Name, item.Unit ?? "[THÔNG TIN CẦN BỔ SUNG]", item.Quantity.ToString("0.####", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")),
+                FormatMoney(item.UnitPrice), InternalDraftPolicy.VatText(item, content.VatPercent), FormatMoney(item.Quantity * item.UnitPrice) };
             var maxLines = values.Select((value, index) => (index == 1 ? itemLines : Wrap(value, bodyFont, columns[index] - 10)).Count).Max();
             var rowHeight = Math.Max(30, maxLines * 18 + 12);
             if (EnsureSpace(rowHeight)) DrawItemsHeader(columns);
@@ -736,7 +818,7 @@ public sealed class InternalSigningService(
         var totals = new[]
         {
             (L("Tạm tính", "Subtotal"), content.Totals.Subtotal), (L("Giảm giá", "Discount"), content.Totals.Discount),
-            ($"VAT ({content.VatPercent:0.##}%)", content.Totals.Vat)
+            (content.Items.Any(i => i.VatPercent is not null) ? "VAT" : $"VAT ({content.VatPercent:0.##}%)", content.Totals.Vat)
         };
         y += 7;
         foreach (var total in totals)

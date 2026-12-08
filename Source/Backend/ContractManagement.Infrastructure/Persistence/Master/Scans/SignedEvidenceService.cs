@@ -37,6 +37,10 @@ public sealed class SignedEvidenceService(
     public const string KeywordAddedAction = "SignedEvidenceKeywordAdded";
     public const string KeywordRemovedAction = "SignedEvidenceKeywordRemoved";
     private const string ContractSignedAction = "ContractSignedOnPaper";
+    /// <summary>A paper-signing step ticked or unticked for a version (AUDIT_LOG, entity CONTRACT_VERSION).</summary>
+    public const string PaperStepAction = "PaperSigningStep";
+    private const string VersionEntity = "CONTRACT_VERSION";
+    public static readonly string[] PaperSteps = ["TAX_CHECKED", "PRINTED", "SIGNED_ON_PAPER"];
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -200,7 +204,39 @@ public sealed class SignedEvidenceService(
             blocked is null,
             blocked,
             evidences.OrderByDescending(item => item.EvidenceId).ToList(),
-            await HistoryAsync(rows, cancellationToken));
+            await HistoryAsync(rows, cancellationToken),
+            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken));
+    }
+
+    /// <summary>The steps whose last record for this version says done.</summary>
+    private async Task<IReadOnlyList<string>> PaperStepsAsync(long versionId, CancellationToken cancellationToken)
+    {
+        var records = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.ActionType == PaperStepAction && a.EntityName == VersionEntity && a.EntityId == versionId.ToString())
+            .OrderBy(a => a.AuditLogId).Select(a => a.NewData).ToListAsync(cancellationToken);
+        var done = new Dictionary<string, bool>();
+        foreach (var json in records)
+        {
+            if (json is null) continue;
+            try
+            {
+                var step = JsonSerializer.Deserialize<PaperStepRequest>(json, Json);
+                if (step is not null && PaperSteps.Contains(step.Step)) done[step.Step] = step.Done;
+            }
+            catch (JsonException) { }
+        }
+        return PaperSteps.Where(step => done.GetValueOrDefault(step)).ToList();
+    }
+
+    /// <summary>Records a paper-signing step for the contract's current version, so it survives a reload and shows who did it.</summary>
+    public async Task<SignedEvidenceOverviewDto> SetPaperStepAsync(long documentId, PaperStepRequest request, CancellationToken cancellationToken)
+    {
+        if (request is null || !PaperSteps.Contains(request.Step)) throw new ArgumentException("Bước ký giấy không hợp lệ.");
+        var contract = await GetContractAsync(documentId, cancellationToken);
+        var versionId = contract.CurrentVersionId ?? throw new InvalidOperationException("Hợp đồng chưa có phiên bản.");
+        db.AuditLogs.Add(Audit(PaperStepAction, VersionEntity, versionId, null, new { step = request.Step, done = request.Done }));
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetOverviewAsync(documentId, cancellationToken);
     }
 
     public async Task<long> DocumentOfAsync(long evidenceId, CancellationToken cancellationToken) =>
@@ -316,7 +352,12 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, "Hệ thống đang đọc nội dung bản ký để đối chiếu. Hãy chờ đọc xong rồi xác nhận.");
         }
 
-        var checks = ContentChecks(contract, state);
+        var checks = ContentChecks(contract, state, await OwnTaxCodeAsync(contract, cancellationToken));
+        // A different customer tax code means another legal entity signed: no note makes that paper valid.
+        if (checks.Any(check => check.Field == nameof(ScanKeywordType.TaxCode) && check.Result == "Mismatch"))
+        {
+            throw new InternalAppException(409, "Mã số thuế khách hàng trên bản ký không khớp hồ sơ. Không thể xác nhận hợp lệ; hãy từ chối bản ký này.");
+        }
         if (NeedsNote(state, checks) && string.IsNullOrWhiteSpace(note))
         {
             throw Invalid(
@@ -1033,12 +1074,13 @@ public sealed class SignedEvidenceService(
                 .Concat(reviews.Values.Select(log => log.ActorId)),
             cancellationToken);
         string Name(long? id) => id is { } value ? people.GetValueOrDefault(value)?.DisplayName ?? $"#{value}" : "";
+        var ownTaxCode = await OwnTaxCodeAsync(contract, cancellationToken);
 
         return rows.Select(row =>
         {
             var evidence = row.Evidence;
             var state = KeywordState(jobs.GetValueOrDefault(row.FileId), keywords[row.FileId].ToList(), ocrOptions.Value.KeywordMaxPages);
-            var checks = ContentChecks(contract, state);
+            var checks = ContentChecks(contract, state, ownTaxCode);
             var review = reviews.GetValueOrDefault(evidence.ContractSignedEvidenceId) is { } log
                 ? new EvidenceReviewDto(
                     log.ActionType == AcceptedAction ? "Accepted" : "Rejected",
@@ -1091,13 +1133,29 @@ public sealed class SignedEvidenceService(
         }
     }
 
-    /// <summary>F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.</summary>
-    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state)
+    /// <summary>Bên B's (our company's) tax code as the contract prints it.</summary>
+    private async Task<string?> OwnTaxCodeAsync(ContractRow contract, CancellationToken cancellationToken)
+    {
+        if (contract.CurrentVersionId is null) return null;
+        var snapshot = await db.ContractDynamicValues.AsNoTracking()
+            .Where(v => v.ContractDocumentId == contract.DocumentId && v.ContractVersionId == contract.CurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
+            .Select(v => v.FieldValue).FirstOrDefaultAsync(cancellationToken);
+        return snapshot is null ? null
+            : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json)?.Fields.GetValueOrDefault("PROVIDER_TAX_CODE");
+    }
+
+    /// <summary>
+    /// F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.
+    /// The paper carries both parties' tax codes: our own (Bên B) is left out, so the customer's is compared with the customer's.
+    /// </summary>
+    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state, string? ownTaxCode = null)
     {
         var done = state.Status == nameof(ScanKeywordJobStatus.Done);
+        var own = Digits(ownTaxCode ?? "");
         ContentCheckDto Check(ScanKeywordType type, string? expected, Func<string, string> normalise)
         {
-            var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value).Distinct().ToList();
+            var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value)
+                .Where(value => type != ScanKeywordType.TaxCode || own.Length == 0 || Digits(value) != own).Distinct().ToList();
             var result = !done ? "Pending"
                 : string.IsNullOrWhiteSpace(expected) ? "NotFound"
                 : found.Count == 0 ? "NotFound"

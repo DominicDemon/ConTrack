@@ -11,7 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
 /// <summary>A contract that ends within <see cref="ContractExpiryReminders.ReminderDays"/>: a signed contract document or a scanned paper contract.</summary>
-public sealed record ExpiringContract(string Kind, long Id, string Code, string Name, DateOnly ExpireDate, int DaysLeft, long? EmployeeId, string? EmployeeName, long? RenewalId = null, bool Renewable = false);
+public sealed record ExpiringContract(string Kind, long Id, string Code, string Name, DateOnly ExpireDate, int DaysLeft, long? EmployeeId, string? EmployeeName, long? RenewalId = null, bool Renewable = false,
+    string? RenewalCode = null, bool RenewalSigned = false);
 
 /// <summary>Reminds the person in charge and the board 30 and 7 days before a contract expires (in-app notification and email).</summary>
 public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport email, IConfiguration configuration, ILogger<ContractExpiryReminders> logger)
@@ -47,11 +48,22 @@ public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport 
             return new(kind, id, code ?? $"HD-{id}", name, date, date.DayNumber - today.DayNumber, owner, owner is long o ? names.GetValueOrDefault(o) : null);
         }
         var ids = documents.Select(d => d.ContractDocumentId).ToList();
-        var renewals = includeRenewals ? await (from rel in db.ContractDocumentRelations join child in db.ContractDocuments on rel.ChildDocumentId equals child.ContractDocumentId
+        // Always read: a contract whose renewal both sides signed is renewed and leaves the list (and gets no reminder).
+        var renewals = await (from rel in db.ContractDocumentRelations join child in db.ContractDocuments on rel.ChildDocumentId equals child.ContractDocumentId
             where ids.Contains(rel.ParentDocumentId) && rel.ContractDocumentRelationType == "RENEWAL" && child.ContractDocumentStatus != ContractDocumentStatus.Cancelled && child.ContractDocumentStatus != ContractDocumentStatus.Rejected
-            select new { rel.ParentDocumentId, rel.ChildDocumentId }).ToListAsync(ct) : [];
-        var linked = renewals.ToLookup(r => r.ParentDocumentId, r => (long?)r.ChildDocumentId);
-        return documents.Select(d => Row(DocumentKind, d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, d.Expire, d.Employee) with { Renewable = d.ContractDocumentType == 1, RenewalId = linked[d.ContractDocumentId].FirstOrDefault() })
+            select new { rel.ParentDocumentId, rel.ChildDocumentId, child.ContractDocumentCode, child.ContractDocumentStatus }).ToListAsync(ct);
+        var linked = renewals.ToLookup(r => r.ParentDocumentId);
+        return documents.Select(d =>
+            {
+                // A renewal still in progress is continued, not started again.
+                var renewal = includeRenewals ? linked[d.ContractDocumentId].OrderByDescending(r => r.ChildDocumentId).FirstOrDefault() : null;
+                return Row(DocumentKind, d.ContractDocumentId, d.ContractDocumentCode, d.ContractDocumentName, d.Expire, d.Employee) with
+                {
+                    Renewable = d.ContractDocumentType == 1, RenewalId = renewal?.ChildDocumentId, RenewalCode = renewal?.ContractDocumentCode,
+                    RenewalSigned = linked[d.ContractDocumentId].Any(r => r.ContractDocumentStatus is ContractDocumentStatus.Signed or ContractDocumentStatus.Completed)
+                };
+            })
+            .Where(c => !c.RenewalSigned)
             .Concat(scanned.Select(c => Row(ScannedKind, c.ContractId, c.ContractCode, c.ContractName, c.Expire, c.Employee)))
             .OrderBy(c => c.ExpireDate).ThenBy(c => c.Code).ToList();
     }

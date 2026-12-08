@@ -150,7 +150,11 @@ export interface SignedEvidenceOverview {
   evidences: SignedEvidence[];
   /** Newest first. */
   history: SignedEvidenceEvent[];
+  /** Paper-signing steps already done for the current version (kept on the server). */
+  paperSteps?: PaperStep[];
 }
+
+export type PaperStep = "TAX_CHECKED" | "PRINTED" | "SIGNED_ON_PAPER";
 
 export interface UploadSignedEvidenceInput {
   file: File;
@@ -283,6 +287,8 @@ export interface DownloadedScanFile {
 export interface SignedEvidenceApi {
   listContracts(): Promise<ContractListItem[]>;
   getOverview(documentId: string): Promise<SignedEvidenceOverview>;
+  /** Records a paper-signing step for the current version and answers with the fresh overview. */
+  setPaperStep(documentId: string, step: PaperStep, done: boolean): Promise<SignedEvidenceOverview>;
   upload(documentId: string, input: UploadSignedEvidenceInput): Promise<SignedEvidenceOverview>;
   accept(evidenceId: string, input: AcceptSignedEvidenceInput): Promise<SignedEvidenceOverview>;
   reject(evidenceId: string, reason: string): Promise<SignedEvidenceOverview>;

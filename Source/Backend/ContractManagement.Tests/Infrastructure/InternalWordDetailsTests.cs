@@ -35,5 +35,72 @@ public class InternalWordDetailsTests
         var result=InternalWordDetails.Extract(Sample("{{CUSTOMER_COMPANY}}","chưa thỏa thuận"),"file");
         Assert.False(result.Fields.ContainsKey("CUSTOMER_COMPANY"));
         Assert.Null(result.TotalAmount); Assert.Empty(result.Items);
+        Assert.Empty(result.Milestones); Assert.Null(result.PaymentMode);
+    }
+
+    private static byte[] Text(params string[] lines)
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+            doc.AddMainDocumentPart().Document = new Document(new Body(lines.Select(t => new Paragraph(new Run(new Text(t))))));
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public void ReadsThePaymentScheduleWrittenInTheText()
+    {
+        // As the BASAO contract writes it.
+        var document = Text("HỢP ĐỒNG", "Điều 8. Giá trị hợp đồng và thanh toán", "8.4 Bảo hành: 12 tháng.",
+            "8.5 Thanh toán: Thời gian thanh toán được chia làm 02 đợt",
+            "Đợt 1: 40% giá trị phần mềm sau khi ký hợp đồng (trước khi triển khai).",
+            "Đợt 2: Thanh toán 60% giá trị phần mềm còn lại sau khi nghiệm thu phần mềm và Bên B xuất hóa đơn cho Bên A.",
+            "Điều 9. Điều khoản chung");
+        var result = InternalWordDetails.Extract(document, "file");
+
+        Assert.Equal("PERCENT", result.PaymentMode);
+        Assert.Equal([40m, 60m], result.Milestones.Select(m => m.Percent));
+        Assert.Equal(["SIGNED", "HANDOVER"], result.Milestones.Select(m => m.Anchor));
+        Assert.Equal(["Đợt 1", "Đợt 2"], result.Milestones.Select(m => m.Title));
+        // The share has its own box: only what follows it is the condition.
+        Assert.Equal(["Sau khi ký hợp đồng (trước khi triển khai).", "Sau khi nghiệm thu phần mềm và Bên B xuất hóa đơn cho Bên A."],
+            result.Milestones.Select(m => m.Condition));
+        // Both belong to the template's term (section) "Điều 8…", as the draft's terms are made on activation.
+        var terms = InternalWordTemplates.Sections(InternalWordDocument.Blocks(document));
+        var article = terms.Single(t => t.Title.StartsWith("Điều 8")).Key;
+        Assert.All(result.Milestones, m => Assert.Equal(article, m.TermKey));
+        Assert.DoesNotContain(result.Notes, n => n.Contains("thanh toán"));
+    }
+
+    [Fact]
+    public void ReadsInstalmentsWrittenAsAmountsWithTheirDays()
+    {
+        var result = InternalWordDetails.Extract(Text("Điều 4. Thanh toán",
+            "- Lần 1: 5.000.000 đồng trong vòng 7 ngày kể từ ngày ký.",
+            "- Lần 2: 11.000.000 VNĐ trong vòng 15 ngày làm việc sau khi bàn giao."), "file");
+
+        Assert.Equal("AMOUNT", result.PaymentMode);
+        Assert.Equal([5_000_000m, 11_000_000m], result.Milestones.Select(m => m.Amount));
+        Assert.Equal([7, 15], result.Milestones.Select(m => m.OffsetDays));
+        Assert.Equal(["SIGNED", "HANDOVER"], result.Milestones.Select(m => m.Anchor));
+        Assert.Contains(result.Notes, n => n.Contains("ngày làm việc"));
+    }
+
+    [Fact]
+    public void LeavesUnclearInstalmentsToBeTyped()
+    {
+        var mixed = InternalWordDetails.Extract(Text("Thanh toán", "Đợt 1: 30% sau khi ký.", "Đợt 2: 5.000.000 đồng sau nghiệm thu."), "file");
+        Assert.Empty(mixed.Milestones);
+        Assert.Contains(mixed.Notes, n => n.Contains("chưa đọc được"));
+
+        var short_ = InternalWordDetails.Extract(Text("Thanh toán", "Đợt 1: 40% sau khi ký.", "Đợt 2: 50% sau nghiệm thu."), "file");
+        Assert.Equal(2, short_.Milestones.Count);
+        Assert.Contains(short_.Notes, n => n.Contains("cộng 90%"));
+    }
+
+    [Fact]
+    public void DoesNotTakeOtherCountsForASchedule()
+    {
+        var result = InternalWordDetails.Extract(Text("Bên B đào tạo 2 đợt cho nhân viên.", "Lần 3: kiểm tra định kỳ 10% thiết bị."), "file");
+        Assert.Empty(result.Milestones);
     }
 }

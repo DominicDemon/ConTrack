@@ -6,7 +6,13 @@ using ContractManagement.Domain.Internal;
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
 public sealed record WordDraftDetails(string Name, Dictionary<string, string> Fields, DateOnly? EffectiveDate,
-    DateOnly? ExpireDate, decimal? TotalAmount, List<DraftItem> Items, List<string> Notes);
+    DateOnly? ExpireDate, decimal? TotalAmount, List<DraftItem> Items, List<string> Notes)
+{
+    /// <summary>The payment schedule the text writes out ("Đợt 1: 40% … sau khi ký"); empty when there is none or it is unclear.</summary>
+    public List<DraftMilestone> Milestones { get; init; } = [];
+    /// <summary>PERCENT or AMOUNT, as the instalments are written; null without instalments.</summary>
+    public string? PaymentMode { get; init; }
+}
 
 public static class InternalWordDetails
 {
@@ -107,7 +113,8 @@ public static class InternalWordDetails
         }
         if (effective is null) notes.Add("Chưa xác định rõ ngày hiệu lực trong tài liệu.");
         if (expiry is null) notes.Add("Chưa xác định rõ ngày hết hạn trong tài liệu.");
-        return new(name, fields, effective, expiry, total, items, notes);
+        var (milestones, mode) = PaymentSchedule(blocks, InternalWordDocument.Blocks(document), notes);
+        return new(name, fields, effective, expiry, total, items, notes) { Milestones = milestones, PaymentMode = mode };
 
         void Put(string key, string value) { if (key.Length > 0 && value.Length is > 0 and <= 4000 && !value.Contains("{{")) fields.TryAdd(key, value); }
         DateOnly? DateAfter(string prefix) {
@@ -116,6 +123,76 @@ public static class InternalWordDetails
             return dates.Count == 1 ? dates[0] : null;
         }
     }
+    // "Đợt 1: …", "Lần thứ hai - …", "Giai đoạn 3. …": the instalments of a payment clause, one paragraph each.
+    private static readonly Regex Instalment = new(
+        @"^[\-–•+*]?\s*(?:Đợt|Lần|Giai\s+đoạn)\s+(?:thứ\s+)?(\d{1,2}|nhất|một|hai|ba|bốn|tư|năm|sáu)\s*[:：.\-–]\s*(.+)$", RegexOptions.IgnoreCase);
+    private static readonly string[] Ordinals = ["", "nhất", "hai", "ba", "bốn", "năm", "sáu"];
+
+    /// <summary>
+    /// The first run of numbered instalments (Đợt 1, Đợt 2…) in the text, as the draft's payment schedule: the share
+    /// ("40%") or amount ("5.000.000 đồng") of each, when it falls due (after signing, or after handover when the text
+    /// speaks of acceptance or handover) and the clause it belongs to. Nothing is guessed: unclear instalments are left
+    /// to be typed, with a note.
+    /// </summary>
+    private static (List<DraftMilestone> Milestones, string? Mode) PaymentSchedule(List<WordBlock> blocks, List<WordBlock> all, List<string> notes)
+    {
+        // A Word template's terms are its sections (InternalWordTemplates.Sections): the instalments belong to the section
+        // holding them ("Điều 8. Giá trị hợp đồng và thanh toán"), whose key starts with its first paragraph.
+        var sectionKeys = InternalWordTemplates.Sections(all).Select(t => t.Key).ToHashSet();
+        string SectionOf(string blockId)
+        {
+            var current = "";
+            foreach (var block in all)
+            {
+                if (sectionKeys.Contains("WORD_" + block.Id)) current = "WORD_" + block.Id;
+                if (block.Id == blockId) return current;
+            }
+            return "";
+        }
+        var found = new List<(int Index, string Text)>();
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var match = Instalment.Match(Clean(blocks[i].Text));
+            if (!match.Success) { if (found.Count > 0 && i - found[^1].Index > 2) break; continue; }
+            var token = match.Groups[1].Value.ToLowerInvariant();
+            var number = int.TryParse(token, out var n) ? n : token == "một" ? 1 : token == "tư" ? 4 : Array.IndexOf(Ordinals, token);
+            // Only a run counted from 1: "đào tạo 2 đợt" or a lone "Lần 3" elsewhere is not a schedule.
+            if (number != found.Count + 1) { if (found.Count > 0) break; continue; }
+            found.Add((i, match.Groups[2].Value.Trim()));
+        }
+        if (found.Count == 0) return ([], null);
+        var percents = found.Select(f => Regex.Match(f.Text, @"(\d{1,3}(?:[.,]\d{1,2})?)\s*%")).ToList();
+        var amounts = found.Select(f => Regex.Match(f.Text, @"(\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*(?:đồng|VNĐ|VND|đ\b)", RegexOptions.IgnoreCase)).ToList();
+        string mode;
+        if (percents.All(m => m.Success)) mode = "PERCENT";
+        else if (amounts.All(m => m.Success) && percents.All(m => !m.Success)) mode = "AMOUNT";
+        else
+        {
+            notes.Add("Văn bản có lịch thanh toán nhưng chưa đọc được tỷ lệ/số tiền của từng đợt; hãy nhập ở Lịch thanh toán.");
+            return ([], null);
+        }
+        var milestones = found.Select((f, i) =>
+        {
+            var percent = mode == "PERCENT" ? decimal.Parse(percents[i].Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture) : 0;
+            var amount = mode == "AMOUNT" ? Amount(amounts[i].Groups[1].Value) ?? 0 : 0;
+            // Acceptance and handover come after signing, so a line naming both falls due after handover.
+            var anchor = Regex.IsMatch(f.Text, @"nghiệm\s*thu|bàn\s*giao|hoàn\s*thành", RegexOptions.IgnoreCase) ? "HANDOVER" : "SIGNED";
+            var days = Regex.Match(f.Text, @"(?:trong\s*(?:vòng|thời\s*hạn)\s*|sau\s*)(\d{1,3})\s*ngày|(\d{1,3})\s*ngày\s*(?:làm\s*việc\s*)?kể\s*từ", RegexOptions.IgnoreCase);
+            var offset = days.Success ? int.Parse(days.Groups[1].Success ? days.Groups[1].Value : days.Groups[2].Value) : 0;
+            // The share is already in its own box: the condition is what follows it ("sau khi nghiệm thu …"), else the whole line.
+            var share = mode == "PERCENT" ? percents[i] : amounts[i];
+            var after = Regex.Match(f.Text[(share.Index + share.Length)..], @"\b(?:sau|trước|ngay|khi|trong|kể\s*từ|chậm\s*nhất)\b.*$", RegexOptions.IgnoreCase);
+            var condition = after.Success ? char.ToUpper(after.Value[0]) + after.Value[1..] : f.Text;
+            if (condition.Length > 2000) condition = condition[..2000];
+            return new DraftMilestone("word-" + (i + 1), "Đợt " + (i + 1), SectionOf(blocks[f.Index].Id), percent, amount, anchor, offset, null, condition);
+        }).ToList();
+        if (found.Any(f => Regex.IsMatch(f.Text, @"ngày\s*làm\s*việc", RegexOptions.IgnoreCase)))
+            notes.Add("Lịch thanh toán ghi “ngày làm việc”: hệ thống tính theo ngày lịch, hãy kiểm tra số ngày.");
+        if (mode == "PERCENT" && milestones.Sum(m => m.Percent) is var sum && sum != 100)
+            notes.Add($"Các đợt thanh toán trong văn bản cộng {sum:0.##}%, cần kiểm tra.");
+        return (milestones, mode);
+    }
+
     private static string Clean(string value) => Regex.Replace(value, @"\s+", " ").Trim();
     private static decimal? Amount(string text) {
         text = text.Trim().Replace(" ", "");

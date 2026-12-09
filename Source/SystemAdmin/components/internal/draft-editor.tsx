@@ -288,19 +288,23 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function selectWordTemplate(t: TemplateDefinition) {
     receipt.current = undefined;
     const version = ++wordReadVersion.current;
-    change(c => ({...c, ...(t.wordStorageKey ? {name:"",fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => c.customerId && key.startsWith("CUSTOMER_"))),items:[],effectiveDate:null,expireDate:null} : {fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => t.fields.some(f => f.key === key)))}), templateId:String(t.id), templateSnapshot:t, terms:structuredClone(t.terms)}));
+    change(c => ({...c, ...(t.wordStorageKey ? {name:"",fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => c.customerId && key.startsWith("CUSTOMER_"))),items:[],milestones:[],effectiveDate:null,expireDate:null} : {fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => t.fields.some(f => f.key === key)))}), templateId:String(t.id), templateSnapshot:t, terms:structuredClone(t.terms)}));
     setWordInfo("");
     if (!t.wordStorageKey) return;
     setWordInfo("Đang đọc thông tin từ bản Word đã lưu…");
     try {
-      const details = await internalApi<{name:string;fields:Record<string,string>;effectiveDate:string|null;expireDate:string|null;totalAmount:number|null;items:DraftItem[];notes:string[]}>(`/contract-templates/${encodeURIComponent(String(t.id))}/word-details`);
+      const details = await internalApi<{name:string;fields:Record<string,string>;effectiveDate:string|null;expireDate:string|null;totalAmount:number|null;items:DraftItem[];notes:string[];milestones?:DraftMilestone[];paymentMode?:"PERCENT"|"AMOUNT"|null}>(`/contract-templates/${encodeURIComponent(String(t.id))}/word-details`);
       if (version !== wordReadVersion.current) return;
+      // The instalments the text writes out ("Đợt 1: 40% …") become the schedule, unless one was typed already.
+      const schedule = details.milestones?.length && details.paymentMode ? details.milestones : [];
       change(c => c.templateId !== String(t.id) ? c : {...c,
         name:c.name.trim() ? c.name : details.name,
         effectiveDate:c.effectiveDate || details.effectiveDate, expireDate:c.expireDate || details.expireDate,
         fields:{...c.fields,...Object.fromEntries(Object.entries(details.fields).filter(([key]) => !(c.customerId && key.startsWith("CUSTOMER_")) && !c.fields[key]?.trim() && t.fields.some(f => f.key === key)))},
-        items:c.items.length ? c.items : details.items});
-      setWordInfo(`Đã điền thông tin nhận diện từ Word. ${details.totalAmount != null ? `Tổng tiền ghi trong tài liệu: ${money(details.totalAmount)}. ` : ""}Hãy đối chiếu và chọn khách nhận hợp đồng. ${details.notes.join(" ")}`);
+        items:c.items.length ? c.items : details.items,
+        ...(schedule.length && !c.milestones?.length ? { paymentMode: details.paymentMode!, milestones: schedule.map(m => ({ ...m, key: crypto.randomUUID() })) } : {})});
+      const scheduleInfo = schedule.length ? `Đã nhận diện ${schedule.length} đợt thanh toán từ văn bản (${schedule.map(m => details.paymentMode === "PERCENT" ? `${m.percent}%` : money(m.amount)).join(" + ")}), kiểm tra lại ở phần Lịch thanh toán. ` : "";
+      setWordInfo(`Đã điền thông tin nhận diện từ Word. ${details.totalAmount != null ? `Tổng tiền ghi trong tài liệu: ${money(details.totalAmount)}. ` : ""}${scheduleInfo}Hãy đối chiếu và chọn khách nhận hợp đồng. ${details.notes.join(" ")}`);
     } catch(e) {if(version === wordReadVersion.current) setWordInfo("Chưa đọc được thông tin tự động: " + (e as Error).message);}
   }
   async function createCustomer() {

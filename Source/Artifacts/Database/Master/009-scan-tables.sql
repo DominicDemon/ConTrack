@@ -1,6 +1,6 @@
--- 009: CÁC BẢNG CỦA MasterDB-Optimize_v1 MÀ PHẦN BẢN SCAN DÙNG NHƯNG MasterDB-Optimize / MasterDB-ConTrack CHƯA CÓ.
+-- 009: CÁC BẢNG CỦA MasterDB-Optimize_v1 MÀ PHẦN BẢN SCAN DÙNG (CHẠY LẠI TRÊN DB CŨ THIẾU CHÚNG).
 -- CONTRACT_TYPES, CONTRACTS (hợp đồng giấy scan: source_type = 'SCANNED'), OCR_BATCH, OCR_JOB (hàng đợi đọc OCR).
--- Cột và kiểu giữ đúng như MasterDB-Optimize_v1.sql; chỉ đặt tên khóa chính rõ ràng như MasterDB-Optimize.sql.
+-- Cột và kiểu giữ đúng như MasterDB-Optimize_v1.sql; chỉ đặt tên khóa chính rõ ràng (PK_<TÊN_BẢNG>).
 -- Chỉ tạo bảng còn thiếu, không đổi bảng hay dữ liệu đã có, chạy lại nhiều lần được.
 -- Thứ tự chạy: 001 -> 009.
 SET XACT_ABORT ON;

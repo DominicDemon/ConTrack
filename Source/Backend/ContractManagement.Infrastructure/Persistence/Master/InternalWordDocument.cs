@@ -131,7 +131,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 cell?.TableCellProperties?.GridSpan?.Val?.Value ?? 1,
                 merge is null ? null : merge.Val?.Value == MergedCellValues.Restart ? "restart" : "continue",
                 Heading: cell is null && location == "Nội dung" && IsHeading(paragraph, text), BodyUnit: unit == null ? null : units[unit],
-                ClauseTitle: paragraph.Elements<BookmarkStart>().Any(b => b.Name?.Value?.StartsWith("ConTrackClause_", StringComparison.Ordinal) == true)), paragraph));
+                ClauseTitle: paragraph.Elements<BookmarkStart>().Any(b => b.Name?.Value?.StartsWith("ConTrackClause_", StringComparison.Ordinal) == true),
+                Align: AlignName(paragraph.ParagraphProperties?.Justification?.Val?.Value),
+                PageBreak: paragraph.ParagraphProperties?.PageBreakBefore is { } pageBreak && (pageBreak.Val?.Value ?? true)), paragraph));
             if (includeImages)
             {
                 var images = new List<WordImagePreview>();
@@ -162,7 +164,8 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     }
 
     public static byte[] Edit(byte[] bytes, IReadOnlyList<WordBlock> blocks, IReadOnlyList<WordTable>? tables = null,
-        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null)
+        IReadOnlyList<WordContent>? additions = null, IReadOnlyList<WordBodyEntry>? bodyOrder = null, IReadOnlyList<WordTableRowAddition>? rows = null,
+        IReadOnlyList<WordTableLayout>? layouts = null)
     {
         using var stream = new MemoryStream();
         stream.Write(bytes);
@@ -170,6 +173,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         using (var doc = WordprocessingDocument.Open(stream, true))
         {
             var paragraphs = Paragraphs(doc);
+            // The tables and rows as the editor numbered them (WordBlock.TableId / Row), before rows are added or removed.
+            var originalTables = Roots(doc).SelectMany(r => r.Root.Descendants<Table>()).ToList();
+            var originalRows = originalTables.Select(t => t.Elements<TableRow>().ToList()).ToList();
             if (blocks.Count != paragraphs.Count || blocks.Select(b => b.Id).Distinct().Count() != blocks.Count
                 || blocks.Sum(b => b.Text.Length) > 100000)
                 throw new ArgumentException("Danh sách đoạn văn không khớp với file.");
@@ -182,7 +188,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 Replace(paragraphs[i].Paragraph, paragraphs[i].Block.Text, blocks[i].Text);
                 if (blocks[i].Formatting is { Count: > 0 } changes)
                     ApplyTextFormatting(paragraphs[i].Paragraph, blocks[i].Text.Length, changes, ref sizeBookmarkId);
+                ApplyLayout(paragraphs[i].Paragraph, paragraphs[i].Block, blocks[i]);
             }
+            var addedRows = AddTableRows(paragraphs, rows ?? [], blocks.Sum(b => (long)b.Text.Length));
             if (bodyOrder != null)
             {
                 var body = doc.MainDocumentPart!.Document!.Body!;
@@ -202,6 +210,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                         if (!Guid.TryParse(entry.Id, out _) || entry.Text == null || entry.Text.Length > 20000)
                             throw new ArgumentException("Đoạn Word mới không hợp lệ.");
                         var created = InheritParagraph(format, entry.Text, entry.Heading);
+                        if (entry.Heading && Regex.IsMatch(entry.Text, @"^\s*phụ\s+lục", RegexOptions.IgnoreCase))
+                            created.ParagraphProperties!.PageBreakBefore = new PageBreakBefore();
+                        if (entry.Align is not null) ApplyLayout(created, new WordBlock(entry.Id, "", ""), new WordBlock(entry.Id, "", "", Align: entry.Align));
                         entries.Add(created);
                         paragraphs.Add((new WordBlock(entry.Id, "Nội dung", entry.Text, BodyUnit:entry.Id), created));
                     }
@@ -240,6 +251,9 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 var columns = table.Rows[0].Sum(c => c.ColSpan);
                 if (columns > 12 || table.Rows.Any(r => r.Sum(c => c.ColSpan) != columns))
                     throw new ArgumentException("Số cột và ô gộp giữa các hàng không khớp.");
+                if (table.ColumnWidths is { } relative && (relative.Count != columns || relative.Any(w => !double.IsFinite(w) || w < 0) || relative.Sum() <= 0)
+                    || table.RowHeights is { } heights && (heights.Count > table.Rows.Count || heights.Any(h => h is < 0 or > 20000)))
+                    throw new ArgumentException("Độ rộng cột hoặc chiều cao hàng của bảng mới không hợp lệ.");
                 addedLength += table.Rows.Sum(r => r.Sum(c => c.Text.Length));
                 if (addedLength + blocks.Sum(b => b.Text.Length) > 100000)
                     throw new ArgumentException("Nội dung mẫu vượt quá giới hạn.");
@@ -256,11 +270,15 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     foreach (var cell in cells)
                     {
                         var element = new TableCell(new TableCellProperties(new GridSpan { Val = cell.ColSpan }));
-                        element.Append(cell.Text.Split('\n').Select(line => new Paragraph(new Run(new Text(line) { Space = SpaceProcessingModeValues.Preserve }))));
+                        element.Append(cell.Text.Split('\n').Select(line => new Paragraph(new Run(TextFont(source), new Text(line) { Space = SpaceProcessingModeValues.Preserve }))));
                         row.Append(element);
                     }
+                    if (table.RowHeights is { } rowHeights && created.Elements<TableRow>().Count() < rowHeights.Count && rowHeights[created.Elements<TableRow>().Count()] > 0)
+                        SetRowHeight(row, rowHeights[created.Elements<TableRow>().Count()]);
                     created.Append(row);
                 }
+                if (table.ColumnWidths is { } dragged)
+                    SetColumnWidths(created, dragged.Select(w => (int)Math.Round(9000 * w / dragged.Sum())).ToList(), 9000);
                 pending.Add((table.AfterBlockId, table.Order, created));
             }
             additions ??= [];
@@ -281,7 +299,12 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 if (item.Kind is "clause" or "paragraph" or "definition" or "appendix")
                 {
                     if (item.Kind != "paragraph")
-                        pending.Add((item.AfterBlockId, item.Order, InheritParagraph(formatSource, item.Title, true)));
+                    {
+                        var title = InheritParagraph(formatSource, item.Title, true);
+                        // An appendix starts on its own page.
+                        if (item.Kind == "appendix") title.ParagraphProperties!.PageBreakBefore = new PageBreakBefore();
+                        pending.Add((item.AfterBlockId, item.Order, title));
+                    }
                     foreach (var line in item.Text.Split('\n'))
                         pending.Add((item.AfterBlockId, item.Order, InheritParagraph(formatSource, line)));
                 }
@@ -333,8 +356,340 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 anchor.InsertAfterSelf(item.Node);
                 anchors[key] = item.Node;
             }
+            // Last: removing rows and columns must not move what was inserted next to them.
+            ApplyTableLayouts(originalTables, originalRows, addedRows, layouts ?? []);
+            AlignAmountCells(doc);
         }
         return StablePackage(stream.ToArray());
+    }
+
+    private static int Span(TableCell cell) => Math.Max(1, cell.TableCellProperties?.GridSpan?.Val?.Value ?? 1);
+
+    /// <summary>Rows and grid columns removed, column widths and minimum row heights, as set by dragging in the editor.</summary>
+    private static void ApplyTableLayouts(List<Table> tables, List<List<TableRow>> rows, Dictionary<string, TableRow> addedRows, IReadOnlyList<WordTableLayout> layouts)
+    {
+        if (layouts.Count > 100 || layouts.Any(l => l is null || l.TableId < 0 || l.TableId >= tables.Count)
+            || layouts.Select(l => l.TableId).Distinct().Count() != layouts.Count)
+            throw new ArgumentException("Bố cục bảng không hợp lệ.");
+        foreach (var layout in layouts)
+        {
+            var table = tables[layout.TableId];
+            var tableRows = rows[layout.TableId];
+            var grid = table.GetFirstChild<TableGrid>();
+            var gridWidths = grid?.Elements<GridColumn>().Select(g => double.TryParse(g.Width?.Value, out var w) ? w : 0).ToList() ?? [];
+            var columns = Math.Max(gridWidths.Count, tableRows.Select(r => r.Elements<TableCell>().Sum(Span)).DefaultIfEmpty(0).Max());
+            var deletedRows = (layout.DeletedRows ?? []).Distinct().Order().ToList();
+            var deletedColumns = (layout.DeletedColumns ?? []).ToHashSet();
+            var inserted = (layout.InsertedColumns ?? []).Select((column, index) => (Column: column, Index: index)).ToList();
+            if (deletedRows.Any(r => r < 0 || r >= tableRows.Count)
+                || deletedColumns.Any(c => c < 0 || c >= columns)
+                || layout.ColumnWidths is { } widths && (widths.Count != columns || widths.Any(w => !double.IsFinite(w) || w < 0))
+                || (layout.RowHeights ?? []).Any(h => h.Key < 0 || h.Key >= tableRows.Count || h.Value is < 0 or > 20000)
+                || inserted.Count > 20 || inserted.Any(i => i.Column is null || i.Column.After < -1 || i.Column.After >= columns
+                    || i.Column.Width is { } width && (!double.IsFinite(width) || width < 0)
+                    || i.Column.Texts is { } texts && (texts.Count > 500 || texts.Values.Any(t => t is null || t.Length > 20000))))
+                throw new ArgumentException("Bố cục bảng không hợp lệ.");
+            var kept = Enumerable.Range(0, columns).Where(c => !deletedColumns.Contains(c)).ToList();
+
+            // Every row or every column removed: the table goes.
+            if (deletedRows.Count == tableRows.Count || kept.Count == 0)
+            {
+                var parent = table.Parent;
+                table.Remove();
+                if (parent is TableCell cell && !cell.Elements<Paragraph>().Any()) cell.AppendChild(new Paragraph());
+                continue;
+            }
+            // Which row each text of an added column goes to: the row index, or the id of a row added in the editor.
+            var rowKeys = tableRows.Select((row, index) => (row, key: index.ToString())).ToDictionary(x => x.row, x => x.key);
+            foreach (var (id, row) in addedRows) rowKeys.TryAdd(row, id);
+
+            foreach (var (index, height) in layout.RowHeights ?? [])
+                SetRowHeight(tableRows[index], height);
+
+            // A merged cell starting in a removed row now starts in the row below it.
+            foreach (var index in deletedRows)
+            {
+                var cells = tableRows[index].Elements<TableCell>().ToList();
+                var next = index + 1 < tableRows.Count ? tableRows[index + 1].Elements<TableCell>().ToList() : [];
+                for (var i = 0; i < cells.Count && i < next.Count; i++)
+                    if (cells[i].TableCellProperties?.VerticalMerge?.Val?.Value == MergedCellValues.Restart && next[i].TableCellProperties?.VerticalMerge is { } below)
+                        below.Val = MergedCellValues.Restart;
+            }
+            foreach (var index in deletedRows) tableRows[index].Remove();
+
+            if (deletedColumns.Count > 0)
+            {
+                foreach (var row in table.Elements<TableRow>().ToList())
+                {
+                    var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+                    foreach (var cell in row.Elements<TableCell>().ToList())
+                    {
+                        var span = Span(cell);
+                        var removed = Enumerable.Range(at, span).Count(deletedColumns.Contains);
+                        at += span;
+                        if (removed == span) cell.Remove();
+                        else if (removed > 0) SetSpan(cell, span - removed);
+                    }
+                    if (!row.Elements<TableCell>().Any()) row.Remove();
+                }
+            }
+
+            // Added columns go in once others are removed: their place counts the columns kept before them.
+            int Boundary(WordTableColumnInsertion column) => kept.Count(c => c <= column.After);
+            foreach (var (column, _) in inserted.OrderByDescending(i => i.Column.After).ThenByDescending(i => i.Index))
+            {
+                var boundary = Boundary(column);
+                foreach (var row in table.Elements<TableRow>().ToList())
+                {
+                    var cells = row.Elements<TableCell>().ToList();
+                    if (cells.Count == 0) continue;
+                    var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+                    TableCell? before = null, across = null;
+                    foreach (var cell in cells)
+                    {
+                        var span = Span(cell);
+                        if (at < boundary && boundary < at + span) { across = cell; break; }
+                        if (at + span <= boundary) before = cell;
+                        at += span;
+                    }
+                    // A merged cell the new column falls inside spans it too.
+                    if (across != null) { SetSpan(across, Span(across) + 1); continue; }
+                    var added = (TableCell)(before ?? cells[0]).CloneNode(true);
+                    if (added.TableCellProperties is { } properties) { properties.GridSpan = null; properties.VerticalMerge = null; }
+                    FillCell(added, column.Texts?.GetValueOrDefault(rowKeys.GetValueOrDefault(row, "")) ?? "");
+                    if (before != null) before.InsertAfterSelf(added);
+                    else cells[0].InsertBeforeSelf(added);
+                }
+            }
+
+            // Widths: as dragged, or after removing or adding columns the columns share the table's width as before.
+            var relative = layout.ColumnWidths ?? ((deletedColumns.Count > 0 || inserted.Count > 0) && gridWidths.Count == columns ? gridWidths : null);
+            if (relative is null && inserted.Count == 0) continue;
+            relative ??= Enumerable.Repeat(1.0, columns).ToList();
+            var keptWidths = kept.Select(c => relative[c]).Where(w => w > 0).ToList();
+            var average = keptWidths.Count > 0 ? keptWidths.Average() : 1;
+            var order = new List<double>();
+            var placed = inserted.OrderBy(i => i.Column.After).ThenBy(i => i.Index).ToList();
+            for (var k = 0; k <= kept.Count; k++)
+            {
+                order.AddRange(placed.Where(i => Boundary(i.Column) == k).Select(i => i.Column.Width is double width and > 0 ? width : average));
+                if (k < kept.Count) order.Add(relative[kept[k]]);
+            }
+            var total = table.GetFirstChild<TableProperties>()?.TableWidth is { Type.Value: var type, Width.Value: var w } && type == TableWidthUnitValues.Dxa && double.TryParse(w, out var dxa) && dxa > 0
+                ? dxa : gridWidths.Sum() > 0 ? gridWidths.Sum() : 9000;
+            var sum = order.Sum();
+            var twips = order.Select(x => (int)Math.Round(total * (sum > 0 ? x / sum : 1.0 / order.Count))).ToList();
+            SetColumnWidths(table, twips, (int)total);
+        }
+    }
+
+    private static void SetSpan(TableCell cell, int span)
+    {
+        var properties = cell.TableCellProperties ??= new TableCellProperties();
+        if (span <= 1) properties.GridSpan = null;
+        else properties.GridSpan = new GridSpan { Val = span };
+    }
+
+    private static void SetRowHeight(TableRow row, int twips)
+    {
+        var properties = row.TableRowProperties ??= new TableRowProperties();
+        properties.RemoveAllChildren<TableRowHeight>();
+        if (twips > 0) properties.AddChild(new TableRowHeight { Val = (uint)twips, HeightType = HeightRuleValues.AtLeast }, false);
+    }
+
+    /// <summary>A fixed layout with these grid widths (twips); every cell takes the width of the columns it spans.</summary>
+    private static void SetColumnWidths(Table table, IReadOnlyList<int> twips, int total)
+    {
+        var properties = table.GetFirstChild<TableProperties>() ?? table.PrependChild(new TableProperties());
+        properties.TableWidth = new TableWidth { Width = total.ToString(), Type = TableWidthUnitValues.Dxa };
+        properties.TableLayout = new TableLayout { Type = TableLayoutValues.Fixed };
+        var grid = table.GetFirstChild<TableGrid>() ?? properties.InsertAfterSelf(new TableGrid());
+        grid.RemoveAllChildren<GridColumn>();
+        foreach (var width in twips) grid.Append(new GridColumn { Width = width.ToString() });
+        foreach (var row in table.Elements<TableRow>())
+        {
+            var at = row.TableRowProperties?.GetFirstChild<GridBefore>()?.Val?.Value ?? 0;
+            foreach (var cell in row.Elements<TableCell>())
+            {
+                var span = Span(cell);
+                var width = Enumerable.Range(at, span).Where(i => i < twips.Count).Sum(i => twips[i]);
+                at += span;
+                (cell.TableCellProperties ??= new TableCellProperties()).TableCellWidth = new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa };
+            }
+        }
+    }
+
+    private static readonly Regex AmountText = new(@"^\d[\d.,\s]*(%|vn[đd]|đ)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ItemsHeader = new(@"số\s*lượng|đơn\s*giá|thành\s*tiền", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// In an items table (a header with "Số lượng", "Đơn giá" or "Thành tiền"), numbers sit at the right edge of their cell without
+    /// the indent some Word files give them, and at the same height as the row's first cell, so every row lines up.
+    /// </summary>
+    private static void AlignAmountCells(WordprocessingDocument doc)
+    {
+        foreach (var table in doc.MainDocumentPart!.Document!.Body!.Descendants<Table>())
+        {
+            var tableRows = table.Elements<TableRow>().ToList();
+            var header = tableRows.FindIndex(r => r.Elements<TableCell>().Count(c => ItemsHeader.IsMatch(c.InnerText)) >= 2);
+            if (header < 0) continue;
+            foreach (var row in tableRows.Skip(header + 1))
+            {
+                var spacing = row.Elements<TableCell>().FirstOrDefault()?.Elements<Paragraph>().FirstOrDefault()?.ParagraphProperties?.SpacingBetweenLines;
+                foreach (var cell in row.Elements<TableCell>().Skip(1))
+                {
+                    if (!AmountText.IsMatch(cell.InnerText.Trim())) continue;
+                    foreach (var paragraph in cell.Elements<Paragraph>())
+                    {
+                        var properties = paragraph.ParagraphProperties ??= new ParagraphProperties();
+                        properties.Indentation = new Indentation { Start = "0", End = "0", FirstLine = "0" };
+                        properties.Justification = new Justification { Val = JustificationValues.Right };
+                        if (spacing != null) properties.SpacingBetweenLines = (SpacingBetweenLines)spacing.CloneNode(true);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A blank contract to write from scratch: national motto, title, the two parties, a few numbered clauses and a
+    /// signature table that prints each signer's name. Bên A lines are "Label: value" so the draft editor refills them.
+    /// </summary>
+    public static byte[] Blank()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.AddNewPart<StyleDefinitionsPart>().Styles = new Styles(new DocDefaults(
+                new RunPropertiesDefault(new RunPropertiesBaseStyle(ContractFonts(DraftContent.ContractFont), new FontSize { Val = "26" }, new FontSizeComplexScript { Val = "26" })),
+                new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "120", Line = "276", LineRule = LineSpacingRuleValues.Auto }))));
+            Paragraph Line(string text, bool bold = false, JustificationValues? align = null)
+            {
+                var run = new Run(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+                if (bold) run.PrependChild(new RunProperties(new Bold()));
+                return new Paragraph(new ParagraphProperties(new Justification { Val = align ?? JustificationValues.Both }), run);
+            }
+            TableCell Cell(params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), .. lines]);
+            var none = BorderValues.Nil;
+            var signatures = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct },
+                    new TableBorders(new TopBorder { Val = none }, new LeftBorder { Val = none }, new BottomBorder { Val = none }, new RightBorder { Val = none },
+                        new InsideHorizontalBorder { Val = none }, new InsideVerticalBorder { Val = none })),
+                new TableGrid(new GridColumn { Width = "4500" }, new GridColumn { Width = "4500" }),
+                new TableRow(
+                    Cell(Line("ĐẠI DIỆN BÊN A", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("{{CUSTOMER_CONTACT_NAME}}", true, JustificationValues.Center)),
+                    Cell(Line("ĐẠI DIỆN BÊN B", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên, đóng dấu)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("Họ và tên: ..............................", true, JustificationValues.Center))));
+            main.Document = new Document(new Body(
+                Line("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", true, JustificationValues.Center),
+                Line("Độc lập - Tự do - Hạnh phúc", true, JustificationValues.Center),
+                Line("HỢP ĐỒNG", true, JustificationValues.Center),
+                Line("Số: {{CONTRACT_NUMBER}}", false, JustificationValues.Center),
+                Line("Căn cứ:"),
+                Line("- Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;"),
+                Line("Hôm nay, chúng tôi gồm:"),
+                Line("Bên A: {{CUSTOMER_COMPANY}}", true), Line("Địa chỉ: {{CUSTOMER_ADDRESS}}"), Line("Mã số thuế: {{CUSTOMER_TAX_CODE}}"),
+                Line("Điện thoại: {{CUSTOMER_CONTACT_PHONE}}"), Line("Đại diện: {{CUSTOMER_CONTACT_NAME}}"),
+                // Bên B is typed into the template once: a hand-written template fills only Bên A and the computed values.
+                Line("Bên B: ", true), Line("Địa chỉ: "), Line("Mã số thuế: "),
+                Line("Đại diện: "),
+                Line("Điều 1: Nội dung hợp đồng", true), Line(""),
+                Line("Điều 2: Giá trị hợp đồng và thanh toán", true), Line("{{ITEM_LIST}}"),
+                Line("Tổng giá trị hợp đồng (đã gồm VAT): {{TOTAL_AMOUNT}} VND."), Line("Lịch thanh toán: {{PAYMENT_SCHEDULE}}."),
+                Line("Điều 3: Hiệu lực hợp đồng", true), Line("Hợp đồng có hiệu lực từ ngày {{EFFECTIVE_DATE}} đến ngày {{EXPIRE_DATE}}."),
+                signatures,
+                new SectionProperties(new PageSize { Width = 11906, Height = 16838 },
+                    new PageMargin { Top = 1134, Bottom = 1134, Left = 1701, Right = 1134, Header = 708, Footer = 708, Gutter = 0 })));
+        }
+        return stream.ToArray();
+    }
+
+    private static string? AlignName(JustificationValues? value) =>
+        value == JustificationValues.Center ? "center" : value == JustificationValues.Right || value == JustificationValues.End ? "right"
+        : value == JustificationValues.Both || value == JustificationValues.Distribute ? "justify"
+        : value == JustificationValues.Left || value == JustificationValues.Start ? "left" : null;
+
+    /// <summary>Alignment, a page break before the paragraph and removing its pictures, where the editor changed them.</summary>
+    /// <summary>Each added row copies the row it follows (borders, widths, fonts, shading), then takes its own cell texts.
+    /// Several rows after the same row keep their order.</summary>
+    private static Dictionary<string, TableRow> AddTableRows(List<(WordBlock Block, Paragraph Paragraph)> paragraphs, IReadOnlyList<WordTableRowAddition> rows, long textLength)
+    {
+        var added = new Dictionary<string, TableRow>();
+        if (rows.Count > 200 || rows.Any(r => r is null || !Guid.TryParse(r.Id, out _) || r.Cells is null || r.Cells.Count is < 1 or > 30
+                || r.Cells.Any(c => c is null || c.Length > 20000))
+            || rows.Select(r => r.Id).Distinct().Count() != rows.Count)
+            throw new ArgumentException("Hàng thêm vào bảng không hợp lệ.");
+        if (rows.Sum(r => (long)r.Cells.Sum(c => c.Length)) + textLength > 100000) throw new ArgumentException("Nội dung quá dài.");
+        var last = new Dictionary<TableRow, TableRow>();
+        foreach (var addition in rows.OrderBy(r => r.Order))
+        {
+            var source = paragraphs.FirstOrDefault(p => p.Block.Id == addition.AfterBlockId).Paragraph
+                ?? throw new ArgumentException("Không tìm thấy hàng bảng để thêm.");
+            var row = source.Ancestors<TableRow>().FirstOrDefault() ?? throw new ArgumentException("Chỉ thêm hàng vào bảng.");
+            var copy = (TableRow)row.CloneNode(true);
+            var cells = copy.Elements<TableCell>().ToList();
+            if (cells.Count != addition.Cells.Count) throw new ArgumentException("Số ô của hàng mới không khớp với bảng.");
+            for (var i = 0; i < cells.Count; i++) FillCell(cells[i], addition.Cells[i]);
+            var anchor = last.GetValueOrDefault(row, row);
+            anchor.InsertAfterSelf(copy);
+            last[row] = copy;
+            added[addition.Id] = copy;
+        }
+        return added;
+    }
+
+    /// <summary>Keeps the cell's first paragraph and its first run's look; puts one line per text line.</summary>
+    private static void FillCell(TableCell cell, string text)
+    {
+        foreach (var nested in cell.Elements<Table>().ToList()) nested.Remove();
+        var paragraphs = cell.Elements<Paragraph>().ToList();
+        var first = paragraphs.FirstOrDefault() ?? cell.AppendChild(new Paragraph());
+        foreach (var extra in paragraphs.Skip(1)) extra.Remove();
+        var runLook = first.Descendants<RunProperties>().FirstOrDefault()?.CloneNode(true);
+        var paragraphLook = first.ParagraphProperties?.CloneNode(true);
+        first.RemoveAllChildren();
+        if (paragraphLook != null) first.Append(paragraphLook);
+        var lines = text.Replace("\r", "").Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var run = new Run();
+            if (runLook != null) run.Append(runLook.CloneNode(true));
+            if (i > 0) run.Append(new Break());
+            run.Append(new Text(lines[i]) { Space = SpaceProcessingModeValues.Preserve });
+            first.Append(run);
+        }
+    }
+
+    private static void ApplyLayout(Paragraph paragraph, WordBlock before, WordBlock after)
+    {
+        if (after.Align is not null && after.Align != before.Align)
+        {
+            var value = after.Align switch
+            {
+                "left" => JustificationValues.Left, "center" => JustificationValues.Center,
+                "right" => JustificationValues.Right, "justify" => JustificationValues.Both,
+                _ => throw new ArgumentException("Căn lề không hợp lệ.")
+            };
+            (paragraph.ParagraphProperties ??= new ParagraphProperties()).Justification = new Justification { Val = value };
+        }
+        if (after.PageBreak != before.PageBreak)
+            (paragraph.ParagraphProperties ??= new ParagraphProperties()).PageBreakBefore = after.PageBreak ? new PageBreakBefore() : null;
+        if (after.DropImages)
+            foreach (var picture in paragraph.Descendants<Drawing>().Cast<OpenXmlElement>().Concat(paragraph.Descendants<Picture>()).ToList())
+                picture.Remove();
+    }
+
+    /// <summary>Font and size of the paragraph's main run, without bold or other emphasis: new table text matches the body.</summary>
+    private static RunProperties TextFont(Paragraph source)
+    {
+        var properties = source.Elements<Run>().Where(r => r.Descendants<Text>().Any(t => !string.IsNullOrWhiteSpace(t.Text)))
+            .OrderByDescending(r => r.InnerText.Length).FirstOrDefault()?.RunProperties;
+        var result = new RunProperties();
+        if (properties?.RunFonts?.CloneNode(true) is RunFonts fonts) result.RunFonts = fonts;
+        if (properties?.FontSize?.CloneNode(true) is FontSize size) result.FontSize = size;
+        if (properties?.FontSizeComplexScript?.CloneNode(true) is FontSizeComplexScript complexSize) result.FontSizeComplexScript = complexSize;
+        return result;
     }
 
     private static Paragraph InheritParagraph(Paragraph source, string text, bool heading = false)
@@ -592,6 +947,22 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                     var spacing = paragraph.ParagraphProperties.SpacingBetweenLines ??= new SpacingBetweenLines();
                     spacing.LineRule = LineSpacingRuleValues.Auto;
                     spacing.Line = ((int)Math.Round(format.LineSpacing * 240)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var inTable = paragraph.Ancestors<TableCell>().FirstOrDefault() is not null;
+                    if (format.ParagraphSpacingPt > 0 && !inTable)
+                        spacing.After = ((int)Math.Round(format.ParagraphSpacingPt * 20)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    // Distance of the text from the page margins, both sides; tables keep their own cell padding.
+                    if (format.IndentMm > 0 && !inTable)
+                    {
+                        var indent = paragraph.ParagraphProperties.Indentation ??= new Indentation();
+                        indent.Left = indent.Right = ((int)Math.Round(ContractFormat.MmToPoints(format.IndentMm) * 20)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    // Letter spacing, in twentieths of a point.
+                    if (format.LetterSpacingPt != 0)
+                        foreach (var run in paragraph.Elements<Run>().Where(r => r.Elements<Text>().Any()))
+                        {
+                            run.RunProperties ??= new RunProperties();
+                            run.RunProperties.Spacing = new Spacing { Val = (int)Math.Round(format.LetterSpacingPt * 20) };
+                        }
                 }
                 if (title && overrides.Contains("title"))
                 {
@@ -646,6 +1017,201 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         {
             stream.Position = 0;
             using (var doc = WordprocessingDocument.Open(stream, true)) StampContractNumber(Paragraphs(doc).Select(p => p.Paragraph), number);
+        }
+        return stream.ToArray();
+    }
+
+    // The items table, recognised as SystemAdmin word-items-table.ts does: a header row with "Số lượng" and "Đơn giá" names
+    // the columns; the rows under it are items until the first subtotal / VAT / total / "bằng chữ" row.
+    private const RegexOptions Vi = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private static readonly (string Kind, Regex Pattern)[] ItemColumns =
+    [
+        // "STT" / "TT": the row number, filled 1, 2, 3… by FillItemsTotals; never read into an item.
+        ("no", new(@"^(stt|tt|số\s*tt)\.?$", Vi)),
+        // "Thành tiền sau VAT" / "Tổng tiền (gồm VAT)": before "amount", which "Thành tiền" would also match.
+        ("amountAfterVat", new(@"(sau|gồm)\s*(thuế|vat)", Vi)),
+        ("quantity", new(@"số\s*lượng|^sl\b", Vi)), ("price", new(@"đơn\s*giá", Vi)), ("amount", new(@"thành\s*tiền", Vi)),
+        // "Giảm giá" / "Chiết khấu" / "CK": an amount, or a percent when written with "%". After "amount" ("Thành tiền sau giảm giá").
+        ("discount", new(@"giảm\s*giá|chiết\s*khấu|^ck\b", Vi)),
+        ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
+        ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
+    ];
+    private static readonly Regex VatRow = new(@"^\s*(thuế|vat)", Vi), TotalRow = new(@"tổng", Vi),
+        SubtotalRow = new(@"^\s*(cộng|tạm\s*tính)", Vi), DiscountRow = new(@"^\s*(tổng\s*)?(giảm\s*giá|chiết\s*khấu)", Vi), WordsRow = new(@"bằng\s*chữ", Vi), WordsLine = new(@"^[^\d]{4,}đồng(\s*chẵn)?\.?$", Vi),
+        Percent = new(@"(\d+(?:[.,]\d+)?)\s*%", Vi);
+
+    private static string CellText(TableCell cell) => string.Join("\n", cell.Elements<Paragraph>().Select(p => string.Concat(TextNodes(p).Select(t => t.Text)))).Trim();
+    /// <summary>The cell of the row covering grid column <paramref name="position"/>.</summary>
+    private static TableCell? CellAt(TableRow row, int position)
+    {
+        TableCell? found = null;
+        var at = 0;
+        foreach (var cell in row.Elements<TableCell>()) { if (at <= position) found = cell; at += Span(cell); }
+        return found;
+    }
+    /// <summary>One paragraph with one run, keeping the formatting of the cell's first paragraph and run.</summary>
+    private static void SetCellText(TableCell cell, string text)
+    {
+        var paragraphs = cell.Elements<Paragraph>().ToList();
+        if (paragraphs.Count == 0) paragraphs.Add(cell.AppendChild(new Paragraph()));
+        foreach (var extra in paragraphs.Skip(1)) extra.Remove();
+        var paragraph = paragraphs[0];
+        var format = paragraph.Descendants<RunProperties>().FirstOrDefault()?.CloneNode(true);
+        foreach (var run in paragraph.Descendants<Run>().ToList()) run.Remove();
+        var newRun = new Run();
+        if (format is not null) newRun.Append(format);
+        newRun.Append(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+        paragraph.Append(newRun);
+    }
+    /// <summary>Reads "8.000.000", "16,000,000", "02", "1,5" or "10%"; null when the text is not an amount.</summary>
+    internal static decimal? ParseAmount(string text)
+    {
+        var value = Regex.Replace(text, @"vn[đd]|₫|đ|%|\s", "", Vi);
+        if (value.Length == 0) return null;
+        value = Regex.IsMatch(value, @"^\d{1,3}(\.\d{3})+(,\d+)?$") ? value.Replace(".", "").Replace(",", ".")
+            : Regex.IsMatch(value, @"^\d{1,3}(,\d{3})+(\.\d+)?$") ? value.Replace(",", "") : value.Replace(",", ".");
+        return decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+    }
+
+    private static readonly Regex VatExempt = new(@"^(/|-|–|kct|không\s*chịu\s*thuế)$", Vi);
+    /// <summary>A line's own VAT: "/" (or "KCT", "-") is not taxed, so 0, not the contract's rate; null when the cell is empty or unreadable.</summary>
+    internal static decimal? ParseVat(string text) => VatExempt.IsMatch(text.Trim()) ? 0 : ParseAmount(text);
+
+    /// <summary>A line's discount: "10%" is a percent, "500.000" an amount; empty or unreadable is none. Checked by InternalDraftPolicy.Prepare.</summary>
+    internal static (decimal Percent, decimal Amount) ParseDiscount(string text) =>
+        ParseAmount(text) is not { } value ? (0, 0) : text.Contains('%') ? (Math.Round(value, 2), 0) : (0, Math.Round(value, 2));
+
+    private sealed record ItemsTable(Dictionary<string, int> Columns, List<TableRow> ItemRows, List<TableRow> SummaryRows)
+    {
+        public string Read(TableRow row, string kind) => Columns.TryGetValue(kind, out var at) && CellAt(row, at) is { } cell ? CellText(cell) : "";
+        public TableCell? AmountCell(TableRow row) => Columns.TryGetValue("amount", out var at) ? CellAt(row, at) : null;
+        public decimal? Rate => SummaryRows.Select(r => r.Elements<TableCell>().FirstOrDefault() is { } c ? CellText(c) : "")
+            .Where(t => VatRow.IsMatch(t)).Select(t => Percent.Match(t)).Where(m => m.Success).Select(m => ParseAmount(m.Groups[1].Value)).FirstOrDefault();
+    }
+    private static ItemsTable? FindItemsTable(WordprocessingDocument doc)
+    {
+        var table = doc.MainDocumentPart?.Document?.Body?.Descendants<Table>().FirstOrDefault(t => t.Elements<TableRow>().Any(IsItemsHeader));
+        if (table is null) return null;
+        var rows = table.Elements<TableRow>().ToList();
+        var header = rows.First(IsItemsHeader);
+        var columns = new Dictionary<string, int>();
+        var starts = new List<int>();
+        var start = 0;
+        foreach (var cell in header.Elements<TableCell>())
+        {
+            var text = CellText(cell);
+            var kind = ItemColumns.FirstOrDefault(c => !columns.ContainsKey(c.Kind) && c.Pattern.IsMatch(text)).Kind;
+            if (kind is not null) columns[kind] = start;
+            starts.Add(start);
+            start += Span(cell);
+        }
+        // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
+        if (!columns.ContainsKey("name")) columns["name"] = starts.FirstOrDefault(s => !columns.ContainsValue(s));
+        static bool IsSummary(TableRow r) => r.Elements<TableCell>().FirstOrDefault() is { } first && CellText(first) is var t
+            && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || DiscountRow.IsMatch(t) || WordsRow.IsMatch(t));
+        var below = rows.SkipWhile(r => r != header).Skip(1).ToList();
+        var itemRows = below.TakeWhile(r => !IsSummary(r)).ToList();
+        return new(columns, itemRows, below.Skip(itemRows.Count).ToList());
+    }
+    /// <summary>A {{KEY}} field, as <see cref="Fill"/> replaces it.</summary>
+    internal static readonly Regex PlaceholderPattern = new(@"\{\{[A-Z][A-Z0-9_]*\}\}", RegexOptions.Compiled);
+
+    /// <summary>Whether the file has an items table that <see cref="ReadItemsTable"/> and <see cref="FillItemsTotals"/> work.</summary>
+    public static bool HasItemsTable(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        return FindItemsTable(doc) is not null;
+    }
+
+    private static bool IsItemsHeader(TableRow row)
+    {
+        var texts = row.Elements<TableCell>().Select(CellText).ToList();
+        return texts.Any(t => Regex.IsMatch(t, @"số\s*lượng", Vi)) && texts.Any(t => Regex.IsMatch(t, @"đơn\s*giá", Vi));
+    }
+
+    /// <summary>
+    /// The items written in the contract's items table: each row under the header with a name is an item ("02" → 2, a
+    /// missing or unreadable quantity → 1), and the "Thuế VAT (x%)" row sets the rate. null when the file has no items table.
+    /// </summary>
+    public static (List<DraftItem> Items, decimal VatPercent)? ReadItemsTable(byte[] bytes, decimal defaultVat)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        if (FindItemsTable(doc) is not { } table) return null;
+        var hasVat = table.Columns.ContainsKey("vat");
+        var items = table.ItemRows.Select(row => (row, name: table.Read(row, "name"))).Where(r => r.name.Length > 0).Select(r =>
+        {
+            var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(r.row, "quantity")) ?? 1), 1, 1_000_000);
+            var price = Math.Round(ParseAmount(table.Read(r.row, "price")) ?? 0, 2);
+            var vatText = hasVat ? table.Read(r.row, "vat") : "";
+            var vat = hasVat ? ParseVat(vatText) is { } rate ? Math.Min(Math.Round(rate, 2), 100) : (decimal?)null : null;
+            var unit = table.Read(r.row, "unit");
+            var (discountPercent, discountAmount) = ParseDiscount(table.Read(r.row, "discount"));
+            return new DraftItem(null, r.name.Length > 500 ? r.name[..500] : r.name, quantity, price, discountPercent, discountAmount,
+                unit.Length == 0 ? null : unit.Length > 50 ? unit[..50] : unit, vat, VatExempt.IsMatch(vatText.Trim()) ? true : null);
+        }).ToList();
+        return (items, table.Rate is { } found ? Math.Min(Math.Round(found, 2), 100) : defaultVat);
+    }
+
+    /// <summary>
+    /// Writes the computed cells of the items table: each priced row's amount, then the subtotal, VAT, total and the total in
+    /// words. Every other cell (names, "Diễn giải"…) and every row stays as written. <paramref name="content"/> holds the items
+    /// read by <see cref="ReadItemsTable"/> with its totals computed.
+    /// </summary>
+    public static byte[] FillItemsTotals(byte[] bytes, DraftContent content)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+        string Money(decimal amount) => amount.ToString("#,0.##", culture);
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using (var doc = WordprocessingDocument.Open(stream, true))
+        {
+            if (FindItemsTable(doc) is not { } table) return bytes;
+            var number = 0;
+            foreach (var row in table.ItemRows)
+            {
+                if (table.Read(row, "name").Length == 0) continue;
+                number++;
+                if (table.Columns.TryGetValue("no", out var noAt) && CellAt(row, noAt) is { } noCell && noAt != table.Columns["name"])
+                    SetCellText(noCell, number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                // A row without a price keeps its own words ("Miễn phí").
+                if (ParseAmount(table.Read(row, "price")) is not { } price) continue;
+                var quantity = Math.Clamp(Math.Round(ParseAmount(table.Read(row, "quantity")) ?? 1), 1, 1_000_000);
+                if (table.AmountCell(row) is { } cell) SetCellText(cell, Money(InternalDraftPolicy.Round(quantity * Math.Round(price, 2))));
+                // The items were read from these named rows in this order, so item n is the n-th named row.
+                if (table.Columns.TryGetValue("amountAfterVat", out var afterAt) && CellAt(row, afterAt) is { } afterCell && number <= content.Items.Count)
+                {
+                    var (line, reduction, vat) = InternalDraftPolicy.LineAmounts(content.Items[number - 1], content.VatPercent);
+                    SetCellText(afterCell, Money(line - reduction + vat));
+                }
+            }
+            var totals = content.Totals;
+            var words = ContractManagement.Domains.Services.Contract.VietnameseMoneyTextFormatter.Format(totals.Total, "VND");
+            foreach (var row in table.SummaryRows)
+            {
+                var cells = row.Elements<TableCell>().ToList();
+                var label = CellText(cells[0]);
+                var amountCell = table.AmountCell(row) ?? cells[^1];
+                // With an "after VAT" column the total (which includes VAT) and its words go under it, not under "Thành tiền".
+                var afterVatCell = table.Columns.TryGetValue("amountAfterVat", out var afterAt) && CellAt(row, afterAt) is { } found
+                    && found != cells[0] && found != amountCell ? found : null;
+                if (WordsRow.IsMatch(label) && cells.Count == 1)
+                    SetCellText(cells[0], (Regex.Match(label, @"^.*?bằng\s*chữ", Vi) is { Success: true } m ? m.Value : "Bằng chữ") + ": " + words);
+                else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(afterVatCell ?? amountCell, words);
+                else if (amountCell == cells[0]) continue;
+                // Before the total row: "Tổng chiết khấu" is the discount, not the total.
+                else if (DiscountRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Discount));
+                else if (VatRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Vat));
+                else if (TotalRow.IsMatch(label) && afterVatCell is not null)
+                {
+                    SetCellText(afterVatCell, Money(totals.Total));
+                    SetCellText(amountCell, "");
+                }
+                else if (TotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Total));
+                else if (SubtotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));
+            }
         }
         return stream.ToArray();
     }

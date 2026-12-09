@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
 import 'signed_contract_detail_page.dart';
+import '../../widgets/app_ui.dart';
 
 /// Customer scan list mirrors /portal/scans: only the customer's own available contract scans.
 class SignedContractListPage extends StatefulWidget {
@@ -35,7 +36,7 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
       if (mounted) setState(() { _scans = result[0] as List<CustomerScan>; _hasKey = result[1] as bool; _contracts = result[2] as List<SignedContractItem>; });
     } on CustomerScanException catch (e) {
       if (!mounted) return;
-      if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/scans/login', (route) => route.isFirst); }
+      if (e.isUnauthorized) { Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false, arguments: 'session_expired'); }
       else { setState(() => _error = e.message); }
     } finally { if (mounted) setState(() => _loading = false); }
   }
@@ -68,7 +69,6 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
     } on CustomerScanException catch (e) { if (mounted) setState(() => _error = e.message); }
   }
 
-  Future<void> _logout() async { await CustomerScanApi.instance.logout(); if (mounted) Navigator.of(context).pushNamedAndRemoveUntil('/scans/login', (route) => route.isFirst); }
 
   Future<void> _createKey({bool reset = false}) async {
     final password = TextEditingController();
@@ -97,7 +97,7 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), muted = theme.colorScheme.onSurface.withValues(alpha: .62);
-    return Scaffold(appBar: AppBar(title: const Text('Bản scan hợp đồng'), actions: [IconButton(onPressed: _loading ? null : _load, tooltip: 'Tải lại', icon: const Icon(Icons.refresh)), IconButton(onPressed: _logout, tooltip: 'Đăng xuất', icon: const Icon(Icons.logout))]),
+    return Scaffold(appBar: AppBar(title: const Text('Hợp đồng của tôi'), actions: [IconButton(onPressed: _loading ? null : _load, tooltip: 'Tải lại', icon: const Icon(Icons.refresh)), const AccountButton()]),
       body: RefreshIndicator(onRefresh: _load, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
         Text('Bản giấy của hợp đồng đã ký với công ty: chọn hợp đồng để tải lên hoặc chụp, rồi mở lại tại đây. Nhân viên phụ trách hợp đồng cũng xem được.', style: TextStyle(color: muted)),
         const SizedBox(height: 12),

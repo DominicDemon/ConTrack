@@ -1,12 +1,12 @@
 import type { DraftContent } from "../SystemAdmin/services/internal-api";
+import { vietnameseMoneyWords } from "./money-words";
+import { draftTotals, roundMoney } from "./draft-money";
 
 const money = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
 export function renderContract(content: DraftContent) {
-  const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-  let subtotal = 0, discount = 0;
-  for (const item of content.items) { const line = round(item.quantity * item.unitPrice); subtotal += line; discount += item.discountPercent > 0 ? round(line * item.discountPercent / 100) : item.discountAmount; }
-  const vat = round((subtotal - discount) * content.vatPercent / 100);
-  const totals = { subtotal: round(subtotal), discount: round(discount), vat, total: round(subtotal - discount + vat) };
+  const round = roundMoney;
+  // Each line is taxed at its own rate, as the server works it out.
+  const totals = draftTotals(content);
   let allocated = 0;
   const rows = content.milestones ?? [];
   const milestones = rows.map((m, i) => {
@@ -18,7 +18,7 @@ export function renderContract(content: DraftContent) {
   });
   const fields: Record<string, string> = { ...content.fields, CONTRACT_NAME: content.name, EFFECTIVE_DATE: content.effectiveDate ?? "", EXPIRE_DATE: content.expireDate ?? "",
     CONTRACT_NUMBER: content.contractNumber ?? "", PAYMENT_METHOD: paymentMethodLabel(content.paymentMethod),
-    SUBTOTAL: money(totals.subtotal), DISCOUNT: money(totals.discount), VAT: money(totals.vat), TOTAL_AMOUNT: money(totals.total),
+    SUBTOTAL: money(totals.subtotal), DISCOUNT: money(totals.discount), VAT: money(totals.vat), TOTAL_AMOUNT: money(totals.total), TOTAL_AMOUNT_WORDS: vietnameseMoneyWords(totals.total),
     PAYMENT_SCHEDULE: milestones.map(m => `${m.title}: ${money(m.amount)} VND — ${m.due}${m.condition ? "; " + m.condition : ""}`).join("\n") };
   const resolve = (text: string) => text.replace(/\{\{([^{}]*)\}\}/g, (_, key: string) => fields[key]?.trim() || `[Chưa điền: ${key}]`);
   const fill = (text: string) => (content.formatVersion ?? 1) < 2 ? text : resolve(text);

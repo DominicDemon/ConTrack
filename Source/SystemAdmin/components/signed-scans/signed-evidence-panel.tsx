@@ -113,6 +113,15 @@ export function SignedEvidencePanel({
   }, [documentId, reloadKey, show]);
 
   const overview = state.kind === "ready" ? state.overview : null;
+  // Paper-signing steps of the current version, kept on the server (AUDIT_LOG) so a reload keeps them and shows who did them.
+  const steps = overview?.paperSteps ?? [];
+  const taxChecked = steps.includes("TAX_CHECKED");
+  const printed = steps.includes("PRINTED");
+  const signedOnPaper = steps.includes("SIGNED_ON_PAPER");
+  const setStep = async (step: "TAX_CHECKED" | "PRINTED" | "SIGNED_ON_PAPER", done: boolean) => {
+    try { show(await signedEvidenceApi.setPaperStep(documentId, step, done)); }
+    catch (error) { toast.error(getScanErrorMessage(error, "Không lưu được bước ký giấy.")); }
+  };
   const reading = overview?.evidences.some(
     (evidence) => evidence.keywords.status === "Pending" || evidence.keywords.status === "Processing",
   );
@@ -181,6 +190,7 @@ export function SignedEvidencePanel({
         throw new Error(body?.message ?? "Không tải được PDF hợp đồng.");
       }
       const url = URL.createObjectURL(await response.blob());
+      if (!printed) void setStep("PRINTED", true);
       if (tab) tab.location.href = url;
       else window.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -257,6 +267,7 @@ export function SignedEvidencePanel({
   const canUploadScan = data.canUpload && can(SIGNING_PERMISSIONS.upload);
   const accepted = data.evidences.find((evidence) => evidence.status === "Accepted");
   const pending = data.evidences.some((evidence) => evidence.status === "PendingReview");
+  const paperSteps = data.contractStatus === "PendingSignature" && !accepted && !pending;
   const working = data.evidences.filter((evidence) => evidence.status === "PendingReview" || evidence.status === "Accepted");
   const method = data.signedOnline ? "Ký online (OTP)" : accepted ? "Ký giấy, bằng chứng hợp lệ" : "Chưa ghi nhận";
 
@@ -330,24 +341,43 @@ export function SignedEvidencePanel({
           </CardHeader>
           <CardContent className="space-y-5">
             {/* The paper comes from here too: the agreed version, printed for both parties to sign and stamp. */}
-            {data.contractStatus === "PendingSignature" && !accepted && !pending && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3">
-                <div className="text-sm">
-                  <p className="font-medium">1. In hợp đồng để ký</p>
-                  <p className="text-muted-foreground">
-                    In đúng phiên bản {data.currentVersion.versionNo} đã thống nhất; hai bên ký, doanh nghiệp đóng dấu đỏ rồi scan bản đã ký.
-                  </p>
+            {paperSteps && (
+              <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
+                <StepTitle done={taxChecked}>1. Đối chiếu mã số thuế khách hàng</StepTitle>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-1" checked={taxChecked} onChange={(e) => void setStep("TAX_CHECKED", e.target.checked)} />
+                  <span className="text-muted-foreground">
+                    Đã đối chiếu mã số thuế trên hồ sơ{" "}
+                    <strong className="text-foreground">{data.customerTaxCode ? formatKeywordValue("TaxCode", data.customerTaxCode) : "(chưa có)"}</strong>{" "}
+                    với giấy tờ của chính khách hàng (giấy phép kinh doanh, hóa đơn), không phải của công ty mình.
+                  </span>
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+                  <div>
+                    <StepTitle done={printed}>2. In hợp đồng để ký</StepTitle>
+                    <p className="text-muted-foreground">
+                      In đúng phiên bản {data.currentVersion.versionNo} đã thống nhất; hai bên ký, doanh nghiệp đóng dấu đỏ.
+                    </p>
+                  </div>
+                  {/* The tax code is compared first: a contract printed for the wrong legal entity is wasted paper. */}
+                  <Button type="button" variant="outline" onClick={() => void printContract()} disabled={printing || !taxChecked}>
+                    {printing ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
+                    In hợp đồng (PDF)
+                  </Button>
                 </div>
-                <Button type="button" variant="outline" onClick={() => void printContract()} disabled={printing}>
-                  {printing ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
-                  In hợp đồng (PDF)
-                </Button>
+                <div className="border-t pt-3">
+                  <StepTitle done={signedOnPaper}>3. Xác nhận đã in và ký</StepTitle>
+                  <label className="mt-1 flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={signedOnPaper} disabled={!taxChecked}
+                      onChange={(e) => void setStep("SIGNED_ON_PAPER", e.target.checked)} />
+                    <span className="text-muted-foreground">Hai bên đã ký và đóng dấu trên bản giấy.</span>
+                  </label>
+                </div>
               </div>
             )}
-            {data.contractStatus === "PendingSignature" && !accepted && !pending && (
-              <p className="text-sm font-medium">2. Tải bản đã ký lên</p>
-            )}
-            <UploadEvidenceForm
+            {paperSteps && <StepTitle done={false}>4. Tải bản đã ký lên</StepTitle>}
+            {/* The upload opens only once the paper is confirmed signed, so an unsigned scan is not sent for checking. */}
+            {(!paperSteps || signedOnPaper) && <UploadEvidenceForm
               version={data.currentVersion}
               onSubmit={({ file, signDate }) =>
                 act(
@@ -356,7 +386,7 @@ export function SignedEvidencePanel({
                   "Không tải lên được bản ký.",
                 )
               }
-            />
+            />}
           </CardContent>
         </Card>
       )}
@@ -436,5 +466,15 @@ export function SignedEvidencePanel({
         </Card>
       )}
     </div>
+  );
+}
+
+/** A checklist step title that turns into a green tick once done. */
+function StepTitle({ done, children }: { done: boolean; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-1.5 font-medium">
+      {done && <CheckCircle2 className="size-4 text-emerald-600" aria-label="Đã xong" />}
+      {children}
+    </p>
   );
 }

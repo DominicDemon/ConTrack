@@ -285,3 +285,9 @@
 .contractMenuLabel { flex: 1; display: flex; align-items: center; gap: 12px; }
 .contractSubmenu { display: grid; margin: 4px 0 8px 20px; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
 .contractSubmenu a { font-size: 0.875rem; }
+/* Word text boxes show the font the contract prints in, not the interface font. */
+.wordFont :is(textarea, input:not([type])) { font-family: var(--word-font), "Times New Roman", serif; }
+/* Content added on screen (not yet in the Word file): a pale yellow wash so it reads apart from the original. */
+.added { background: color-mix(in oklab, #fde68a 35%, var(--card)); }
+.addHere { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; font-size: 12px; color: var(--muted-foreground); }
+.addHere:hover { color: var(--foreground); border-style: solid; }

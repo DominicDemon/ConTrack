@@ -44,8 +44,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         var isManager = departmentRow?.DepartmentManagerEmployeeId == id;
         var isSysAdmin = employee.EmployeeCode == "ADM-SYSADMIN" || employee.EmployeeUsername == "sysadmin";
 
-        // Chỉ nhân viên/trưởng phòng thuộc 3 phòng ban hỗ trợ (2: Kỹ thuật, 4: Kế toán, 5: Hành chính) mới có màn hỗ trợ khách hàng
-        var isSupportDepartment = departmentRow != null && (departmentRow.DepartmentId == 2 || departmentRow.DepartmentId == 4 || departmentRow.DepartmentId == 5);
+        // Chỉ nhân viên/trưởng phòng thuộc 2 phòng ban hỗ trợ (2: Kỹ thuật, 5: Hành chính) mới có màn hỗ trợ khách hàng
+        var isSupportDepartment = departmentRow != null && (departmentRow.DepartmentId == 2 || departmentRow.DepartmentId == 5);
 
         if (isSalesEmployee)
             permissions = permissions.Append("draft.write").Distinct().ToArray();
@@ -425,7 +425,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     }
     public Task<List<ProductOption>> Products(string? search, CancellationToken ct) => db.Products.AsNoTracking()
         .Where(p => search == null || p.ProductName.Contains(search)).OrderBy(p => p.ProductName).Take(100)
-        .Select(p => new ProductOption(p.ProductId, p.ProductName, p.ProductSuggestedPrice ?? 0)).ToListAsync(ct);
+        .Select(p => new ProductOption(p.ProductId, p.ProductName, p.ProductSuggestedPrice ?? 0, p.ProductUnitname)).ToListAsync(ct);
     public Task<List<BusinessOption>> Businesses(long customerId, CancellationToken ct) => db.CustomerBusinesses.AsNoTracking()
         .Where(b => b.CustomerId == customerId).OrderBy(b => b.CustomerBusinessLegalName)
         .Select(b => new BusinessOption(b.CustomerBusinessId, b.CustomerBusinessLegalName, b.CustomerBusinessCompanyTaxIdentifier,
@@ -721,7 +721,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (!v.ContractVersionIslocked) DraftValidation.Recheck(content);
         var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone);
         var internallyApproved = await db.ContractApprovalRequests.AnyAsync(a => a.ContractDocumentId == id && a.ContractVersionId == v.ContractVersionId && (a.InternalStage == "APPROVED" || a.InternalStage == "DIRECTOR"), ct);
-        var blocked = content.OfficeOrigin == true
+        var blocked = content.OfficeOrigin == true || content.DirectorOrigin == true
             ? OfficeSendBlockedReason(content, d.ContractDocumentStatus, latest, v.ContractVersionIslocked, customer.CustomerPersonalPhone, customer.CustomerEmail)
             : !internallyApproved ? "Cần Hành chính duyệt trước khi gửi khách." : ContractReviewPolicy.CanSend(d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? ContractDocumentStatus.Draft : d.ContractDocumentStatus, latest, d.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? false : v.ContractVersionIslocked, content.MissingFields.Count)
             ?? (phone is null ? "Khách hàng chưa có số điện thoại hợp lệ." : null)
@@ -775,6 +775,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 var now = DateTime.UtcNow;
                 var content = request.Content;
                 content.OfficeOrigin = actor.CanCheck && !actor.CanWrite;
+                // A renewal the Sếp makes skips Hành chính: the Sếp sends it and, once the customer agrees, signs it.
+                content.DirectorOrigin = request.RenewalSourceId != null && actor.CanApprove && !actor.CanCheck ? true : null;
                 ContractDocument document;
                 ContractVersion version;
                 string? oldData = null;
@@ -796,6 +798,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                     oldData = values.FirstOrDefault(x => x.FieldKey == SnapshotKey)?.FieldValue;
                     var savedContent = oldData == null ? null : JsonSerializer.Deserialize<DraftContent>(oldData, Json);
                     content.OfficeOrigin = savedContent is not null && await IsOfficeOrigin(savedContent, document.ContractDocumentId, db, ct);
+                    content.DirectorOrigin = savedContent?.DirectorOrigin;
                     if (savedContent?.TemplateSnapshot?.PrintFormat is { } frozen && savedContent.TemplateId == content.TemplateId && content.TemplateSnapshot is { } currentTemplate)
                         content.TemplateSnapshot = currentTemplate with { PrintFormat = frozen };
                     content.NumberingBusinessId = savedContent?.NumberingBusinessId;

@@ -1,4 +1,4 @@
--- 019: MAU VAN BAN CON GAN VOI MAU HOP DONG. Chay sau MasterDB-ConTrack.sql; chay lai nhieu lan khong sao.
+-- 019: MAU VAN BAN CON GAN VOI MAU HOP DONG. Chay sau MasterDB-Optimize_v1.sql; chay lai nhieu lan khong sao.
 -- Mot mau phu luc / bien ban ban giao / bien lai / de nghi thanh toan (loai 2-5) co the gan vao mot mau hop dong
 -- (loai 1). Mo hop dong tao tu mau cha thi thay cac mau con o muc "Van ban di kem" de tao van ban con
 -- (CONTRACT_DOCUMENT_RELATION). Mau cu khong co mau cha: cot de NULL.

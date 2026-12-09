@@ -108,6 +108,7 @@ public static class InternalHost
         builder.Services.AddScoped<ReviewLinkOtp>();
         builder.Services.AddMemoryCache();
         ScanEndpoints.Register(builder.Services, builder.Configuration);
+        OnlyOfficeEndpoints.Register(builder.Services);
         // Contract PDFs, draft Word copies and templates are encrypted at rest (ContractFileCipher); scans have their own keys.
         var templateRoot = InternalTemplateStorage.ResolveRoot(builder.Configuration["InternalStorage:Root"], builder.Environment.ContentRootPath, AppContext.BaseDirectory);
         builder.Services.AddSingleton(sp => new ContractFileCipher(
@@ -306,7 +307,7 @@ public static class InternalHost
         var org = Screen("/org", "Bạn không có quyền quản lý phòng ban.", CatalogRules.DepartmentManage);
         org.MapGet("/departments", async (ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Departments(ct)));
         org.MapPut("/departments/{id:long}", async (long id, DepartmentInput input, HttpContext c, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.UpdateDepartment(id, input, Current(c), ct)));
-        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 3 phòng ban (Kỹ thuật, Kế toán, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
+        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 2 phòng ban (Kỹ thuật, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
         var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
@@ -364,8 +365,13 @@ public static class InternalHost
                     @"^/api/internal/(contract-drafts/\d+/(approval/(approve|return)|internal-approval|internal-comments|checklist|start-signing)|contract-comments/\d+/resolve)$");
             if (!user.CanWrite && !user.CanCheck && !user.CanApprove && !user.CanManageTemplates && !legalContractRead && !legalWorkflowAction)
                 throw new InternalAppException(403, "Bạn không có quyền sử dụng chức năng hợp đồng.");
+            // The Sếp drafts, sends and signs a renewal themselves; each service still checks it is a renewal they made.
+            var directorRenewalAction = user.CanApprove
+                && ((HttpMethods.IsPut(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path, @"^/api/internal/contract-drafts/\d+$"))
+                    || (HttpMethods.IsPost(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path,
+                        @"^/api/internal/(contract-drafts|contract-drafts/from-renewal/\d+/word/[a-z-]+|contract-drafts/\d+/(word/[a-z-]+|send-review|versions|ensure-signing)|contract-reviews/\d+/(resend-link|followup))$")));
             if (!HttpMethods.IsGet(c.Request.Method) && !user.CanWrite && !user.CanCheck && !user.CanManageTemplates
-                && !legalWorkflowAction && !canSign && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
+                && !legalWorkflowAction && !canSign && !directorRenewalAction && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
                 throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
             if (path.StartsWith("/api/internal/contract-templates/") && (path.EndsWith("/extract") || path.EndsWith("/preview") || path.EndsWith("/activate") || path.EndsWith("/import")) && !user.CanManageTemplates)
                 throw new InternalAppException(403, "Chỉ Hành chính được quản lý mẫu hợp đồng.");
@@ -395,6 +401,10 @@ public static class InternalHost
             Results.Ok(await repository.RestoreTemplate(id, Current(c), ct)));
         // Contract print format (Thiết lập tham số hợp đồng): read by everyone, changed by Hành chính.
         secured.MapGet("/contract-templates/{id:long}/format", async (long id, ContractFormatSettings s, CancellationToken ct) => Results.Ok(await s.Get(id, ct)));
+        // The settings a new Word template starts with, shown while it is being made (it has no id yet).
+        secured.MapGet("/contract-templates/format-defaults", () => Results.Ok(new {
+            format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = [] },
+            fonts = ContractManagement.Domain.Internal.ContractFormat.Fonts }));
         secured.MapPost("/contract-templates/{id:long}/format-preview", async (long id, ContractManagement.Domain.Internal.ContractFormat input, HttpContext c, IInternalRepository repository, InternalWordTemplates word, CancellationToken ct) =>
         {
             if (!Current(c).CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu.");
@@ -435,7 +445,7 @@ public static class InternalHost
             var id = invocation.GetArgument<long>(0);
             var drafts = context.RequestServices.GetRequiredService<InternalDraftService>();
             var draft = await drafts.Get(id, actor, context.RequestAborted);
-            if (!actor.CanEditDraftTerms(draft.EmployeeId)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
+            if (!InternalDraftService.CanEditTerms(actor, draft.EmployeeId, draft.Content)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
             if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");
             context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
             return await next(invocation);
@@ -447,7 +457,7 @@ public static class InternalHost
         var newDraftWord = secured.MapGroup(renewal ? "/contract-drafts/from-renewal/{id:long}/word" : "/contract-drafts/from-template/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
             var context = invocation.HttpContext;
             var actor = Current(context);
-            if (!actor.CanWrite && !actor.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+            if (!actor.CanWrite && !actor.CanCheck && !(renewal && actor.CanApprove)) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
             if (renewal)
             {
                 var draft = await context.RequestServices.GetRequiredService<InternalDraftService>().RenewalSource(invocation.GetArgument<long>(0), actor, context.RequestAborted);
@@ -466,6 +476,12 @@ public static class InternalHost
         newDraftWord.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        newDraftWord.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
+            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        newDraftWord.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         }
         wordDrafts.MapPost("/extract", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
             var draft = await drafts.Get(id, Current(c), ct);
@@ -475,6 +491,12 @@ public static class InternalHost
         });
         wordDrafts.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        wordDrafts.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
+            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        wordDrafts.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         wordDrafts.MapPost("/preview", async (long id, WordTemplateInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) => Results.Ok(await service.Preview(input, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
@@ -503,6 +525,9 @@ public static class InternalHost
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         management.MapPut("/{id:long}", async (long id, string stamp, WordActivation input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.Activate(input, Current(c).Id, ct, id, stamp))).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        // A blank contract to write from scratch; it then goes through extract like an uploaded file.
+        secured.MapPost("/contract-templates/word/blank", () =>
+            Results.Ok(new { fileName = "van-ban-moi.docx", base64 = Convert.ToBase64String(InternalWordDocument.Blank()) }));
         secured.MapPost("/contract-templates/word/extract", async (TemplateFileInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.Extract(input, Current(c).Id, ct)));
         secured.MapPost("/contract-templates/word/preview", async (WordTemplateInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
@@ -670,6 +695,13 @@ public static class InternalHost
         secured.MapPost("/contract-reviews/{id:long}/resend-otp", async (long id, HttpContext c, ICustomerPortalRepository r, ReviewLinkOtp otp, CancellationToken ct) =>
         { await otp.ResendByEmployee(await r.ActiveLink(id, Current(c), ct), ct); return Results.NoContent(); });
         ScanEndpoints.Map(api);
+        // Template managers write templates in OnlyOffice; whoever writes contract drafts writes their Word content there too.
+        OnlyOfficeEndpoints.Map(api, secured.MapGroup("/onlyoffice").AddEndpointFilter(async (ctx, next) =>
+        {
+            var user = Current(ctx.HttpContext);
+            if (!user.CanManageTemplates && !user.CanWrite && !user.CanCheck && !user.CanApprove) return Results.StatusCode(403);
+            return await next(ctx);
+        }), app.Configuration);
         CustomerPortalEndpoints.Map(app);
         await app.RunAsync();
     }

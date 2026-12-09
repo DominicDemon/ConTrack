@@ -340,7 +340,7 @@ namespace ContractManagement.Domains.Controllers.Authentication
             {
                 var acctLower = (employee.EmployeeAccount ?? string.Empty).ToLowerInvariant();
                 var codeUpper = (employee.EmployeeCode ?? string.Empty).ToUpperInvariant();
-                if (acctLower is "sysadmin" or "test.manager" or "test.technical" or "test.sale" or "test.accountant"
+                if (acctLower is "sysadmin" or "test.manager" or "test.technical" or "test.sale"
                     || codeUpper is "ADM-SYSADMIN" or "EMP-MANAGER" or "EMP-TECH01" or "EMP-SALE01" or "EMP-ACC01")
                 {
                     return Unauthorized(new

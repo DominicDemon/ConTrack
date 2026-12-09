@@ -1,5 +1,6 @@
 import { requiredPartyFields } from "../../Shared/draft-validation";
 import type { DocumentRule } from "../../Shared/document-rules";
+import { draftTotals } from "../../Shared/draft-money";
 export type InternalUser = { id: string; name: string; username: string; permissions: string[]; canManageAll: boolean; canManageLegal: boolean; canWrite: boolean; canCheck: boolean; canApprove: boolean; canManageTemplates: boolean; canManageEmployees: boolean; mustChangePassword: boolean; department: string | null; isManager: boolean };
 export type EmployeeAdminRow = { id: string; code: string; username: string; name: string; email: string | null; phone: string | null; status: "ACTIVE" | "LOCKED" | string; mustChangePassword: boolean; lastLoginAt: string | null; departmentId: string | null; isManager: boolean };
 /** staffPermissions is null when the department has a manager only (Ban Giám Đốc). */
@@ -30,13 +31,13 @@ export type RelatedDocument = { id: string; code: string | null; name: string; d
 export type DraftRelations = { parent: RelatedDocument | null; children: RelatedDocument[]; childTemplates: { id: string; name: string; documentType: number }[] };
 export type CustomerOption = { id: string; name: string; phone: string; fields: Record<string, string>; businessId?: string | null };
 export type CustomerInput = { name: string; phone: string; email: string; company: string; taxCode: string; address: string; partyType?: "PERSON" | "BUSINESS" };
-export type ProductOption = { id: string; name: string; price: number };
+export type ProductOption = { id: string; name: string; price: number; unit: string | null };
 export type EmployeeOption = { id: string; name: string };
-export type DraftItem = { productId: string | null; name: string; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
+export type DraftItem = { productId: string | null; name: string; unit?: string; /** Own VAT rate; empty uses the contract rate. */ vatPercent?: number | null; /** Not taxed: VAT "/" (its rate is kept at 0). */ vatExempt?: boolean | null; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
 export type DraftTotals = { subtotal: number; discount: number; vat: number; total: number };
 export type BusinessOption = { id: string; name: string; taxCode: string; address: string; representative: string };
 export type DraftMilestone = { key: string; title: string; termKey: string; percent: number; amount: number; anchor: "DATE" | "SIGNED" | "HANDOVER"; offsetDays: number; dueDate: string | null; condition: string };
-export type DraftContent = { officeOrigin?: boolean; parentMilestoneKey?: string | null; parentMilestoneRequired?: boolean | null; numberingBusinessId?: string | null; contractNumber?: string | null; paymentMethod?: "BANK_TRANSFER" | "CASH" | "CASH_OR_TRANSFER" | null; formatVersion?: number; partyType?: string; customerBusinessId?: string | null; paymentMode?: "PERCENT" | "AMOUNT"; milestones?: DraftMilestone[]; templateId: string; customerId: string; name: string; fields: Record<string, string>; items: DraftItem[]; terms: DraftTerm[]; vatPercent: number; effectiveDate: string | null; expireDate: string | null; templateSnapshot: TemplateDefinition | null; totals: DraftTotals; missingFields: string[]; languageMode?: "VI_EN" | null; nameEn?: string | null; fieldsEn?: Record<string, string> | null };
+export type DraftContent = { officeOrigin?: boolean; /** A renewal the Sếp made: the Sếp sends and signs it, no Hành chính step. */ directorOrigin?: boolean; parentMilestoneKey?: string | null; parentMilestoneRequired?: boolean | null; numberingBusinessId?: string | null; contractNumber?: string | null; paymentMethod?: "BANK_TRANSFER" | "CASH" | "CASH_OR_TRANSFER" | null; formatVersion?: number; partyType?: string; customerBusinessId?: string | null; paymentMode?: "PERCENT" | "AMOUNT"; milestones?: DraftMilestone[]; templateId: string; customerId: string; name: string; fields: Record<string, string>; items: DraftItem[]; terms: DraftTerm[]; vatPercent: number; effectiveDate: string | null; expireDate: string | null; templateSnapshot: TemplateDefinition | null; totals: DraftTotals; missingFields: string[]; languageMode?: "VI_EN" | null; nameEn?: string | null; fieldsEn?: Record<string, string> | null };
 export type DraftIssue = { code: string; path: string; message: string };
 export type CarriedDraftComment = { id: string; termKey: string | null; content: string; sourceCommentId: string | null; sourceVersionId: string | null; resolved: boolean };
 export type DraftRecord = { renewalSourceId?: string | null; renewalSourceCode?: string | null; paperEvidencePending?: boolean; issues?: DraftIssue[]; carriedComments?: CarriedDraftComment[]; id: string; code: string; employeeId: string; employeeName: string; rowVersion: string; versionRowVersion: string; updatedAt: string; content: DraftContent; status: number; versionNo: string; locked: boolean; canEdit: boolean; customerName: string; customerPhoneMasked: string; latestReviewStatus: string | null; sendBlockedReason: string | null; /** False for a prospect: no portal login yet, reads and signs through the emailed link. */ customerHasAccount?: boolean };
@@ -108,13 +109,7 @@ export async function internalApi<T>(path: string, method = "GET", body?: unknow
 }
 export const money = (amount: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(amount);
 export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN");
-export function estimateTotals(content: DraftContent): DraftTotals {
-  const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-  let subtotal = 0, discount = 0;
-  for (const item of content.items) { const line = round(item.quantity * item.unitPrice); subtotal += line; discount += item.discountPercent > 0 ? round(line * item.discountPercent / 100) : item.discountAmount; }
-  const vat = round((subtotal - discount) * content.vatPercent / 100);
-  return { subtotal: round(subtotal), discount: round(discount), vat, total: round(subtotal - discount + vat) };
-}
+export const estimateTotals = (content: DraftContent): DraftTotals => draftTotals(content);
 export type ReviewComment = { id: string; termKey: string | null; termTitle: string | null; parentId: string | null; content: string; authorName: string; fromCustomer: boolean; resolved: boolean; createdAt: string; section?: string | null; carried?: boolean };
 export type ReviewSummary = { id: string; versionId: string; versionNo: string; status: string; sentAt: string; sentByName: string; message: string | null; firstViewedAt: string | null; customerNote: string | null; respondedAt: string | null; followupDecision: string | null; followupNote: string | null; followupDecidedAt: string | null; rowVersion: string; comments: ReviewComment[]; linkExpiresAt: string | null; linkEmailSent?: boolean | null };
 export type DraftVersionHistoryItem = { id: string; versionNo: string; changeNote: string | null; createdAt: string; isCurrent: boolean; locked: boolean; snapshotHash: string | null };
@@ -141,7 +136,7 @@ export type CustomerLookupResult = { customer: CustomerOption; businessId: strin
 
 /** The company's contract print format (Thiết lập tham số hợp đồng); sizes in points, margins in millimetres. */
 export type ContractFormat = { fontFamily: string; titleFontSize: number; headingFontSize: number; bodyFontSize: number; marginTopMm: number; marginBottomMm: number;
-  marginLeftMm: number; marginRightMm: number; lineSpacing: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
+  marginLeftMm: number; marginRightMm: number; lineSpacing: number; paragraphSpacingPt?: number; letterSpacingPt?: number; indentMm?: number; titleUppercase: boolean; showNationalMotto: boolean; wordOverrides?: string[] };
 export function loadContractFormat(id: string) {
   return internalApi<{ name: string; word: boolean; format: ContractFormat; fonts: string[] }>(`/contract-templates/${id}/format`);
 }

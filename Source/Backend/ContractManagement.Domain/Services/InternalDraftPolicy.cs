@@ -17,7 +17,9 @@ public sealed record TemplateDefinition(long Id, string Name, string Revision, b
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRule? Rule = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContractFormat? PrintFormat = null);
 public sealed record DraftItem(long? ProductId, string Name, decimal Quantity, decimal UnitPrice,
-    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null);
+    decimal DiscountPercent, decimal DiscountAmount, string? Unit = null, decimal? VatPercent = null,
+    // Not taxed ("/" in the VAT cell): no VAT, printed "/", unlike a 0% rate. Kept in the draft's JSON only.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? VatExempt = null);
 public sealed record DraftTotals(decimal Subtotal, decimal Discount, decimal Vat, decimal Total);
 public sealed class DraftContent
 {
@@ -87,6 +89,24 @@ public static class InternalDraftPolicy
 
     public static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// One line's money: quantity × price, its discount and its VAT on the discounted amount. A line without its own VAT uses
+    /// <paramref name="contractVat"/>. Its amount after VAT is Line − Reduction + Vat.
+    /// </summary>
+    public static (decimal Line, decimal Reduction, decimal Vat) LineAmounts(DraftItem item, decimal contractVat)
+    {
+        var line = Round(item.Quantity * item.UnitPrice);
+        var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
+        return (line, reduction, Round((line - reduction) * VatRate(item, contractVat) / 100));
+    }
+
+    /// <summary>The VAT rate a line is taxed at: 0 when it is not taxed, its own rate, else the contract's.</summary>
+    public static decimal VatRate(DraftItem item, decimal contractVat) => item.VatExempt == true ? 0 : item.VatPercent ?? contractVat;
+
+    /// <summary>A line's VAT as printed: "/" when it is not taxed, else its rate ("8%").</summary>
+    public static string VatText(DraftItem item, decimal contractVat) =>
+        item.VatExempt == true ? "/" : VatRate(item, contractVat).ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + "%";
+
     public static DraftContent Prepare(DraftContent input, TemplateDefinition template, bool forPreview = false)
     {
         input.Name = Text(input.Name, 1000);
@@ -123,14 +143,13 @@ public static class InternalDraftPolicy
                 || (item.DiscountPercent > 0 && item.DiscountAmount > 0)
                 || item.VatPercent is < 0 or > 100 || (item.VatPercent is decimal rate && Round(rate) != rate))
                 throw new ArgumentException("Hạng mục không hợp lệ: số lượng là số nguyên từ 1, chỉ dùng một hình thức giảm giá cho mỗi dòng.");
-            var line = Round(item.Quantity * item.UnitPrice);
-            var reduction = item.DiscountPercent > 0 ? Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
+            var (line, reduction, lineVat) = LineAmounts(item, input.VatPercent);
             if (reduction > line) throw new ArgumentException("Giảm giá không được lớn hơn giá trị dòng.");
-            subtotal += line; discount += reduction;
-            // A line without its own VAT uses the contract's rate.
-            vat += Round((line - reduction) * (item.VatPercent ?? input.VatPercent) / 100);
+            subtotal += line; discount += reduction; vat += lineVat;
             var unit = Text(item.Unit, 50);
-            return item with { Name = name, Unit = unit.Length == 0 ? null : unit };
+            // A line not taxed keeps 0 as its rate, so anything reading only the rate still finds no VAT.
+            return item with { Name = name, Unit = unit.Length == 0 ? null : unit,
+                VatExempt = item.VatExempt == true ? true : null, VatPercent = item.VatExempt == true ? 0 : item.VatPercent };
         }).ToList();
         if (subtotal > 9999999999999999.99m) throw new ArgumentException("Tổng giá trị vượt giới hạn lưu trữ.");
         var bilingual = input.LanguageMode == Bilingual;

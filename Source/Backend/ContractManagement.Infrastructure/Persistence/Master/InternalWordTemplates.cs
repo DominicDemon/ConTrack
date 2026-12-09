@@ -30,8 +30,13 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         if (blocks.Sum(b => b.Text.Length) > 100000 || blocks.Count > 2000) throw new ArgumentException("Mẫu quá lớn để chỉnh sửa.");
         // A signed normalization receipt prevents replacing the converted document with an unrelated file.
         var receipt = new Receipt(actor, input.FileName, Hash(InternalWordDocument.Decode(input.Base64)), Hash(document), DateTime.UtcNow.AddHours(8));
+        // A file that opens but does not work as a template is accepted; the editor warns so it is fixed before activation.
         return new(Path.GetFileNameWithoutExtension(input.FileName), Convert.ToBase64String(document), blocks, CoreFields.ToList())
-        { SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)) };
+        {
+            SourceToken = protector.Protect(JsonSerializer.Serialize(receipt)),
+            PlaceholderCount = blocks.Sum(b => InternalWordDocument.PlaceholderPattern.Count(b.Text)),
+            HasItemsTable = InternalWordDocument.HasItemsTable(document),
+        };
     }
 
     private Receipt ReadReceipt(string token, long actor)
@@ -307,6 +312,61 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         return new(Convert.ToBase64String(pdf), token);
     }
 
+    private const string OfficeFingerprint = "onlyoffice";
+
+    /// <summary>
+    /// The draft's Word to open in OnlyOffice: the page's block edits (Bên A, contract number) applied, the items table's
+    /// amounts and totals computed and the draft's values filled in. A value still empty keeps its placeholder for the print.
+    /// </summary>
+    public WordOfficeDocument OfficeOpen(WordEditorPreview input, TemplateDefinition source, long actor)
+    {
+        var extracted = ReadReceipt(input.Document.SourceToken, actor);
+        if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
+        var bytes = Prepare(input.Document, actor);
+        input.Content.Terms = source.Terms.ToList();
+        (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
+        var values = PrintValues(input.Content, source).Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
+        bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
+        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, OfficeFingerprint, extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddHours(8))));
+        return new(Convert.ToBase64String(bytes), token, items, input.Content.VatPercent);
+    }
+
+    /// <summary>
+    /// The items table of the Word content is where the draft's items are written: they are read from it (replacing the
+    /// draft's items) and its amount, VAT and total cells are computed. Without such a table the draft's items stay.
+    /// </summary>
+    private static (byte[] Bytes, List<DraftItem>? Items) ApplyItemsTable(byte[] bytes, DraftContent content, TemplateDefinition source)
+    {
+        var read = InternalWordDocument.ReadItemsTable(bytes, content.VatPercent);
+        if (read is { } found) { content.Items = found.Items; content.VatPercent = found.VatPercent; }
+        InternalDraftPolicy.Prepare(content, source, forPreview: true);
+        return read is null ? (bytes, null) : (InternalWordDocument.FillItemsTotals(bytes, content), content.Items);
+    }
+
+    /// <summary>
+    /// Previews the file OnlyOffice gives back and issues the same receipt as <see cref="EditorPreview"/>, so saving the draft
+    /// (<see cref="ReviewedDocument"/>) is unchanged. The token proves the file was opened from this draft's source.
+    /// </summary>
+    public async Task<WordOfficePreviewResult> OfficePreview(WordOfficePreview input, TemplateDefinition source, long? draftId, long actor, CancellationToken ct)
+    {
+        var opened = ReadReceipt(input.SourceToken, actor);
+        if (opened.Fingerprint != OfficeFingerprint || !string.Equals(opened.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InternalAppException(409, "Nguồn Word đã thay đổi. Mở lại trình soạn.");
+        var bytes = InternalWordDocument.Decode(input.DocumentBase64);
+        InternalWordDocument.Validate(bytes);
+        var blocks = InternalWordDocument.Blocks(bytes);
+        if (blocks.Sum(b => b.Text.Length) > 100000 || blocks.Count > 2000) throw new ArgumentException("Nội dung quá lớn.");
+        if (!blocks.Any(b => !string.IsNullOrWhiteSpace(b.Text))) throw new ArgumentException("Hợp đồng phải có nội dung.");
+        input.Content.UseTimesNewRoman = true;
+        input.Content.Terms = source.Terms.ToList();
+        (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
+        var pdf = await RenderBytes(input.Content, source with { WordSha256 = Hash(bytes) }, bytes, true, ct);
+        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, DraftSignature(input.Content, source, draftId), opened.SourceHash, Hash(bytes), DateTime.UtcNow.AddMinutes(30))));
+        cache.Set("draft-word:" + token, bytes, TimeSpan.FromMinutes(30));
+        return new(Convert.ToBase64String(pdf), token, items, input.Content.VatPercent);
+    }
+
     private static string DraftSignature(DraftContent content, TemplateDefinition template, long? draftId) =>
         Hash(JsonSerializer.SerializeToUtf8Bytes(new { draftId, template.Id, template.PrintFormat, content.UseTimesNewRoman, Values = PrintValues(content, template).OrderBy(p => p.Key, StringComparer.Ordinal) }));
 
@@ -473,11 +533,9 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             // The items as one line each, so a payment or value clause can name what is bought.
             ["ITEM_LIST"] = string.Join("; ", content.Items.Select((item, i) =>
             {
-                var line = InternalDraftPolicy.Round(item.Quantity * item.UnitPrice);
-                var reduction = item.DiscountPercent > 0 ? InternalDraftPolicy.Round(line * item.DiscountPercent / 100) : item.DiscountAmount;
-                var rate = item.VatPercent ?? content.VatPercent;
-                var total = line - reduction + InternalDraftPolicy.Round((line - reduction) * rate / 100);
-                return $"{i + 1}. {item.Name}: {item.Quantity.ToString("0", culture)} {item.Unit ?? ""} × {Money(item.UnitPrice)} VND, VAT {rate.ToString("0.##", culture)}%, thành tiền {Money(total)} VND".Replace("  ", " ");
+                var (line, reduction, vat) = InternalDraftPolicy.LineAmounts(item, content.VatPercent);
+                var vatText = item.VatExempt == true ? "không chịu thuế" : "VAT " + InternalDraftPolicy.VatText(item, content.VatPercent);
+                return $"{i + 1}. {item.Name}: {item.Quantity.ToString("0", culture)} {item.Unit ?? ""} × {Money(item.UnitPrice)} VND, {vatText}, thành tiền {Money(line - reduction + vat)} VND".Replace("  ", " ");
             })),
             ["PAYMENT_SCHEDULE"] = string.Join("; ", content.Milestones.Select(m =>
                 legacy ? $"{m.Title}: {Money(m.Amount)}"

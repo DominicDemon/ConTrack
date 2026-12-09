@@ -5,6 +5,7 @@ import 'package:http_parser/http_parser.dart' as http_parser;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/app_config.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../session.dart';
 
 class CustomerScanException implements Exception {
   final int? statusCode;
@@ -126,6 +127,7 @@ class CustomerScanApi {
       if (response.statusCode == 401) {
         _cookies.clear(); _csrf = null;
         SharedPreferences.getInstance().then((p) => p.remove(_cookieKey));
+        SessionService.expired();
       }
       final message = data is Map ? data['message']?.toString() : null;
       throw CustomerScanException(message?.isNotEmpty == true ? message! : 'Yêu cầu thất bại (${response.statusCode}).', response.statusCode);

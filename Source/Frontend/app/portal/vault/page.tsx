@@ -13,6 +13,7 @@ import { customerApi, customerApiForm, handleAuthError, type CustomerSession } f
 import { imagesToPdf } from "@/lib/images-to-pdf";
 import { REMEMBER_MINUTES, touchFileKey, useRememberedFileKey } from "@/lib/remembered-file-key";
 import { fieldMatches, Highlight } from "@/lib/vault-search";
+import { clampNumber, cleanNumberText } from "../../../../Shared/number-text";
 
 type Keyword = { id: string; type: string; value: string; manual: boolean };
 /** GET /api/customer/vault. */
@@ -299,7 +300,10 @@ export default function CustomerVaultPage() {
       <label className={s.label}>Ghi chú / từ khóa<input className={ui.field} maxLength={1000} value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}/></label>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={editing.expiresOn} onChange={e => setEditing({ ...editing, expiresOn: maskDay(e.target.value) })}/></label>
-        <label className={s.label} style={{ flex: "0 1 220px" }}>Email nhắc trước (ngày)<input className={ui.field} type="number" min={1} max={365} disabled={!isoDay(editing.expiresOn)} value={editing.remindDays} onChange={e => setEditing({ ...editing, remindDays: e.target.value })}/></label>
+        <label className={s.label} style={{ flex: "0 1 220px" }}>Email nhắc trước (ngày)<input className={ui.field} type="text" inputMode="numeric" autoComplete="off" disabled={!isoDay(editing.expiresOn)} value={editing.remindDays}
+          onFocus={e => e.target.select()}
+          onChange={e => setEditing({ ...editing, remindDays: cleanNumberText(e.target.value).slice(0, 3) })}
+          onBlur={() => setEditing({ ...editing, remindDays: editing.remindDays === "" ? "" : String(clampNumber(Number(editing.remindDays), 1, 365)) })}/></label>
       </div>
       <p className={s.muted} style={{ fontSize: 12 }}>Có ngày hết hạn: hệ thống gửi email nhắc tới bạn theo số ngày trên, rồi 7 ngày trước và đúng ngày hết hạn.</p>
       {editingItem && <div className={s.label}>Thông tin để tìm (số HĐ, MST, SĐT, tên, email)

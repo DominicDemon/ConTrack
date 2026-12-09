@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal;
+using DocumentFormat.OpenXml;
 using ContractManagement.Infrastructure.Persistence.Master;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -209,6 +210,46 @@ public class WordItemsTableTests
         Assert.True(InternalWordDocument.HasItemsTable(Screenshot()));
         Assert.False(InternalWordDocument.HasItemsTable(Contract(Row("Bên A", "Bên B"))));
         Assert.Equal(2, InternalWordDocument.PlaceholderPattern.Count("Bên A: {{CUSTOMER_COMPANY}}, ngày {{EFFECTIVE_DATE}}, {{sai}}"));
+    }
+
+    // "Bên B: CÔNG TY TNHH …" as LibreOffice writes a converted .doc: the look on the paragraph, the second run with none.
+    private static byte[] LibreOfficeParagraph(string application)
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            var look = () => new OpenXmlElement[] { new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman" }, new Bold() };
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Paragraph(
+                new ParagraphProperties(new ParagraphMarkRunProperties(look())),
+                new Run(new RunProperties(look()), new Text("Bên B: CÔNG TY TN")),
+                new Run(new RunProperties(), new Text("HH CÔNG NGHỆ DTC")))));
+            doc.AddExtendedFilePropertiesPart().Properties = new DocumentFormat.OpenXml.ExtendedProperties.Properties(
+                new DocumentFormat.OpenXml.ExtendedProperties.Application(application));
+        }
+        return stream.ToArray();
+    }
+
+    private static List<RunProperties?> RunLooks(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        return doc.MainDocumentPart!.Document!.Body!.Descendants<Run>().Select(r => r.RunProperties).ToList();
+    }
+
+    [Fact]
+    public void A_run_LibreOffice_left_without_a_look_takes_its_paragraphs()
+    {
+        var looks = RunLooks(InternalWordDocument.RestoreParagraphLook(LibreOfficeParagraph("LibreOffice/26.8.2.2$Windows_X86_64")));
+
+        Assert.Equal("Times New Roman", looks[1]?.RunFonts?.Ascii?.Value);
+        Assert.NotNull(looks[1]?.Bold);
+    }
+
+    [Fact]
+    public void A_file_from_Word_is_left_as_it_is()
+    {
+        var word = LibreOfficeParagraph("Microsoft Office Word");
+        Assert.Same(word, InternalWordDocument.RestoreParagraphLook(word));
     }
 
     [Fact]

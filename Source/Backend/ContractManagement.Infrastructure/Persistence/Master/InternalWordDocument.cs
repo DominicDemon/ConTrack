@@ -57,7 +57,44 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         }
         else if (extension != ".docx") throw new ArgumentException("Chọn file Word .doc hoặc .docx.");
         Validate(bytes);
-        return bytes;
+        return RestoreParagraphLook(bytes);
+    }
+
+    /// <summary>
+    /// A file written by LibreOffice (every .doc converted on upload, or a .docx saved there) may keep a paragraph's font,
+    /// bold, size… on the paragraph alone and leave a run of it without any of its own: LibreOffice shows that run with the
+    /// paragraph's look, Word and OnlyOffice with the document default ("CÔNG TY TN" in Times bold, "HH CÔNG NGHỆ…" in Calibri).
+    /// Such a run is given the paragraph's look, so the file prints as it was written. Files from elsewhere are left alone.
+    /// </summary>
+    internal static byte[] RestoreParagraphLook(byte[] bytes)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        var changed = false;
+        using (var doc = WordprocessingDocument.Open(stream, true, new OpenSettings { MaxCharactersInPart = 2_000_000 }))
+        {
+            if (doc.ExtendedFilePropertiesPart?.Properties?.Application?.Text?.Contains("LibreOffice", StringComparison.OrdinalIgnoreCase) != true)
+                return bytes;
+            foreach (var (_, root) in Roots(doc))
+            {
+                foreach (var paragraph in root.Descendants<Paragraph>())
+                {
+                    if (paragraph.ParagraphProperties?.ParagraphMarkRunProperties is not { HasChildren: true } mark) continue;
+                    var look = mark.ChildElements.Where(e => e is not (Inserted or Deleted or MoveFrom or MoveTo)).ToList();
+                    if (look.Count == 0) continue;
+                    foreach (var run in paragraph.Descendants<Run>().Where(r => ReferenceEquals(r.Ancestors<Paragraph>().FirstOrDefault(), paragraph)))
+                    {
+                        if (run.RunProperties is { HasChildren: true } || !run.Elements<Text>().Any()) continue;
+                        run.RunProperties?.Remove();
+                        run.PrependChild(new RunProperties(look.Select(e => e.CloneNode(true))));
+                        changed = true;
+                    }
+                }
+                if (changed) root.Save();
+            }
+        }
+        return changed ? stream.ToArray() : bytes;
     }
 
     public static void Validate(byte[] bytes)

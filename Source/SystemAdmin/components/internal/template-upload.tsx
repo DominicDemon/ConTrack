@@ -590,7 +590,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word"
     style={inline ? fullScreen ? { position: "fixed", inset: 0, zIndex: 50, height: "100dvh", background: "var(--background)" } : { height: "80vh" } : undefined}>
     <div className={styles.toolbar}>
-      <strong>Soạn thảo như Word</strong>
       <Button type="button" variant="outline" aria-pressed={fullScreen} onClick={() => setFull(value => !value)}>
         {fullScreen ? <><Minimize2 size={16}/>Thu nhỏ</> : <><Maximize2 size={16}/>Toàn màn hình</>}</Button>
       <label className={styles.toolField}>Chép trường dữ liệu <select className={styles.select} disabled={busy} value="" onChange={e => void copyValue(e.target.value)}>
@@ -601,7 +600,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </select></label>
       {draftOffice && <Button type="button" variant="outline" disabled={busy} onClick={refillDraftOffice}>Điền lại dữ liệu</Button>}
       {stale && <span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…). Bấm Điền lại dữ liệu để cập nhật văn bản.</span>}
-      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : fullScreen ? (inline ? "Bấm Thu nhỏ để quay lại hồ sơ." : "Bấm Thu nhỏ (hoặc Esc) để xem bản in và kích hoạt mẫu.") : "Sửa xong bấm Cập nhật bản xem trước để kiểm tra bản in."}</span>
+      {/* Only the result of copying a field is said here; the buttons speak for themselves. */}
+      <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : ""}</span>
     </div>
     <div className={styles.scroll} style={{ overflow: "hidden" }}>
       <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>

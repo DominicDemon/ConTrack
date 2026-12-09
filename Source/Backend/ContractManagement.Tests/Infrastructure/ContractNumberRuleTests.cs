@@ -47,12 +47,12 @@ public sealed class ContractNumberRuleTests
             Assert.Equal(403,(await Assert.ThrowsAsync<InternalAppException>(() => rules.Save(0,null,input,sale,false,default))).Status);
             var day = new DateTime(2030,12,31);
             var numbers = await Task.WhenAll(Issue(day), Issue(day));
-            Assert.Equal(new[] {code+"-KD-203012-000001",code+"-KD-203012-000002"}, numbers.Order().ToArray());
+            Assert.Equal(new[] {code+"-KD-203012-01",code+"-KD-203012-02"}, numbers.Order().ToArray());
             input.TypeCode = "DV"; input.IncludeDay = true;
             await rules.Save(id,owner.CustomerId,input,office,true,default);
-            Assert.Equal(code+"-DV-20301231-000003", await Issue(day,false));
-            Assert.Equal(code+"-DV-20301231-000003", await Issue(day));
-            Assert.Equal(code+"-DV-20310101-000001", await Issue(day.AddDays(1)));
+            Assert.Equal(code+"-DV-20301231-03", await Issue(day,false));
+            Assert.Equal(code+"-DV-20301231-03", await Issue(day));
+            Assert.Equal(code+"-DV-20310101-01", await Issue(day.AddDays(1)));
         }
         finally
         {

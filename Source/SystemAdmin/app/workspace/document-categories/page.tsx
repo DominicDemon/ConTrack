@@ -33,7 +33,7 @@ export default function DocumentCategoriesPage() {
     void loadDocumentCategories(true).then(list => { if (active) setRows(list); })
       .catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; }; }, [reload]);
-  const list = useListView(rows, { search, fields: r => [r.name, r.rule.effectiveLabel, r.rule.expireLabel, r.rule.itemsLabel], filterKey: [status, origin],
+  const list = useListView(rows, { search, fields: r => [r.name, r.numberCode ?? "",r.rule.effectiveLabel, r.rule.expireLabel, r.rule.itemsLabel], filterKey: [status, origin],
     filter: r => (!status || (status === "ACTIVE") === r.active) && (!origin || (origin === "BUILTIN") === r.builtin),
     sorts: { name: r => r.name, date: r => r.rule.effectiveLabel, templates: r => r.templateCount, status: r => r.active, id: r => r.id },
     initial: { key: "id", dir: "asc" } });
@@ -65,7 +65,7 @@ export default function DocumentCategoriesPage() {
       {busy ? <div className={s.empty}>Đang tải loại văn bản…</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy loại phù hợp" : "Chưa có loại văn bản"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Chạy script 020-document-categories.sql để tạo các loại có sẵn."}</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Loại văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày" column="date" sort={list.sort} onSort={list.sortBy}/><th>Bắt buộc trước khi gửi khách</th>
           <SortHeader label="Mẫu" column="templates" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
-        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.locked ? "Loại gốc của luồng ký" : r.builtin ? "Có sẵn" : "Tự thêm"}</div></td>
+        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.locked ? "Loại gốc của luồng ký" : r.builtin ? "Có sẵn" : "Tự thêm"}{r.numberCode && ` · Mã số: ${r.numberCode}`}</div></td>
           <td>{r.rule.effectiveLabel}{r.rule.expireShown && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.rule.expireLabel}</div>}</td>
           <td className={s.muted}>{needs(r)}</td>
           <td>{r.templateCount ? <span className={s.badge}>{r.templateCount} mẫu</span> : <span className={s.muted}>Chưa dùng</span>}</td>

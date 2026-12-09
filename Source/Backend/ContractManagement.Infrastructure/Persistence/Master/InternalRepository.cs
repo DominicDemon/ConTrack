@@ -869,10 +869,12 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                         await rules.CheckOwner(owner, content.CustomerId, ct);
                         if (await rules.Read(owner, ct) == null) throw new InternalAppException(400, "Pháp nhân chưa thiết lập quy tắc.");
                     }
-                    var numbers = await db.Database.SqlQuery<string>($"EXEC dbo.AllocateFormattedContractNumber @owner={owner}, @day={date.Date}").ToListAsync(ct);
+                    // The company number carries the document type (DTC-KD-…, DTC-PL-…), each type counted on its own (026-document-number-code.sql).
+                    var documentType = content.TemplateSnapshot?.DocumentType ?? 1;
+                    var numbers = await db.Database.SqlQuery<string>($"EXEC dbo.AllocateFormattedContractNumber @owner={owner}, @day={date.Date}, @type={documentType}").ToListAsync(ct);
                     var code = numbers.Single();
                     document = new ContractDocument { CustomerId = content.CustomerId, EmployeeId = actor.Id, ContractTemplateId = content.TemplateId,
-                        ContractDocumentName = content.Name, ContractDocumentCode = code, ContractDocumentType = content.TemplateSnapshot?.DocumentType ?? 1,
+                        ContractDocumentName = content.Name, ContractDocumentCode = code, ContractDocumentType = documentType,
                         ContractDocumentStatus = 0, CreatedDate = now };
                     db.ContractDocuments.Add(document);
                     await db.SaveChangesAsync(ct);

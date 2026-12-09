@@ -747,6 +747,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.Milestones).HasColumnName("milestones");
             entity.Property(e => e.MilestonesRequired).HasColumnName("milestones_required");
             entity.Property(e => e.ParentMilestone).HasColumnName("parent_milestone");
+            entity.Property(e => e.NumberCode).HasMaxLength(10).IsUnicode(false).HasColumnName("number_code");
             entity.Property(e => e.CreatedDate).HasDefaultValueSql("(sysutcdatetime())").HasColumnName("created_date");
             entity.Property(e => e.UpdatedDate).HasColumnName("updated_date");
         });

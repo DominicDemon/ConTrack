@@ -120,9 +120,11 @@ public sealed record DraftRecord(long Id, string Code, long EmployeeId, string E
 public sealed record TemplateSummary(long Id, string Name, int DocumentType, long? ParentTemplateId, string? ParentName, bool Active,
     bool Word, int ChildCount, int DocumentCount, DateTime CreatedAt, DateTime? UpdatedAt, List<TemplateFieldOption>? Fields = null);
 /// <summary>A document type and its sending rule. Builtin = one of the five original types; Locked = the contract type, never changed.</summary>
-public sealed record DocumentCategoryRow(int Id, string Name, bool Active, bool Builtin, bool Locked, int TemplateCount, DocumentRule Rule);
+public sealed record DocumentCategoryRow(int Id, string Name, bool Active, bool Builtin, bool Locked, int TemplateCount, DocumentRule Rule, string? NumberCode = null);
+/// <param name="NumberCode">Code of the type in the company contract number (KD in DTC-KD-20261209-1).</param>
 public sealed record DocumentCategoryInput(string? Name, string? EffectiveLabel, bool EffectiveRequired, bool ExpireShown, string? ExpireLabel, bool ExpireRequired,
-    string? ItemsLabel, bool ItemsRequired, bool ItemPrices, bool AmountRequired, bool Milestones, bool? MilestonesRequired, bool ParentMilestone, bool Active = true);
+    string? ItemsLabel, bool ItemsRequired, bool ItemPrices, bool AmountRequired, bool Milestones, bool? MilestonesRequired, bool ParentMilestone, bool Active = true,
+    string? NumberCode = null);
 /// <summary>A field a document made from the template fills in; Required = it must be filled before sending.</summary>
 public sealed record TemplateFieldOption(string Key, string Label, bool Required);
 /// <param name="RequiredFields">Keys of the template's fields that must be filled before sending; null leaves them as they are.</param>

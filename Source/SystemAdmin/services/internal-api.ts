@@ -12,7 +12,7 @@ export type TemplateDefinition = { printFormat?: ContractFormat | null; id: stri
 /** Document types of a template and of a document made from it (CONTRACT_TEMPLATE / CONTRACT_DOCUMENT document_type). */
 export const DOCUMENT_TYPES = ["Hợp đồng", "Phụ lục", "Biên bản bàn giao", "Biên lai", "Đề nghị thanh toán"] as const;
 /** A document type from the Loại văn bản page (DOCUMENT_CATEGORY) and its sending rule. locked: the contract type, never changed. */
-export type DocumentCategory = { id: number; name: string; active: boolean; builtin: boolean; locked: boolean; templateCount: number; rule: DocumentRule };
+export type DocumentCategory = { id: number; name: string; active: boolean; builtin: boolean; locked: boolean; templateCount: number; rule: DocumentRule; numberCode: string | null };
 let categoryNames = new Map<number, string>(DOCUMENT_TYPES.map((name, index) => [index + 1, name]));
 /** Name of a document type; the built-in names until loadDocumentCategories has read the list. */
 export const documentTypeLabel = (type: number | undefined) => categoryNames.get(type ?? 1) ?? "Văn bản";

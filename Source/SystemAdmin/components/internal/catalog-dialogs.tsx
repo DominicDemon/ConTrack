@@ -264,17 +264,22 @@ export function DocumentCategoryDialog({ category, onClose, onSaved }: { categor
     itemsLabel: "Nội dung", itemsRequired: false, itemPrices: false, amountRequired: false, milestones: false, milestonesRequired: false, parentMilestone: false };
   const [name, setName] = useState(category?.name ?? ""); const [active, setActive] = useState(category?.active ?? true);
   const [rule, setRule] = useState<Omit<DocumentRule, "type" | "name">>({ ...start });
+  const [numberCode, setNumberCode] = useState(category?.numberCode ?? "");
+  const code = numberCode.trim().toUpperCase(); const codeValid = /^[A-Z0-9]{1,10}$/.test(code);
   const set = (patch: Partial<typeof rule>) => setRule(old => ({ ...old, ...patch }));
   const { busy, error, save } = useSave(onSaved);
   const check = (label: string, value: boolean, onChange: (value: boolean) => void, disabled = false) =>
     <label className="flex items-center gap-2 text-sm font-normal"><input type="checkbox" checked={value} disabled={busy || disabled} onChange={e => onChange(e.target.checked)}/>{label}</label>;
   return <FormDialog title={category ? `Sửa ${category.name}` : "Thêm loại văn bản"}
     description="Quy tắc áp dụng cho văn bản tạo mới từ các mẫu thuộc loại này; văn bản đã tạo giữ quy tắc cũ."
-    busy={busy} error={error} ready={!!name.trim() && !!rule.effectiveLabel.trim() && !!rule.itemsLabel.trim() && (!rule.expireShown || !!rule.expireLabel.trim())}
+    busy={busy} error={error} ready={!!name.trim() && codeValid && !!rule.effectiveLabel.trim() && !!rule.itemsLabel.trim() && (!rule.expireShown || !!rule.expireLabel.trim())}
     submit={category ? "Lưu thay đổi" : "Thêm loại văn bản"} onClose={onClose}
     onSubmit={() => void save(() => internalApi<DocumentCategory>(category ? `/document-categories/${category.id}` : "/document-categories", category ? "PUT" : "POST",
-      { name, active, ...rule }))}>
+      { name, active, numberCode: code, ...rule }))}>
     <label className={field}>Tên loại văn bản *<Input required maxLength={200} value={name} disabled={busy} placeholder="Ví dụ: Biên bản nghiệm thu" onChange={e => setName(e.target.value)}/></label>
+    <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Ví dụ: NT"
+      aria-invalid={!!numberCode && !codeValid} onChange={e => setNumberCode(e.target.value.toUpperCase())}/>
+      <span className="text-xs font-normal text-muted-foreground">Tối đa 10 chữ cái A–Z hoặc chữ số. Số văn bản sẽ có dạng DTC-{code || "NT"}-ngày-số thứ tự.</span></label>
     <fieldset className={field} disabled={busy}><legend>Ngày trên văn bản</legend>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={field}>Tên ngày thứ nhất *<Input maxLength={100} value={rule.effectiveLabel} placeholder="Ngày hiệu lực, Ngày bàn giao…" onChange={e => set({ effectiveLabel: e.target.value })}/>

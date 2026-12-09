@@ -13,7 +13,8 @@ const typeCodePattern = /^[A-Z0-9]{1,10}$/;
 function example(rule: Rule, owner: string) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const get = (key: string) => parts.find(p => p.type === key)?.value ?? "";
-  return [rule.companyCode || (owner === "0" ? "DTC" : "FPT"), rule.typeCode || "KD", get("year") + get("month") + (rule.includeDay ? get("day") : ""), owner === "0" ? "1" : "000001"].join("-");
+  // The company (Bên B) number takes its type code from the document type: KD contract, PL appendix… (Loại văn bản page).
+  return [rule.companyCode || (owner === "0" ? "DTC" : "FPT"), owner === "0" ? "KD" : rule.typeCode || "KD", get("year") + get("month") + (rule.includeDay ? get("day") : ""), "01"].join("-");
 }
 
 export default function NumberRule({ owner, customerId, manage, selected, choose, openSetup, resolveOwner, onResolved }: {
@@ -65,10 +66,10 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
   }
   const side = owner === "0" ? "Bên B" : "Bên A";
   const formatOptions = <>
-    <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Ví dụ: KD" value={draft.typeCode}
+    {owner === "0" ? <small className={s.muted}>Mã loại lấy theo loại văn bản (KD, PL, BB…), sửa ở trang Loại văn bản.</small> : <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Ví dụ: KD" value={draft.typeCode}
       aria-invalid={!!draft.typeCode && !typeCodePattern.test(typeCode)}
       onChange={e => setDraft({...draft,typeCode:e.target.value.toUpperCase()})}/>
-      <small className={s.muted}>Tối đa 10 chữ cái A–Z hoặc chữ số.</small></label>
+      <small className={s.muted}>Tối đa 10 chữ cái A–Z hoặc chữ số.</small></label>}
     <label className={s.label}>Phần ngày trong số hợp đồng<select className={ui.field} value={draft.includeDay ? "day" : "month"} onChange={e => setDraft({...draft,includeDay:e.target.value==="day"})}><option value="month">Năm-tháng</option><option value="day">Năm-tháng-ngày</option></select></label>
   </>;
   return <div className={s.fields}>
@@ -77,7 +78,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
         {owner === "0" ? " Dùng số theo công ty mình (Bên B)" : " Dùng số theo khách hàng (Bên A)"}</label>}
     {rule && <span className={s.muted}>Dạng số: {example(rule, owner)}</span>}
     {savedNotice && (!choose || selected) && <p role="status" className={ui.notice}>{choose ? "Đã lưu cho khách hàng này. Số chính thức được cấp khi bạn lưu nháp." : `Đã lưu quy tắc ${side}.`}</p>}
-    {owner === "0" && rule === null && <span className={s.muted}>Mặc định: DTC-ngày-số thứ tự</span>}
+    {owner === "0" && rule === null && <span className={s.muted}>Mặc định: DTC-loại-ngày-số thứ tự, ví dụ {example({ companyCode: "", typeCode: "", includeDay: true }, "0")} (KD hợp đồng, PL phụ lục…)</span>}
     {error && <p role="alert" className={ui.error}>{error}</p>}
     {rule !== undefined && !editing && (manage || (!rule && owner !== "0")) &&
       <button type="button" className={ui.secondaryButton} onClick={() => { setDraft(rule ?? blank); setEditing(true); setError(""); setSavedNotice(false); }}>{rule ? "Sửa quy tắc" : quickSetup ? "Tạo quy tắc số cho khách hàng" : "Thiết lập số hợp đồng"}</button>}

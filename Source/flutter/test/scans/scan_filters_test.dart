@@ -25,6 +25,29 @@ void main() {
     expect(result.getPixel(150, 60).r, lessThan(30));
   });
 
+  test('Dense text does not pull the paper estimate down, so the ink stays dark and the shadow is still removed', () {
+    // A paragraph of grey print wider and taller than the paper window (lines of 4 px ink, 8 px paper), the right half in shadow.
+    final page = img.Image(width: 240, height: 240);
+    for (final p in page) {
+      final shadow = p.x >= 120;
+      final ink = p.y >= 40 && p.y < 200 && p.x >= 20 && p.x < 220 && p.y % 12 < 4;
+      final v = ink ? (shadow ? 50 : 90) : (shadow ? 130 : 235);
+      p..r = v..g = v..b = v;
+    }
+    final grey = applyScanFilter(page, ScanFilter.grayscale);
+    expect(grey.getPixel(60, 120).r, lessThan(120)); // ink inside the block, in the light
+    expect(grey.getPixel(180, 120).r, lessThan(120)); // ink inside the block, in the shadow
+    expect(grey.getPixel(60, 128).r, greaterThan(225)); // paper between the lines (rows 124-131)
+    expect(grey.getPixel(180, 20).r, greaterThan(225)); // paper in the shadow, above the block
+  });
+
+  test('The sharp edge of a shadow does not leave a dark line on the paper', () {
+    final result = applyScanFilter(_shadowedPage(), ScanFilter.blackWhite);
+    for (var x = 80; x < 120; x++) {
+      expect(result.getPixel(x, 20).r, greaterThan(200), reason: 'x=$x');
+    }
+  });
+
   test('Original leaves the page as it is; enhance keeps colour', () {
     final page = _shadowedPage();
     expect(identical(applyScanFilter(page, ScanFilter.original), page), isTrue);

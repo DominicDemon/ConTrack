@@ -2280,8 +2280,9 @@ public partial class MasterDbContext : DbContext
         modelBuilder.Entity<ContractNumberCounter>(entity =>
         {
             entity.ToTable("CONTRACT_NUMBER_COUNTER");
-            entity.HasKey(e => e.ContractYear);
+            entity.HasKey(e => new { e.ContractYear, e.DocumentType });
             entity.Property(e => e.ContractYear).HasColumnName("contract_year").ValueGeneratedNever();
+            entity.Property(e => e.DocumentType).HasColumnName("document_type").ValueGeneratedNever();
             entity.Property(e => e.LastNumber).HasColumnName("last_number");
         });
         modelBuilder.Entity<ContractChecklist>(entity =>

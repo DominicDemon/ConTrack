@@ -26,10 +26,11 @@ public sealed class ContractNumberRules(MasterDbContext db)
     {
         if (!user.CanCheck && (!user.CanWrite || owner == 0 || replace))
             throw new InternalAppException(403, "Bạn không có quyền thay đổi quy tắc này.");
-        var company = input.CompanyCode?.Trim().ToUpperInvariant() ?? "";
+        // The company code may hold single spaces ("FPT TELECOM"); they stay in the contract number.
+        var company = Regex.Replace(input.CompanyCode?.Trim() ?? "", @"\s+", " ").ToUpperInvariant();
         var type = input.TypeCode?.Trim().ToUpperInvariant() ?? "";
-        if (!Regex.IsMatch(company, @"\A[A-Z0-9]{1,16}\z") || !Regex.IsMatch(type, @"\A[A-Z0-9]{1,10}\z"))
-            throw new InternalAppException(400, "Dùng chữ A–Z hoặc chữ số. Mã công ty tối đa 16 ký tự, mã loại tối đa 10 ký tự.");
+        if (company.Length > 16 || !Regex.IsMatch(company, @"\A[A-Z0-9]+(?: [A-Z0-9]+)*\z") || !Regex.IsMatch(type, @"\A[A-Z0-9]{1,10}\z"))
+            throw new InternalAppException(400, "Dùng chữ A–Z, chữ số (mã công ty được có khoảng trắng). Mã công ty tối đa 16 ký tự, mã loại tối đa 10 ký tự.");
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () => {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await CheckOwner(owner, customerId, ct);

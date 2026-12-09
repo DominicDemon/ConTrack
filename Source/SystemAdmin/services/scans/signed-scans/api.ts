@@ -9,6 +9,7 @@ import type {
   ScanSearchQuery,
   ScanSearchResponse,
   SignedEvidenceApi,
+  PaperStep,
   SignedEvidenceOverview,
   UploadSignedEvidenceInput,
   ScanEmailInput,
@@ -42,6 +43,11 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
 
   async getOverview(documentId: string) {
     const { data } = await scanApi.get<SignedEvidenceOverview>(`/contract-documents/${documentId}/signed-evidence`);
+    return data;
+  },
+
+  async setPaperStep(documentId: string, step: PaperStep, done: boolean) {
+    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-steps`, { step, done });
     return data;
   },
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Download, Eye, FileSignature, Loader2, XCircle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,6 +82,7 @@ export function SignedEvidenceCard({ evidence, opening, canReview, onOpen, onAcc
   const pending = evidence.status === "PendingReview";
   const reading = evidence.keywords.status === "Pending" || evidence.keywords.status === "Processing";
   const isPdf = evidence.contentType === "application/pdf";
+  const taxMismatch = evidence.contentChecks.find((check) => check.field === "TaxCode" && check.result === "Mismatch");
   const facts = [
     `Ngày ký ${formatSignDate(evidence.signDate)}`,
     evidence.pageCount ? `${evidence.pageCount} trang` : null,
@@ -158,12 +160,26 @@ export function SignedEvidenceCard({ evidence, opening, canReview, onOpen, onAcc
           <p className="border-t pt-4 text-sm text-muted-foreground">Bản ký đang chờ người có quyền kiểm tra xác nhận.</p>
         )}
 
+        {pending && taxMismatch && (
+          <Alert variant="destructive">
+            <AlertTitle>Mã số thuế khách hàng không khớp hồ sơ</AlertTitle>
+            <AlertDescription>
+              Trên hồ sơ: {taxMismatch.expected ? formatKeywordValue("TaxCode", taxMismatch.expected) : "—"} · Trên bản ký:{" "}
+              {taxMismatch.found.map((value) => formatKeywordValue("TaxCode", value)).join(" · ")}. Bản ký này không thể xác nhận hợp lệ;
+              kiểm tra lại pháp nhân ký và đánh dấu Không hợp lệ.
+            </AlertDescription>
+          </Alert>
+        )}
+
         {pending && canReview && (
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-            <Button onClick={() => setAccepting(true)} disabled={reading}>
-              <CheckCircle2 className="size-4" />
-              Xác nhận hợp lệ
-            </Button>
+            {/* A different customer tax code cannot be accepted (the server refuses it too), so the button is not offered. */}
+            {!taxMismatch && (
+              <Button onClick={() => setAccepting(true)} disabled={reading}>
+                <CheckCircle2 className="size-4" />
+                Xác nhận hợp lệ
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setRejecting(true)}>
               <XCircle className="size-4" />
               Không hợp lệ

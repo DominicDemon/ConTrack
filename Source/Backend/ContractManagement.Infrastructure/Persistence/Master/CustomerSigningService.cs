@@ -21,11 +21,10 @@ public sealed class CustomerSigningService(
     MasterDbContext db,
     InternalTemplateStorage storage,
     IElectronicSigningPdfService signatures,
-    ICustomerOtpMail otpMail,
+    ICustomerSigningOtpSender signingOtpSender,
     IDataProtectionProvider protection,
-    IHostEnvironment environment,
-    ILogger<CustomerSigningService> logger,
     CustomerContractMailer? customerMail = null) : ICustomerSigningService
+
 {
     private const int CustomerParty = 2;
     private const int Pending = 0;
@@ -77,14 +76,12 @@ public sealed class CustomerSigningService(
             ContractElectronicSignatureId = await CustomerSignatureId(link.ContractDocumentId, link.ContractVersionId, ct),
             PublicChallengeId = challengeId, ProtectedOtp = otpProtector.Protect(otp), ExpiresAt = expires, FailedAttemptCount = 0, CreatedAt = now
         });
-        if (environment.IsDevelopment())
-            logger.LogWarning("DEVELOPMENT ONLY: customer signing OTP {Otp} for contract {ContractId}", otp, link.ContractDocumentId);
+        var phone = await db.ContractPhoneVerifies.AsNoTracking().SingleAsync(x => x.ContractPhoneVerifyId == link.ContractAccessLinkVerificationPhoneId, ct);
         // Send before saving: a code that never reached the customer must not start the one-minute cooldown.
-        await otpMail.Send(link.ContractDocumentId, otp, expires, ct);
+        await signingOtpSender.Send(phone.ContractPhoneVerifyPhoneNumberNormalized, otp, expires, ct);
         await db.SaveChangesAsync(ct);
-        return new CustomerSigningOtpResult(challengeId, expires, "EMAIL", environment.IsDevelopment() ? otp : null);
+        return new CustomerSigningOtpResult(challengeId, expires, "SMS", null);
     }
-
     public async Task VerifyPortalOtp(long customerId, long reviewId, CustomerSigningOtpVerification request, CancellationToken ct)
     {
         var link = await ResolvePortalLink(customerId, reviewId, ct);
@@ -251,7 +248,8 @@ public sealed class CustomerSigningService(
         var placement = new PdfSignaturePlacement(signer.ContractElectronicPagenumber ?? 1,
             signer.ContractElectronicPositionx ?? 50, signer.ContractElectronicPositiony ?? 680,
             signer.ContractElectronicWidth ?? 190, signer.ContractElectronicHeight ?? 54);
-        var signed = signatures.StampSignature(source, png, placement);
+        // As the company's: every signature block of the customer in the file (contract, appendix printed with it) is signed.
+        var signed = InternalSigningService.StampAll(signatures, source, png, InternalSigningService.CustomerLabel, placement);
         var signedKey = $"{link.ContractDocumentId}-{link.ContractVersionId}-final-{Guid.NewGuid():N}.pdf";
         await storage.WriteAsync(Path.Combine(root, signedKey), signed, ct);
         try

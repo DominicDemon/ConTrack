@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { internalApi, type BusinessOption, type CategoryOption, type CustomerRow, type DepartmentRow, type DocumentCategory, type ProductRow, type TemplateSummary } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import type { DocumentRule } from "../../../Shared/document-rules";
+import { cleanNumberText } from "../../../Shared/number-text";
 import { internalStyles as ui } from "./internal-theme";
 import { CustomerCreateFields, customerCreateReady, newCustomer } from "./customer-create-fields";
 
@@ -213,7 +214,7 @@ export function ProductFormDialog({ product, categories, onClose, onSaved }: { p
       <label className={field}>Danh mục<select className={ui.field} value={categoryId} disabled={busy} onChange={e => setCategoryId(e.target.value)}><option value="">Không phân loại</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label className={`${field} sm:col-span-2`}>Tên sản phẩm *<Input required maxLength={500} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
       <label className={field}>Đơn vị tính<Input maxLength={100} value={unit} disabled={busy} placeholder="VD: Gói, Tháng" onChange={e => setUnit(e.target.value)}/></label>
-      <label className={field}>Giá đề xuất (VND)<Input type="number" min={0} step="any" value={price} disabled={busy} onChange={e => setPrice(e.target.value)}/></label>
+      <label className={field}>Giá đề xuất (VND)<Input type="text" inputMode="decimal" autoComplete="off" value={price} disabled={busy} onChange={e => setPrice(cleanNumberText(e.target.value, { decimals: 2 }))}/></label>
       <label className={`${field} sm:col-span-2`}>Mô tả ngắn<textarea className={ui.field} rows={3} maxLength={2000} value={description} disabled={busy} onChange={e => setDescription(e.target.value)}/></label>
     </div>
   </FormDialog>;

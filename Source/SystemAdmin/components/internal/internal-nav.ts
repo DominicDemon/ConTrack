@@ -19,7 +19,7 @@ import {
 /** One screen of the internal workspace (screens not moved to MASTER yet are listed in Backend/docs/REFACTOR-NOI-BO.md). permissions: any one grants it; empty = everyone. */
 export type NavItem = { label: string; icon: LucideIcon; href: string; permissions: string[]; exclude?: string };
 
-/** Order follows the departments: Ban Giám Đốc, Kinh doanh, Kỹ thuật, Kế toán, Hành chính - Pháp chế (005-department-roles.sql). */
+/** Order follows the departments: Ban Giám Đốc, Kinh doanh, Kỹ thuật, Hành chính - Pháp chế (005-department-roles.sql). */
 export const NAV_ITEMS: NavItem[] = [
   { label: "Tổng quan", icon: LayoutDashboard, href: "/workspace", permissions: [] },
   { label: "Quản lý văn bản", icon: Files, href: "/workspace/templates", permissions: ["template.manage"] },

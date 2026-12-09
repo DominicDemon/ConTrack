@@ -15,20 +15,13 @@ No SQL password is needed for this local connection.
 
 ## Source files
 
-`MasterDB-ConTrack.sql` is the supplied full schema for `ConTrackMaster`, including
-customer review and SMS tables. It contains its own CREATE DATABASE / USE statements.
-For the existing local `ContractManagement_Master` database, run `001`–`003` manually
-to add that functionality while preserving drafts and accounts.
+`MasterDB-Optimize_v1.sql` is the base schema (the final supplied version). A new database is
+`MasterDB-Optimize_v1.sql` followed by every numbered script `001`…`024` in order; that set
+produces exactly the schema of the current MasterDB.
 The application connection name remains `ConnectionStrings:MasterDatabase`.
 
-`MasterDB-Optimize.original.sql` is the exact supplied SQL file.
 `Master_Database_HuongDan.docx` is the supplied reference document. Its proposed
 workflows and example statuses are guidance, not seeded database values.
-
-`MasterDB-Optimize.sql` is the executable copy. Explicit primary-key constraint
-names that originally equalled their table names are prefixed with `PK_`.
-SQL Server rejects the original names because table and constraint names share
-the schema object namespace. Table names, columns, defaults and types are unchanged.
 
 ## Initialize a new database
 
@@ -73,7 +66,7 @@ employee username index, and filters the unique customer email index to non-null
 `002-contract-review.sql` adds the customer review flow (CONTRACT_REVIEW_REQUEST, SMS_OUTBOX,
 SMS_PROVIDER_CALLBACK, review columns, document status 0..7 and foreign keys); 63 tables / 724 columns after it.
 `003-template-fields.sql` (owned by Hoang) adds CONTRACT_TEMPLATE_FIELDS when missing. CONTRACT_DOCUMENT_ITEMS and CONTRACT_DYNAMIC_VALUES
-are already in `MasterDB-Optimize.sql`; an older database without them needs them created from that file.
+are created by `001-internal-drafts.sql`.
 `004-employee-admin.sql` makes employee email / phone / personal identifier filtered-unique, drops the
 display-name unique constraint, adds `employee_must_change_password`, and adds the `employee.manage`
 permission with the `INTERNAL_ADMIN` role for account administration.
@@ -143,7 +136,8 @@ defaults followed by rollback. Without the environment variable, the live test i
 explicitly skipped. The live test was executed locally and all three tests passed.
 The running API also returned `{"status":"Ready"}` from `/health/master`.
 `018-contract-number-rules.sql` adds per-owner contract number formatting rules and counters, plus `AllocateFormattedContractNumber`. Run after 008.
-`019-template-parent.sql` adds `CONTRACT_TEMPLATE.parent_template_id`: a child template (appendix, handover, receipt, payment request) attached to a contract template. Run after MasterDB-ConTrack.sql.
+`019-template-parent.sql` adds `CONTRACT_TEMPLATE.parent_template_id`: a child template (appendix, handover, receipt, payment request) attached to a contract template. Run after MasterDB-Optimize_v1.sql and 001.
 Run the numbered scripts with `sqlcmd ... -f 65001 -i <file>`: without `-f 65001` sqlcmd reads these UTF-8 files as Windows-1252 and stores Vietnamese text garbled ("Táº¡o" instead of "Tạo").
 `020-document-categories.sql` adds `DOCUMENT_CATEGORY`: the document types (contract, appendix, handover…) with their own sending rules; Hành chính adds more on the Loại văn bản page. Run after 019.
 `021-contract-format.sql` adds `CONTRACT_FORMAT_SETTING`: one row with the company contract print format (font, sizes, margins, line spacing) set on the Định dạng hợp đồng page. Run after 020.
+`025-remove-accounting.sql` removes the accounting department (KTTC), its two roles (INTERNAL_FINANCE, INTERNAL_FINANCE_MANAGER), the permissions only they had (finance.manage, payment.approve) and the accounting accounts; their support tickets move to Hành chính - Pháp chế. Payment tracking is not part of it and stays. Run last; safe to run again.

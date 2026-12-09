@@ -13,8 +13,8 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users, Wallet } from "lucide-react";
-import { completePartyFields, internalApi, InternalApiError, estimateTotals, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
+import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
+import { completePartyFields, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import { internalStyles as ui } from "./internal-theme";
 import DraftPreview from "./draft-preview";
@@ -22,6 +22,7 @@ import WordDraftPreview from "./word-draft-preview";
 import TemplateUpload from "./template-upload";
 import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
+import ItemsTableEditor from "./items-table-editor";
 import ApprovalPanel from "./approval-panel";
 import { useInternalUser } from "./internal-shell";
 import s from "./workspace.module.css";
@@ -33,7 +34,7 @@ const blank = (): DraftContent => ({ formatVersion: 2, partyType: "", customerBu
 const taxKey = (value: string) => value.replace(/[\s-]/g, "").toUpperCase();
 /** Same list as InternalDraftPolicy.EnglishFieldKeys: what reads differently in English; numbers and codes are shared. */
 const ENGLISH_FIELDS = ["CUSTOMER_COMPANY", "CUSTOMER_ADDRESS", "CUSTOMER_CONTACT_TITLE", "CUSTOMER_BANK_NAME", "PROVIDER_LEGAL_NAME", "PROVIDER_ADDRESS", "PROVIDER_REPRESENTATIVE_TITLE", "PROVIDER_BANK_NAME"];
-function Field({ label, children }: { label: string; children: ReactNode }) { return <label className={s.label}>{label}{children}</label>; }
+function Field({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) { return <label className={s.label}><span>{label}{required && <span className="text-destructive" aria-hidden> *</span>}</span>{children}</label>; }
 export default function DraftEditor({ id }: { id?: string }) {
   const user = useInternalUser(); const categories = useDocumentCategories(); const router = useRouter(); const [content, setContent] = useState<DraftContent>(blank); const [record, setRecord] = useState<DraftRecord | null>(null);
   const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]); const [products, setProducts] = useState<ProductOption[]>([]);
@@ -44,10 +45,8 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [wordInfo, setWordInfo] = useState("");
   /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
-  const [quotationOrigin, setQuotationOrigin] = useState<string | null>(null);
   /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
   const [wordItems, setWordItems] = useState(false);
-
   const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations } | null>(null);
   /** The contract this saved document belongs to, and the documents attached to it. */
   const [related, setRelated] = useState<{ id: string; data: DraftRelations } | null>(null);
@@ -87,7 +86,7 @@ export default function DraftEditor({ id }: { id?: string }) {
         next.setUTCDate(next.getUTCDate() + 1);
         const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0,10);
         const after = next.toISOString().slice(0,10);
-        setContent({...source.content, contractNumber: null, officeOrigin: undefined, effectiveDate: after > today ? after : today, expireDate: null});
+        setContent({...source.content, contractNumber: null, officeOrigin: undefined, directorOrigin: undefined, effectiveDate: after > today ? after : today, expireDate: null});
       } else if (attached) {
         const [contract, related] = attached;
         const allowed = ts.filter(t => related.childTemplates.some(c => c.id === String(t.id)));
@@ -178,7 +177,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const bilingual = content.languageMode === "VI_EN";
   // A party field, plus its English wording for a bilingual contract (names, addresses, positions, banks).
   const partyField = (f: TemplateDefinition["fields"][number]) => <Fragment key={f.key}>
-    <Field label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>
+    <Field required={f.required} label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>
     {bilingual && ENGLISH_FIELDS.includes(f.key) && <Field label={`${f.label} (tiếng Anh)`}><input maxLength={4000} className={ui.field} lang="en" value={content.fieldsEn?.[f.key] ?? ""} onChange={e => { const value = e.target.value; change(c => ({ ...c, fieldsEn: { ...c.fieldsEn, [f.key]: value } })); }}/></Field>}
   </Fragment>;
   const sourceTemplate = content.templateSnapshot ?? templates.find(t => t.id === content.templateId);
@@ -192,7 +191,6 @@ export default function DraftEditor({ id }: { id?: string }) {
     void internalApi<DraftRecord>(`/contract-drafts/${parentDocId}`).then(r => { if (active) setParentDraft({ id: parentDocId, milestones: r.content.milestones ?? [] }); }).catch(() => undefined);
     return () => { active = false; }; }, [rule.parentMilestone, parentDocId, parent]);
   const parentMilestones = parent ? parent.record.content.milestones ?? [] : parentDraft?.id === parentDocId ? parentDraft.milestones : null;
-  const totals = estimateTotals(content);
   const issues = sendIssues({...content, templateSnapshot: template ?? null});
   const missing = issues.map(i => i.message);
   function selectCustomer(customer: CustomerOption, businessId: string | null = null, justCreated = false) {
@@ -295,7 +293,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   }
   // Opening an editable version (e.g. the one created after the customer asked for changes) refills Bên A once.
   useEffect(() => {
-    if (!record?.canEdit || !(user.canWrite || user.canCheck) || dirtyRef.current) return;
+    if (!record?.canEdit || dirtyRef.current) return;
     const key = `${record.id}:${record.versionNo}`;
     if (refilled.current === key) return;
     refilled.current = key;
@@ -354,12 +352,13 @@ export default function DraftEditor({ id }: { id?: string }) {
     } catch (e) { setError((e as Error).message); if(e instanceof InternalApiError && e.issues.length) focusIssue(e.issues[0].path); setConflict(e instanceof InternalApiError && e.status === 409); } finally { setBusy(false); }
   }
   async function reload() { if (dirty && !window.confirm("Tải lại sẽ bỏ nội dung chưa lưu của bạn. Tiếp tục?")) return; retryLoad(v => v + 1); setConflict(false); }
-  function editItem(index: number, patch: Partial<DraftItem>) { change(c => ({ ...c, items: c.items.map((item, i) => i === index ? { ...item, ...patch } : item) })); }
   function moveTerm(index: number, offset: number) { keepInView(`contract-term-${content.terms[index].key}`, offset < 0 ? `Đưa điều ${index + offset + 1} lên` : `Đưa điều ${index + offset + 1} xuống`); change(c => { const terms = [...c.terms]; [terms[index], terms[index + offset]] = [terms[index + offset], terms[index]]; return { ...c, terms }; }); }
-  const readOnly = !user.canWrite && !user.canCheck || !!record && !record.canEdit;
+  /** The Sếp drafts only renewals: one they are making now, or one they made. */
+  const directorDraft = user.canApprove && !user.canCheck && (record ? record.content.directorOrigin === true && String(record.employeeId) === String(user.id) : !!renewal);
+  const readOnly = !user.canWrite && !user.canCheck && !directorDraft || !!record && !record.canEdit;
   if (loading) return <div className={s.empty}>Đang chuẩn bị không gian soạn thảo…</div>;
   if (!template || (id && !record)) return <div className={s.empty}><p role="alert">{error || "Chưa có mẫu hợp đồng hoạt động. Liên hệ quản trị để khởi tạo mẫu."}</p><button className={ui.secondaryButton} onClick={() => retryLoad(v => v + 1)}>Thử lại</button><Link href="/workspace/contracts/drafts">Về danh sách nháp</Link></div>;
-  const canEditTerms = user.canCheck || (user.canWrite && (!record || String(record.employeeId) === String(user.id)));
+  const canEditTerms = user.canCheck || directorDraft || (user.canWrite && (!record || String(record.employeeId) === String(user.id)));
   const showWordSections = !!template.wordStorageKey || content.terms.some(isGroupedWordSection);
   const inlineWord = !!template.wordStorageKey && canEditTerms && !readOnly;
   const editor = <div className={s.formPane}><form ref={form} onSubmit={e => { e.preventDefault(); void save(); }}><fieldset disabled={busy || readOnly} style={{ border: 0, padding: 0, minWidth: 0 }}>
@@ -372,7 +371,7 @@ export default function DraftEditor({ id }: { id?: string }) {
         if (!first || (next && (template.documentType ?? 1) === Number(next))) return;
         if (dirty && !window.confirm("Đổi loại văn bản sẽ chọn mẫu khác và thay nội dung theo mẫu đó. Tiếp tục?")) return;
         void selectWordTemplate(first); }}>{!id && !parent && <option value="">Tất cả loại văn bản</option>}{typeOptions(categories, template.documentType ?? 1).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-      <Field label="Mẫu văn bản *"><select required className={ui.field} value={content.templateId} disabled={!!id || !!renewal} onChange={e => { const t = templates.find(t => String(t.id) === e.target.value)!; if (dirty && !window.confirm("Đổi mẫu sẽ thay nội dung theo mẫu mới. Tiếp tục?")) return; void selectWordTemplate(t); }}>{templates.filter(t => parent ? parent.relations.childTemplates.some(c => c.id === String(t.id)) : !typeFilter || (t.documentType ?? 1) === Number(typeFilter)).map(t => <option value={t.id} key={t.id}>{t.name}</option>)}{!templates.some(t => t.id === template.id) && <option value={template.id}>{template.name}</option>}</select></Field>
+      <Field label="Mẫu văn bản" required><select required className={ui.field} value={content.templateId} disabled={!!id || !!renewal} onChange={e => { const t = templates.find(t => String(t.id) === e.target.value)!; if (dirty && !window.confirm("Đổi mẫu sẽ thay nội dung theo mẫu mới. Tiếp tục?")) return; void selectWordTemplate(t); }}>{templates.filter(t => parent ? parent.relations.childTemplates.some(c => c.id === String(t.id)) : !typeFilter || (t.documentType ?? 1) === Number(typeFilter)).map(t => <option value={t.id} key={t.id}>{t.name}</option>)}{!templates.some(t => t.id === template.id) && <option value={template.id}>{template.name}</option>}</select></Field>
       {parent && <Field label="Thuộc hợp đồng"><p><Link href={`/workspace/contracts/drafts/${parent.record.id}`}>{parent.record.code} · {parent.record.content.name}</Link></p><span className={s.muted} style={{ fontWeight: 400 }}>Cùng khách hàng và thông tin hai bên với hợp đồng; chỉ chọn được mẫu con của mẫu hợp đồng này.</span></Field>}
       {pickingParent && (() => {
         const parentTemplateId = template.parentTemplateId ? String(template.parentTemplateId) : "";
@@ -389,7 +388,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       <Field label="Ngôn ngữ hợp đồng"><select className={ui.field} value={bilingual ? "VI_EN" : "VI"} disabled={!!template.wordStorageKey} title={template.wordStorageKey ? "Mẫu Word giữ nguyên nội dung của file" : undefined}
         onChange={e => { const mode = e.target.value === "VI_EN" ? "VI_EN" : null; change(c => ({ ...c, languageMode: mode })); }}>
         <option value="VI">Tiếng Việt</option><option value="VI_EN">Song ngữ Anh – Việt (tiếng Anh trước, tiếng Việt in nghiêng)</option></select></Field>
-      <Field label="Tên hợp đồng *"><input required maxLength={1000} className={ui.field} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm…" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
+      <Field label="Tên hợp đồng" required><input required maxLength={1000} className={ui.field} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm…" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
       <Field label="Số hợp đồng"><p>{content.contractNumber || record?.code || "Cấp khi lưu hợp đồng mới"}</p>{template.wordStorageKey && <span className={s.muted} style={{ fontWeight: 400 }}>Hệ thống tự sinh và tự điền vào dòng “Số: …” đầu văn bản; không cần nhập tay.</span>}</Field>
       <Field label="Phương thức thanh toán"><select className={ui.field} value={content.paymentMethod ?? ""} onChange={e => change(c => ({ ...c, paymentMethod: (e.target.value || null) as DraftContent["paymentMethod"] }))}>
         <option value="">Chọn phương thức</option>
@@ -397,9 +396,9 @@ export default function DraftEditor({ id }: { id?: string }) {
         <option value="CASH">Tiền mặt</option>
         <option value="CASH_OR_TRANSFER">Tiền mặt hoặc chuyển khoản</option>
       </select></Field>
-      {bilingual && <Field label="Tên hợp đồng tiếng Anh *"><input maxLength={1000} className={ui.field} lang="en" placeholder="Ví dụ: Supply and installation contract" value={content.nameEn ?? ""} onChange={e => { const value = e.target.value; change(c => ({ ...c, nameEn: value })); }}/></Field>}
-      <div className={s.columns}><Field label={rule.effectiveLabel + (rule.effectiveRequired ? " *" : "")}><input type="date" aria-label={rule.effectiveLabel} className={ui.field} value={content.effectiveDate ?? ""} onChange={e => change(c => ({ ...c, effectiveDate: e.target.value || null }))}/></Field>{rule.expireShown && <Field label={rule.expireLabel + (rule.expireRequired ? " *" : "")}><input required={rule.expireRequired} aria-label={rule.expireLabel} type="date" className={ui.field} min={content.effectiveDate ?? undefined} value={content.expireDate ?? ""} onChange={e => change(c => ({ ...c, expireDate: e.target.value || null }))}/></Field>}</div>
-      {rule.parentMilestone && parentMilestones && parentMilestones.length > 0 && <Field label="Đợt thanh toán của hợp đồng *"><select id="parentMilestoneKey" className={ui.field} value={content.parentMilestoneKey ?? ""} onChange={e => { const m = parentMilestones.find(x => x.key === e.target.value);
+      {bilingual && <Field label="Tên hợp đồng tiếng Anh" required><input maxLength={1000} className={ui.field} lang="en" placeholder="Ví dụ: Supply and installation contract" value={content.nameEn ?? ""} onChange={e => { const value = e.target.value; change(c => ({ ...c, nameEn: value })); }}/></Field>}
+      <div className={s.columns}><Field label={rule.effectiveLabel} required={rule.effectiveRequired}><input type="date" aria-label={rule.effectiveLabel} className={ui.field} value={content.effectiveDate ?? ""} onChange={e => change(c => ({ ...c, effectiveDate: e.target.value || null }))}/></Field>{rule.expireShown && <Field label={rule.expireLabel} required={rule.expireRequired}><input required={rule.expireRequired} aria-label={rule.expireLabel} type="date" className={ui.field} min={content.effectiveDate ?? undefined} value={content.expireDate ?? ""} onChange={e => change(c => ({ ...c, expireDate: e.target.value || null }))}/></Field>}</div>
+      {rule.parentMilestone && parentMilestones && parentMilestones.length > 0 && <Field label="Đợt thanh toán của hợp đồng" required><select id="parentMilestoneKey" className={ui.field} value={content.parentMilestoneKey ?? ""} onChange={e => { const m = parentMilestones.find(x => x.key === e.target.value);
         change(c => ({ ...c, parentMilestoneKey: m?.key ?? null, items: m && !c.items.length ? [{ productId: null, name: `Thanh toán ${m.title}`, quantity: 1, unitPrice: m.amount, discountPercent: 0, discountAmount: 0 }] : c.items })); }}>
         <option value="">Chọn đợt cần thanh toán…</option>{parentMilestones.map(m => <option key={m.key} value={m.key}>{m.title} — {money(m.amount)} ₫</option>)}</select></Field>}
     </div></section>
@@ -469,19 +468,16 @@ export default function DraftEditor({ id }: { id?: string }) {
         owner={content.customerBusinessId || ""} customerId={content.customerId} openSetup selected={!!content.customerBusinessId && content.numberingBusinessId === content.customerBusinessId}
         choose={() => change(c => c.customerBusinessId === content.customerBusinessId && c.customerId === content.customerId ? {...c, numberingBusinessId:c.customerBusinessId} : c)}/>}    </section>}
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
-    <section id="contract-items" tabIndex={-1} className={s.section}><h2><Wallet/>{rule.itemPrices ? rule.itemsLabel : rule.itemsLabel + " (tên và số lượng)"}</h2>
-      {content.items.map((item, index) => <div key={index} className={s.lineItem}><header><strong style={{ fontSize: 12 }}>Hạng mục {index + 1}</strong><button type="button" className={s.iconButton} aria-label={`Xóa hạng mục ${index + 1}`} onClick={() => change(c => ({ ...c, items: c.items.filter((_, i) => i !== index) }))}><Trash2 size={16}/></button></header>
-        <Field label="Tên sản phẩm / dịch vụ"><input required maxLength={500} className={ui.field} value={item.name} onChange={e => editItem(index, { name: e.target.value })}/></Field>
-        <div className={s.columns}>{([["quantity", "Số lượng", "0.0001"], ["unitPrice", "Đơn giá (VND)", "0.01"], ["discountPercent", "Giảm giá (%)", "0.01"], ["discountAmount", "Hoặc giảm số tiền (VND)", "0.01"]] as const).filter(([key]) => rule.itemPrices || key === "quantity").map(([key, label, step]) => <Field key={key} label={label}><input type="number" min={key === "quantity" ? "0.0001" : "0"} max={key === "discountPercent" ? "100" : undefined} step={step} className={ui.field} value={item[key]} onChange={e => editItem(index, { [key]: e.target.valueAsNumber || 0, ...(key === "discountPercent" ? { discountAmount: 0 } : key === "discountAmount" ? { discountPercent: 0 } : {}) })}/></Field>)}</div>
-      </div>)}
-      <div className={s.fields}><button type="button" className={ui.secondaryButton} onClick={() => change(c => ({ ...c, items: [...c.items, { productId: null, name: "", quantity: 1, unitPrice: 0, discountPercent: 0, discountAmount: 0 }] }))}><Plus size={16}/>Thêm dòng</button>
-        {products.length > 0 && <select className={ui.field} aria-label="Thêm sản phẩm từ danh mục" value="" onChange={e => { const p = products.find(p => p.id === e.target.value); if (p) change(c => ({ ...c, items: [...c.items, { productId: p.id, name: p.name, quantity: 1, unitPrice: p.price, discountPercent: 0, discountAmount: 0 }] })); }}><option value="">Hoặc chọn sản phẩm trong danh mục…</option>{products.map(p => <option value={p.id} key={p.id}>{p.name} — {money(p.price)} ₫</option>)}</select>}
-        {rule.itemPrices && <Field label="VAT chung của hợp đồng (%)"><input type="number" min="0" max="100" step="0.01" className={ui.field} value={content.vatPercent} onChange={e => change(c => ({ ...c, vatPercent: e.target.valueAsNumber || 0 }))}/></Field>}
-      </div>{rule.itemPrices && <div className={s.totals}><div><span>Tạm tính</span><span>{money(totals.subtotal)} ₫</span></div><div><span>Giảm giá</span><span>{money(totals.discount)} ₫</span></div><div><span>VAT</span><span>{money(totals.vat)} ₫</span></div><div><span>Tổng giá trị</span><span>{money(totals.total)} ₫</span></div></div>}
-    </section>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
+      {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
+      {!(wordItems && template.wordStorageKey) && <ItemsTableEditor content={content} change={change} rule={rule} products={products} readOnly={readOnly}/>}
       {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
-        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");}}}/>}
+        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
+          onItems: value => {
+            setWordItems(!!value);
+            if (!value || readOnly || (JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent)) return;
+            change(c => ({ ...c, items: value.items, vatPercent: value.vatPercent }));
+          }}}/>}
       <fieldset hidden={!!template.wordStorageKey} disabled={!canEditTerms || showWordSections} style={{border:0,padding:0}}>
       {!template.isImported && <Field label="Căn cứ hợp đồng"><textarea className={`${ui.field} ${s.termContent}`} maxLength={4000} value={content.fields.CONTRACT_LEGAL_BASES ?? ""} onChange={e => setField("CONTRACT_LEGAL_BASES", e.target.value)}/></Field>}
       <div style={{ marginTop: 18 }}>{showWordSections
@@ -492,7 +488,7 @@ export default function DraftEditor({ id }: { id?: string }) {
           </div>
         ))
         : content.terms.map((term, index) => <div className={s.lineItem} id={`contract-term-${term.key}`} tabIndex={-1} key={term.key}><header><strong style={{ fontSize: 12 }}>Điều {index + 1}{!term.editable ? " · Cố định theo mẫu" : ""}</strong><div><button type="button" className={s.iconButton} disabled={!!content.templateSnapshot?.wordStorageKey || index === 0} aria-label={`Đưa điều ${index + 1} lên`} onClick={() => moveTerm(index, -1)}><ArrowUp size={15}/></button><button type="button" className={s.iconButton} disabled={!!content.templateSnapshot?.wordStorageKey || index === content.terms.length - 1} aria-label={`Đưa điều ${index + 1} xuống`} onClick={() => moveTerm(index, 1)}><ArrowDown size={15}/></button><button type="button" className={s.iconButton} disabled={!canEditTerms} aria-label={`Xóa điều ${index + 1}`} onClick={() => change(c => ({ ...c, terms: c.terms.filter(t => t.key !== term.key) }))}><Trash2 size={15}/></button></div></header>
-        <Field label="Tiêu đề điều khoản"><input required disabled={!canEditTerms} maxLength={500} className={ui.field} value={term.title} onChange={e => change(c => ({ ...c, terms: c.terms.map(t => t.key === term.key ? { ...t, title: e.target.value } : t) }))}/></Field>
+        <Field label="Tiêu đề điều khoản" required><input required disabled={!canEditTerms} maxLength={500} className={ui.field} value={term.title} onChange={e => change(c => ({ ...c, terms: c.terms.map(t => t.key === term.key ? { ...t, title: e.target.value } : t) }))}/></Field>
         <Field label="Nội dung"><textarea disabled={!canEditTerms} maxLength={20000} className={`${ui.field} ${s.termContent}`} placeholder="Nhập nội dung điều khoản…" value={term.content} onChange={e => change(c => ({ ...c, terms: c.terms.map(t => t.key === term.key ? { ...t, content: e.target.value } : t) }))}/></Field>
       </div>)}</div>{!showWordSections && <select aria-label="Thêm mục" className={ui.field} value="" onChange={e => {
         const title = e.target.value;
@@ -503,23 +499,23 @@ export default function DraftEditor({ id }: { id?: string }) {
         <option>Định nghĩa</option>
         <option>Phụ lục</option>
       </select>}
-    </fieldset></section>{rule.milestones && <PaymentEditor content={content} change={change}/>}<section className={s.section}><h2>Thông tin bổ sung theo mẫu</h2>{template.fields.filter(f => !f.key.startsWith("CUSTOMER_") && !f.key.startsWith("PROVIDER_") && f.key !== "CONTRACT_LEGAL_BASES").map(f => <Field key={f.key} label={f.label + (f.required ? " *" : "")} >{f.dataType === "SELECT" ? <select className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}><option value="">Chọn giá trị</option>{f.options?.map(o => <option key={o}>{o}</option>)}</select> : <input className={ui.field} type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"} step="any" min={f.min ?? undefined} max={f.max ?? undefined} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}/>}</Field>)}</section><section className={ui.notice}><strong>Nháp có thể lưu khi chưa hoàn thiện</strong>{issues.length > 0 && <ul>{issues.map((issue,i) => <li key={i}><button type="button" className={ui.secondaryButton} onClick={() => focusIssue(issue.path)}>{issue.message}</button></li>)}</ul>}<p className={s.muted} style={{ marginTop: 6 }}>{missing.length ? `Cần bổ sung: ${missing.join(", ")}.` : "Đã đủ các trường thông tin của mẫu. Hợp đồng vẫn là bản nháp, chưa được duyệt hoặc ký."}</p></section>
+    </fieldset></section>{rule.milestones && <PaymentEditor content={content} change={change}/>}<section className={s.section}><h2>Thông tin bổ sung theo mẫu</h2>{template.fields.filter(f => !f.key.startsWith("CUSTOMER_") && !f.key.startsWith("PROVIDER_") && f.key !== "CONTRACT_LEGAL_BASES").map(f => <Field key={f.key} label={f.label} required={f.required} >{f.dataType === "SELECT" ? <select className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}><option value="">Chọn giá trị</option>{f.options?.map(o => <option key={o}>{o}</option>)}</select> : <input className={ui.field} type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"} step="any" min={f.min ?? undefined} max={f.max ?? undefined} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}/>}</Field>)}</section><section className={ui.notice}><strong>Nháp có thể lưu khi chưa hoàn thiện</strong>{issues.length > 0 && <ul>{issues.map((issue,i) => <li key={i}><button type="button" className={ui.secondaryButton} onClick={() => focusIssue(issue.path)}>{issue.message}</button></li>)}</ul>}<p className={s.muted} style={{ marginTop: 6 }}>{missing.length ? `Cần bổ sung: ${missing.join(", ")}.` : "Đã đủ các trường thông tin của mẫu. Hợp đồng vẫn là bản nháp, chưa được duyệt hoặc ký."}</p></section>
   </fieldset></form></div>;
   return <><div className={s.editorHeader}><Link href="/workspace/contracts/drafts" className={s.iconButton} aria-label="Về danh sách"><ArrowLeft size={20}/></Link><div><h1>{readOnly ? `Xem ${documentTypeLabel(template.documentType).toLowerCase()}` : id ? `Chỉnh sửa ${documentTypeLabel(template.documentType).toLowerCase()}` : parent ? "Tạo văn bản đi kèm" : "Tạo hợp đồng"}</h1><p className={s.muted}>{record ? `${record.employeeName} · Cập nhật ${dateTime(record.updatedAt)}` : "Bắt đầu từ mẫu, hoàn thiện theo nhu cầu"}</p></div><div className={s.actions}><span className={`${s.badge} ${dirty ? s.warning : ""}`}>{dirty ? "Chưa lưu thay đổi" : record ? "Đã lưu" : "Nháp mới"}</span>{!readOnly && <button disabled={busy || customerBusy} className={ui.primaryButton} onClick={save}><Save size={17}/>{busy ? "Đang lưu…" : "Lưu nháp"}</button>}</div></div>
     {(error || success) && <div className={s.messages}>{error && <div role="alert" className={ui.error}>{error}{conflict && <button className={ui.secondaryButton} style={{ marginLeft: 12 }} onClick={reload}>Tải lại bản mới</button>}</div>}{success && <div role="status" className={ui.notice}>{success}</div>}</div>}
     <div className={s.messages}>
       {record ? <ReviewPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}
         onLocate={path => { setTab("edit"); requestAnimationFrame(() => focusIssue(path)); }}
-        beforeReview={!record.content.officeOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
-        : <SigningWorkflowGuide direct={user.canCheck && !user.canWrite} business={content.partyType === "BUSINESS"}/>}
+        beforeReview={!record.content.officeOrigin && !record.content.directorOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
+        : <SigningWorkflowGuide direct={directorDraft || (user.canCheck && !user.canWrite)} director={directorDraft} business={content.partyType === "BUSINESS"}/>}
     </div>
     <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
     <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
-      <Panel defaultSize={48} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
       {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
-      <Panel defaultSize={52} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
+      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
         {inlineWord && <div ref={setPreviewHost} style={{height:"calc(100% - 80px)",overflow:"auto"}}/>}
-        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code}/>}
+        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
       </Panel></PanelGroup></div>
   </>;
 }

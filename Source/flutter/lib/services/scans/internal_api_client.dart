@@ -6,6 +6,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/app_config.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../session.dart';
 
 class InternalApiException implements Exception {
   /// Null when the request never got an answer from the server.
@@ -90,8 +91,19 @@ class InternalApiClient {
   Uri _url(String path) => Uri.parse('${AppConfig.internalApiBaseUrl}/api/internal$path');
 
   Future<dynamic> _send(http.BaseRequest request, Duration timeout) async {
+    final response = await _exchange(request, timeout);
+    if (response.bodyBytes.isEmpty) return null;
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Sends the request; a failed answer becomes an [InternalApiException] with the server's message.
+  Future<http.Response> _exchange(http.BaseRequest request, Duration timeout) async {
     await (_loaded ??= _loadCookies());
-    request.headers['Accept'] = 'application/json';
+    request.headers.putIfAbsent('Accept', () => 'application/json');
     if (_cookies.isNotEmpty) {
       request.headers['Cookie'] = _cookies.entries.map((c) => '${c.key}=${c.value}').join('; ');
     }
@@ -106,6 +118,7 @@ class InternalApiClient {
     }
 
     _readCookies(response);
+    if (response.statusCode >= 200 && response.statusCode < 300) return response;
     dynamic body;
     if (response.bodyBytes.isNotEmpty) {
       try {
@@ -114,10 +127,11 @@ class InternalApiClient {
         body = null;
       }
     }
-    if (response.statusCode >= 200 && response.statusCode < 300) return body;
 
     if (response.statusCode == 401) {
       await clearSession();
+      // An upload keeps its page open, so the scanned pages are not lost: that page asks to sign in again itself.
+      if (request is! http.MultipartRequest) SessionService.expired();
     } else if (response.statusCode == 400) {
       // A 400 may mean the token expired with the session: the next call asks for a new one.
       _csrfToken = null;
@@ -146,6 +160,27 @@ class InternalApiClient {
       ..headers['Content-Type'] = 'application/json; charset=utf-8'
       ..body = jsonEncode(body);
     return _send(request, _requestTimeout);
+  }
+
+  Future<dynamic> delete(String path) async {
+    final request = http.Request('DELETE', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();
+    return _send(request, _requestTimeout);
+  }
+
+  /// A file as stored (PDF or image), opened with the employee's file key when it is encrypted.
+  Future<http.Response> download(String path, {String? fileKey}) {
+    final request = http.Request('GET', _url(path))..headers['Accept'] = '*/*';
+    if (fileKey != null && fileKey.isNotEmpty) request.headers['X-File-Key'] = fileKey;
+    return _exchange(request, _uploadTimeout);
+  }
+
+  /// Several files in one request, each under the form field "files".
+  Future<dynamic> postFiles(String path, List<ScanFile> files) async {
+    final request = http.MultipartRequest('POST', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();
+    for (final file in files) {
+      request.files.add(http.MultipartFile.fromBytes('files', file.bytes, filename: file.fileName, contentType: MediaType.parse(file.contentType)));
+    }
+    return _send(request, _uploadTimeout);
   }
 
   Future<dynamic> postFile(String path, {required Map<String, String> fields, required ScanFile file}) async {

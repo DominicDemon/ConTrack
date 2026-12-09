@@ -10,7 +10,8 @@ export function paperStyle(format: ContractFormat | null): CSSProperties | undef
   if (!format) return undefined;
   return {
     fontFamily: `'${format.fontFamily}', serif`, fontSize: pt(format.bodyFontSize), lineHeight: 1.2 * format.lineSpacing,
-    padding: `${mm(format.marginTopMm)} ${mm(format.marginRightMm)} ${mm(format.marginBottomMm)} ${mm(format.marginLeftMm)}`,
+    padding: `${mm(format.marginTopMm)} ${mm(format.marginRightMm + (format.indentMm ?? 0))} ${mm(format.marginBottomMm)} ${mm(format.marginLeftMm + (format.indentMm ?? 0))}`,
+    letterSpacing: format.letterSpacingPt ? pt(format.letterSpacingPt) : undefined,
     ["--paper-title" as string]: pt(format.titleFontSize), ["--paper-heading" as string]: pt(format.headingFontSize),
     ["--paper-title-case" as string]: format.titleUppercase ? "uppercase" : "none",
   };

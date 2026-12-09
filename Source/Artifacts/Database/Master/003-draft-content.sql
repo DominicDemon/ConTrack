@@ -1,5 +1,5 @@
 -- 003: bảng nội dung nháp mà MasterDB-Optimize_v1.sql bỏ đi nhưng code nháp / gửi khách xem vẫn dùng.
--- Định nghĩa giữ nguyên từ MasterDB-ConTrack.sql. Chỉ thêm, idempotent; chạy tay bằng SSMS hoặc sqlcmd -I (app không tự chạy).
+-- Chạy sau MasterDB-Optimize_v1.sql. Chỉ thêm, idempotent; chạy tay bằng SSMS hoặc sqlcmd -I (app không tự chạy).
 
 IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'CONTRACT_TEMPLATE_FIELDS')
 BEGIN

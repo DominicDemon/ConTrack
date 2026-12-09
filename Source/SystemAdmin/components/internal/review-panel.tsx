@@ -73,8 +73,10 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
   const awaitingInternalApproval = record.status === 2 && approval?.status === 0;
   const canDecideFinal = awaitingInternalApproval && user.canCheck;
   const preSendStage = preSend?.stage ?? "DRAFT";
-  const direct = record.content.officeOrigin === true;
-  const canSend = direct ? user.canCheck && user.id === record.employeeId : user.canWrite;
+  const director = record.content.directorOrigin === true;
+  const direct = director || record.content.officeOrigin === true;
+  const directorOwns = director && user.canApprove && String(user.id) === String(record.employeeId);
+  const canSend = director ? directorOwns : direct ? user.canCheck && user.id === record.employeeId : user.canWrite;
   const officeApproved = direct || preSendStage === "APPROVED" || preSendStage.startsWith("CUSTOMER_");
   /** "Gửi khách xem" appears only once Hành chính has approved this version; before that a status line explains why. */
   const sendWaiting = canSendToCustomer && !officeApproved
@@ -84,7 +86,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
     : null;
   /** A business signs the printed contract and stamps its red seal; a person signs electronically. */
   const business = record.content.partyType === "BUSINESS";
-  const canEnsureSigning = !business && user.canCheck && record.status === 3 && approval?.status === 1 && !approval.signingStarted;
+  const canEnsureSigning = !business && (director ? directorOwns : user.canCheck) && record.status === 3 && approval?.status === 1 && !approval.signingStarted;
   const canPrint = business && record.status === 3 && approval?.status === 1;
   const signingComplete = record.status === 4 || record.status === 5;
   const paperWaiting = business && record.status === 3;
@@ -158,7 +160,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
     setBusy(true); setError(""); setNotice("");
     try {
       await internalApi(`/contract-drafts/${record.id}/ensure-signing`, "POST");
-      setNotice("Đã tạo phiên ký cho Sếp. Hợp đồng đang ở hàng đợi ký của công ty.");
+      setNotice(director ? "Đã tạo phiên ký. Mở Chờ công ty ký để ký." : "Đã tạo phiên ký cho Sếp. Hợp đồng đang ở hàng đợi ký của công ty.");
       await load(); onChanged();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -173,7 +175,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
     } catch (e) { tab?.close(); setError((e as Error).message); }
   }
   return <>
-    <SigningWorkflowGuide record={record} business={business} direct={direct} approval={approval}
+    <SigningWorkflowGuide record={record} business={business} direct={direct} director={director} approval={approval}
       sendReady={canSendToCustomer && officeApproved && !record.sendBlockedReason && sendIssues.length === 0 && !dirty}
       draftIssue={dirty ? "Lưu thay đổi trước khi gửi khách." : sendIssues.length > 0
         ? "Hoàn thiện các thông tin bắt buộc trước khi gửi khách."
@@ -202,8 +204,8 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
           <button className={ui.primaryButton} disabled={busy || dirty} onClick={() => decideApproval(true)}><Check size={16}/>{business ? "Duyệt, chuyển ký giấy" : "Duyệt và gửi Sếp ký"}</button>
           <button className={ui.secondaryButton} disabled={busy || dirty} onClick={() => decideApproval(false)}><XCircle size={16}/>Từ chối</button>
         </>}
-        {canEnsureSigning && <button className={ui.secondaryButton} disabled={busy || dirty} onClick={() => void ensureSigning()}>
-          <RefreshCw size={16}/>Thử tạo lại phiên ký cho Sếp
+        {canEnsureSigning && <button className={director ? ui.primaryButton : ui.secondaryButton} disabled={busy || dirty} onClick={() => void ensureSigning()}>
+          <RefreshCw size={16}/>{director ? "Tạo phiên ký" : "Thử tạo lại phiên ký cho Sếp"}
         </button>}
         {canPrint && <><button className={ui.primaryButton} disabled={busy} onClick={() => void printContract()}><Printer size={16}/>In hợp đồng (PDF)</button>
           {user.permissions.includes("contract.signed_evidence.view") && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${encodeURIComponent(record.id)}`}><Upload size={16}/>{paperPending ? "Kiểm tra bản ký giấy" : "Mở hồ sơ ký giấy"}</Link>}</>}
@@ -242,7 +244,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
       <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>Lịch sử phiên bản ({versions.length})</summary>
       <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
         {versions.map(version => <div key={version.id} className={s.lineItem}>
-          <header><strong>Phiên bản {version.versionNo}{version.isCurrent ? " · Đang chỉnh sửa / gửi khách" : ""}</strong><span className={s.muted}>{dateTime(version.createdAt)}</span></header>
+          <header><strong>Phiên bản {version.versionNo}{version.isCurrent ? signingComplete ? " · Đã ký" : record.status === 3 ? " · Chờ ký" : " · Đang chỉnh sửa / gửi khách" : ""}</strong><span className={s.muted}>{dateTime(version.createdAt)}</span></header>
           <p className={s.muted}>{version.changeNote || "Chưa có ghi chú thay đổi"}{version.locked ? " · Đã khóa sau khi gửi khách" : " · Có thể chỉnh sửa"}</p>
           {version.snapshotHash && <p className={s.muted}>Mã kiểm tra nội dung: {version.snapshotHash}</p>}
         </div>)}
@@ -279,7 +281,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
       {(confirm?.action === "Gửi khách xem" || confirm?.action === "Duyệt, chuyển Sếp ký") && <>{/* A Word-template contract is checked on its real PDF, as the editor shows it: the HTML layout would re-split the Word text into numbered clauses. */}
         {record.content.templateSnapshot?.wordStorageKey
           ? <WordDraftPreview content={record.content} draftId={String(record.id)} dirty={dirty}/>
-          : <DraftPreview content={record.content} code={record.code}/>}<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{confirm.action === "Gửi khách xem" ? "Tôi đã kiểm tra bên giao dịch, số tiền, lịch thanh toán và các nội dung viết cố định trong mẫu." : "Tôi đã mở và kiểm tra chi tiết bản khách đã đồng ý; xác nhận duyệt và tạo phiên ký cho Sếp."}</label></>}{confirm?.expiry && <label className="grid gap-2 text-sm font-medium">Link hết hạn lúc *<input required type="datetime-local" className={ui.field} value={expiry} disabled={busy} onChange={e => setExpiry(e.target.value)}/></label>}{confirm?.note && <label className="grid gap-2 text-sm font-medium">{confirm.note.label}<Textarea maxLength={confirm.note.max} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>}
+          : <DraftPreview content={record.content} code={record.code} signed={signingComplete}/>}<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{confirm.action === "Gửi khách xem" ? "Tôi đã kiểm tra bên giao dịch, số tiền, lịch thanh toán và các nội dung viết cố định trong mẫu." : "Tôi đã mở và kiểm tra chi tiết bản khách đã đồng ý; xác nhận duyệt và tạo phiên ký cho Sếp."}</label></>}{confirm?.expiry && <label className="grid gap-2 text-sm font-medium">Link hết hạn lúc *<input required type="datetime-local" className={ui.field} value={expiry} disabled={busy} onChange={e => setExpiry(e.target.value)}/></label>}{confirm?.note && <label className="grid gap-2 text-sm font-medium">{confirm.note.label}<Textarea maxLength={confirm.note.max} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>}
       <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Hủy</Button>
         <Button type="button" disabled={busy || (!!confirm?.expiry && !expiry) || ((confirm?.action === "Gửi khách xem" || confirm?.action === "Duyệt, chuyển Sếp ký") && !confirmed) || (!!confirm?.note?.required && !note.trim())} onClick={() => void run()}>{busy ? "Đang xử lý…" : confirm?.action}</Button></DialogFooter>
     </DialogContent></Dialog>

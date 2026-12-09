@@ -83,7 +83,7 @@ public sealed record CustomerOption(long Id, string Name, string Phone, Dictiona
 public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address, string? PartyType = null);
 public sealed record BusinessInput(string Name, string TaxCode, string Address, string Representative);
 public sealed record BusinessOption(long Id, string Name, string TaxCode, string Address, string Representative);
-public sealed record ProductOption(long Id, string Name, decimal Price);
+public sealed record ProductOption(long Id, string Name, decimal Price, string? Unit = null);
 public sealed record EmployeeOption(long Id, string Name);
 public sealed record DraftSummary(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName, DateTime UpdatedAt, int MissingCount,
     int Status, string? LatestReviewStatus, long TemplateId = 0, int DocumentType = 1);
@@ -173,20 +173,31 @@ public sealed class InternalDraftService(IInternalRepository repository)
             throw new InternalAppException(403, "Bạn không có quyền thao tác bản nháp này.");
     }
 
+    /// <summary>The Sếp working on a renewal they made: they edit it, send it and sign it themselves.</summary>
+    public static bool DirectorOwns(InternalUser user, long owner, DraftContent content) =>
+        content.DirectorOrigin == true && user.CanApprove && user.Id == owner;
+
+    public static bool CanEditTerms(InternalUser user, long owner, DraftContent content) =>
+        user.CanEditDraftTerms(owner) || DirectorOwns(user, owner, content);
+
     public async Task<DraftRecord> Get(long id, InternalUser user, CancellationToken ct)
     {
         var draft = await repository.Draft(id, ct) ?? throw new InternalAppException(404, "Không tìm thấy bản nháp.");
         RequireAccess(user, draft.EmployeeId);
-        // A contract Hành chính created goes to the customer from that Hành chính employee; any other from Sale.
-        var blocked = draft.Content.OfficeOrigin == true
+        // A contract Hành chính created goes to the customer from that Hành chính employee, a renewal the Sếp made from the Sếp;
+        // any other from Sale.
+        var director = DirectorOwns(user, draft.EmployeeId, draft.Content);
+        var blocked = draft.Content.DirectorOrigin == true
+            ? director ? draft.SendBlockedReason : "Chỉ Sếp tạo hồ sơ gia hạn này được gửi khách."
+            : draft.Content.OfficeOrigin == true
             ? user.CanCheck && user.Id == draft.EmployeeId ? draft.SendBlockedReason : "Chỉ Hành chính phụ trách hợp đồng này được gửi khách."
             : user.CanWrite ? draft.SendBlockedReason : "Chỉ kinh doanh được gửi khách.";
-        return draft with { CanEdit = draft.CanEdit && (user.CanWrite || user.CanCheck), SendBlockedReason = blocked };
+        return draft with { CanEdit = draft.CanEdit && (user.CanWrite || user.CanCheck || director), SendBlockedReason = blocked };
     }
 
     public async Task<DraftRecord> RenewalSource(long id, InternalUser user, CancellationToken ct)
     {
-        if (!user.CanWrite && !user.CanCheck) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
+        if (!user.CanWrite && !user.CanCheck && !user.CanApprove) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
         var source = await Get(id, user, ct);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         if (source.Status is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed)
@@ -197,7 +208,10 @@ public sealed class InternalDraftService(IInternalRepository repository)
 
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser user, CancellationToken ct)
     {
-        if (!user.CanWrite && !user.CanCheck) throw new InternalAppException(403, "Bạn không có quyền sửa hợp đồng.");
+        // The Sếp drafts only renewals (and edits only those they made); Sale and Hành chính draft anything.
+        var directorOnly = !user.CanWrite && !user.CanCheck;
+        if (directorOnly && (!user.CanApprove || (!id.HasValue && !request.RenewalSourceId.HasValue)))
+            throw new InternalAppException(403, "Bạn không có quyền sửa hợp đồng.");
         RequireAccess(user, user.Id);
         var content = request.Content ?? throw new ArgumentException("Thiếu nội dung bản nháp.");
         if (content.Fields is null || content.Terms is null || content.Items is null)
@@ -207,11 +221,13 @@ public sealed class InternalDraftService(IInternalRepository repository)
         {
             if (request.RenewalSourceId.HasValue) throw new ArgumentException("Chỉ chọn hợp đồng gốc khi tạo hồ sơ gia hạn.");
             var old = await Get(id.Value, user, ct);
+            if (directorOnly && !DirectorOwns(user, old.EmployeeId, old.Content)) throw new InternalAppException(403, "Bạn không có quyền sửa hợp đồng.");
             if (old.Content.TemplateId != content.TemplateId || old.Content.CustomerId != content.CustomerId)
                 throw new ArgumentException("Không đổi mẫu hoặc khách hàng sau khi tạo nháp; hãy tạo nháp mới.");
             template = old.Content.TemplateSnapshot ?? throw new InternalAppException(409, "Nháp thiếu bản chụp mẫu.");
-            if (request.WordPreviewToken != null && !user.CanEditDraftTerms(old.EmployeeId)) throw new InternalAppException(403, "Bạn không có quyền sửa Word.");
-            if ((!user.CanEditDraftTerms(old.EmployeeId) || template.WordStorageKey is not null) && System.Text.Json.JsonSerializer.Serialize(old.Content.Terms) != System.Text.Json.JsonSerializer.Serialize(content.Terms))
+            var canEditTerms = CanEditTerms(user, old.EmployeeId, old.Content);
+            if (request.WordPreviewToken != null && !canEditTerms) throw new InternalAppException(403, "Bạn không có quyền sửa Word.");
+            if ((!canEditTerms || template.WordStorageKey is not null) && System.Text.Json.JsonSerializer.Serialize(old.Content.Terms) != System.Text.Json.JsonSerializer.Serialize(content.Terms))
                 throw new InternalAppException(403, "Bạn không thể sửa điều khoản qua thao tác này. Với mẫu Word, hãy mở trình sửa Word của nháp.");
         }
         else

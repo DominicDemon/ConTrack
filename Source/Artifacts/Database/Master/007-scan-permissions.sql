@@ -8,7 +8,7 @@
 --   contract.scanned.upload          tải bản scan hợp đồng giấy cũ để OCR
 --   contract.scanned.confirm         kiểm tra thông tin OCR và tạo hợp đồng SCANNED; xem được mọi lượt scan
 --   system.encryption_key.manage     cấp key 12 ký tự cho nhân viên để mở tệp đã mã hóa
--- MasterDB-Optimize.sql chưa có dòng nào trong SYSTEM_PERMISSION, nên nhóm cần chốt mã quyền và gán cho vai trò thật
+-- MasterDB-Optimize_v1.sql chưa có dòng nào trong SYSTEM_PERMISSION, nên nhóm cần chốt mã quyền và gán cho vai trò thật
 -- (ví dụ người tải: view + upload; người kiểm tra: view + review). Script này chỉ tạo quyền, KHÔNG gán cho vai trò nào.
 -- Chạy lại nhiều lần không tạo dòng trùng.
 

@@ -105,7 +105,8 @@ public sealed class ContractProgressService(MasterDbContext db)
                 }
             }
             var content = JsonSerializer.Deserialize<DraftContent>(snapshots[version.ContractVersionId], InternalRepository.Json)!;
-            var officeOrigin = InternalRepository.ResolveOfficeOrigin(content.OfficeOrigin,
+            var directorOrigin = content.DirectorOrigin == true;
+            var officeOrigin = !directorOrigin && InternalRepository.ResolveOfficeOrigin(content.OfficeOrigin,
                 creationAudits.GetValueOrDefault(doc.ContractDocumentId.ToString()));
             var officeReady = officeOrigin && stage == "DRAFT" &&
                 InternalRepository.OfficeSendBlockedReason(content, doc.ContractDocumentStatus, review?.ContractReviewRequestStatus,
@@ -113,10 +114,11 @@ public sealed class ContractProgressService(MasterDbContext db)
             if (officeReady) stage = "OFFICE_SEND";
             var owner = doc.EmployeeId == actor.Id;
             var department = stage switch { "OFFICE" or "RETURNED" or "OFFICE_SEND" or "PAPER_REVIEW" or "FINAL_CHECK" => "Hành chính", "DIRECTOR" => "Sếp", "CUSTOMER" => "Khách hàng",
-                "SIGNATURE" => "Các bên ký", "PAPER_SIGNATURE" => "Hai bên ký giấy", "SIGNED" => "Đã ký", "CANCELLED" or "REJECTED" => "Đã đóng", _ => officeOrigin ? "Hành chính" : "Sale" };
+                "SIGNATURE" => "Các bên ký", "PAPER_SIGNATURE" => "Hai bên ký giấy", "SIGNED" => "Đã ký", "CANCELLED" or "REJECTED" => "Đã đóng", _ => directorOrigin ? "Sếp" : officeOrigin ? "Hành chính" : "Sale" };
             var mine = stage switch { "OFFICE" or "RETURNED" or "PAPER_REVIEW" or "FINAL_CHECK" => actor.CanReviewLegal, "DIRECTOR" => actor.CanApprove,
-                "OFFICE_SEND" => actor.CanReviewLegal && owner, "DRAFT" or "CHANGES" when officeOrigin => actor.CanReviewLegal && owner,
-                "DRAFT" or "APPROVED" or "CHANGES" => !officeOrigin && actor.CanWrite && owner,
+                "OFFICE_SEND" => actor.CanReviewLegal && owner, "DRAFT" or "CHANGES" when directorOrigin => actor.CanApprove && owner,
+                "DRAFT" or "CHANGES" when officeOrigin => actor.CanReviewLegal && owner,
+                "DRAFT" or "APPROVED" or "CHANGES" => !officeOrigin && !directorOrigin && actor.CanWrite && owner,
                 "PAPER_SIGNATURE" => actor.CanReviewLegal || actor.CanApprove || (actor.CanWrite && owner), _ => false };
             if (filter.Mine && !mine || filter.WaitingDays.HasValue && (entered is null || now - entered < TimeSpan.FromDays(filter.WaitingDays.Value))) continue;
             rows.Add(new(doc.ContractDocumentId, doc.ContractDocumentCode ?? "", doc.ContractDocumentName, item.CustomerDisplayName, doc.EmployeeId, item.EmployeeDisplayName, stage, department, entered, lastActor, mine,

@@ -21,6 +21,9 @@ class SignedScanApi {
     }
   }
 
+  /// The signed-in employee (GET /api/internal/auth/me): id, name, username and permissions.
+  static Future<Map<String, dynamic>> me() async => await _client.get('/auth/me') as Map<String, dynamic>;
+
   static Future<ScanAccess> access() async =>
       ScanAccess.fromJson(await _client.get('/scan-access') as Map<String, dynamic>);
 

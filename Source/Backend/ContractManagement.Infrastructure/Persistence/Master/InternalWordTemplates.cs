@@ -110,7 +110,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var output = format?.WordOverrides is not null
             ? InternalWordDocument.ApplyPrintFormat(previewDocument, format)
             : InternalWordDocument.StandardizeContractFont(previewDocument);
-        var pdf = await word.Pdf(output, ct);
+        var pdf = await Print(output, ct);
         var receipt = new Receipt(actor, Fingerprint(input), Hash(InternalWordDocument.Decode(input.Base64)), Hash(document), DateTime.UtcNow.AddHours(2));
         var token = protector.Protect(JsonSerializer.Serialize(receipt));
         return new(Convert.ToBase64String(pdf), token);
@@ -323,7 +323,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var extracted = ReadReceipt(input.Document.SourceToken, actor);
         if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
             throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
-        var bytes = Prepare(input.Document, actor);
+        // Repaired before the receipt below is made, so the file OnlyOffice gives back matches it.
+        var bytes = InternalWordDocument.RestoreParagraphLook(Prepare(input.Document, actor));
         input.Content.Terms = source.Terms.ToList();
         (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
         var values = PrintValues(input.Content, source).Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
@@ -474,7 +475,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     {
         var raw = await ReadWord(template, ct);
         var bytes = FormatWord(raw, template, standardizeLegacy: true);
-        return pdf ? await word.Pdf(bytes, ct) : bytes;
+        return pdf ? await Print(bytes, ct) : bytes;
     }
     public async Task<byte[]> Render(DraftContent content, TemplateDefinition template, bool pdf, CancellationToken ct)
     {
@@ -501,10 +502,13 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var lastKey = "word-pdf-last:" + template.WordSha256;
         if (cache.TryGetValue(lastKey, out (string Signature, byte[] Pdf) last) && last.Signature == signature) return last.Pdf;
         filled = FormatWord(filled, template, content.UseTimesNewRoman);
-        var result = await word.Pdf(filled, ct);
+        var result = await Print(filled, ct);
         cache.Set(lastKey, (signature, result), new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
         return result;
     }
+    // A template saved before .doc uploads were repaired (InternalWordDocument.RestoreParagraphLook) keeps its file and its
+    // hash; it is repaired only in what is printed or opened for editing, never in what the receipts compare.
+    private Task<byte[]> Print(byte[] bytes, CancellationToken ct) => word.Pdf(InternalWordDocument.RestoreParagraphLook(bytes), ct);
     private static byte[] FormatWord(byte[] bytes, TemplateDefinition template, bool standardizeLegacy) =>
         template.PrintFormat?.WordOverrides is not null ? InternalWordDocument.ApplyPrintFormat(bytes, template.PrintFormat)
             : standardizeLegacy ? InternalWordDocument.StandardizeContractFont(bytes) : bytes;

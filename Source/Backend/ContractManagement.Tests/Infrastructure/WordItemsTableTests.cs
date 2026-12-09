@@ -246,6 +246,16 @@ public class WordItemsTableTests
     }
 
     [Fact]
+    public async Task An_uploaded_docx_comes_back_byte_for_byte_so_a_stored_template_keeps_its_hash()
+    {
+        var docx = LibreOfficeParagraph("LibreOffice/26.8.2.2$Windows_X86_64");
+        var normalized = await new InternalWordDocument(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build())
+            .Normalize(new("mau.docx", Convert.ToBase64String(docx)), default);
+
+        Assert.Equal(docx, normalized);
+    }
+
+    [Fact]
     public void A_file_from_Word_is_left_as_it_is()
     {
         var word = LibreOfficeParagraph("Microsoft Office Word");

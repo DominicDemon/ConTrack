@@ -54,14 +54,17 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 break;
             }
             bytes = await Convert(bytes, ".doc", "docx:Office Open XML Text", ".docx", ct);
+            Validate(bytes);
+            return RestoreParagraphLook(bytes);
         }
         else if (extension != ".docx") throw new ArgumentException("Chọn file Word .doc hoặc .docx.");
+        // A .docx comes back byte for byte: a stored template is read again through here and must keep its hash.
         Validate(bytes);
-        return RestoreParagraphLook(bytes);
+        return bytes;
     }
 
     /// <summary>
-    /// A file written by LibreOffice (every .doc converted on upload, or a .docx saved there) may keep a paragraph's font,
+    /// A .doc converted on upload (by LibreOffice) may keep a paragraph's font,
     /// bold, size… on the paragraph alone and leave a run of it without any of its own: LibreOffice shows that run with the
     /// paragraph's look, Word and OnlyOffice with the document default ("CÔNG TY TN" in Times bold, "HH CÔNG NGHỆ…" in Calibri).
     /// Such a run is given the paragraph's look, so the file prints as it was written. Files from elsewhere are left alone.

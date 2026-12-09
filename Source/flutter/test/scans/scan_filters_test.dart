@@ -41,6 +41,21 @@ void main() {
     expect(grey.getPixel(180, 20).r, greaterThan(225)); // paper in the shadow, above the block
   });
 
+  test('A filled box larger than the paper window stays dark instead of being washed out to grey', () {
+    final page = img.Image(width: 400, height: 400);
+    for (final p in page) {
+      final box = p.x >= 100 && p.x < 300 && p.y >= 120 && p.y < 280;
+      final v = box ? 25 : 230;
+      p..r = v..g = v..b = v;
+    }
+    for (final filter in [ScanFilter.blackWhite, ScanFilter.grayscale, ScanFilter.enhance]) {
+      final result = applyScanFilter(page, filter);
+      expect(result.getPixel(200, 200).r, lessThan(60), reason: '${filter.name}: middle of the box');
+      expect(result.getPixel(105, 125).r, lessThan(60), reason: '${filter.name}: inside the corner, no light ring');
+      expect(result.getPixel(40, 40).r, greaterThan(225), reason: '${filter.name}: paper');
+    }
+  });
+
   test('The sharp edge of a shadow does not leave a dark line on the paper', () {
     final result = applyScanFilter(_shadowedPage(), ScanFilter.blackWhite);
     for (var x = 80; x < 120; x++) {

@@ -249,6 +249,7 @@ public static class ScanRegistration
 
         services.AddOptions<ScanOcrOptions>().Bind(configuration.GetSection(ScanOcrOptions.SectionName));
         services.AddSingleton<IScanOcrEngine, TesseractScanOcrEngine>();
+        services.AddSingleton<IScanSearchablePdfMaker, TesseractSearchablePdfMaker>();
         if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             // PDFium ships native builds for these server platforms only.

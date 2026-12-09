@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' as http_parser;
@@ -171,6 +172,27 @@ class CustomerScanApi {
   Future<void> changeKey(String currentKey, String newKey) async => _request('/file-key/change', method: 'POST', body: {'currentKey': currentKey, 'newKey': newKey});
   Future<void> upload(String documentId, {required ScanFile file}) async =>
       _multipart('/scans/contracts/$documentId/scans', file, const {}, 'Không tải được bản scan.');
+
+  /// The scanned pages, in order, back as a PDF whose text can be selected (read by OCR on the server).
+  Future<Uint8List> searchablePdf(List<Uint8List> pages, int dpi) async {
+    await _ready();
+    _csrf ??= '${(await _request('/auth/csrf'))['token']}';
+    final request = http.MultipartRequest('POST', _url('/scans/searchable-pdf'))
+      ..headers.addAll({..._headers, 'Accept': 'application/pdf, application/json', 'X-CSRF-TOKEN': _csrf!})
+      ..fields['dpi'] = '$dpi';
+    for (var i = 0; i < pages.length; i++) {
+      request.files.add(http.MultipartFile.fromBytes('pages', pages[i], filename: 'page-${i + 1}.jpg', contentType: http_parser.MediaType('image', 'jpeg')));
+    }
+    // Reading the text takes a few seconds a page.
+    final response = await _http.send(request).then(http.Response.fromStream).timeout(Duration(seconds: 60 + pages.length * 20));
+    _readCookies(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 400) _csrf = null;
+      dynamic data; try { data = jsonDecode(response.body); } catch (_) {}
+      throw CustomerScanException(data is Map ? '${data['message'] ?? 'Không tạo được PDF có chữ.'}' : 'Không tạo được PDF có chữ.', response.statusCode);
+    }
+    return response.bodyBytes;
+  }
 
   Future<dynamic> _multipart(String path, ScanFile file, Map<String, String> fields, String failure) async {
     await _ready();

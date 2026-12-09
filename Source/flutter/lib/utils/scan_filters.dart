@@ -88,9 +88,14 @@ img.Image paperBrightness(img.Image image) {
   for (final p in small) {
     spots[(p.y ~/ sub) * cols + p.x ~/ sub].add(p.luminanceNormalized.toDouble());
   }
-  final paper = [
+  var paper = [
     for (final cell in spots) (cell..sort())[(cell.length * 3) ~/ 4],
   ];
+  // A filled box, a logo, a photo or the desk around an uncropped page covers whole cells, which alone would take it
+  // for paper in a deep shadow and wash it out to grey or white, with a light ring inside its edge. A shadow on paper
+  // is not deeper than half the page's light: the paper is never taken darker than that, so dark shapes stay dark.
+  final light = (List.of(paper)..sort())[(paper.length * 9) ~/ 10];
+  paper = [for (final v in paper) math.max(v, light * 0.5)];
   // Three channels: the caller reads luminanceNormalized, which on a one-channel image would count green and blue as 0.
   final grid = img.Image(width: cols, height: rows, numChannels: 3);
   for (final p in grid) {

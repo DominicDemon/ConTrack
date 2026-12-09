@@ -174,6 +174,19 @@ class InternalApiClient {
     return _exchange(request, _uploadTimeout);
   }
 
+  /// The scanned pages, in order, back as a PDF whose text can be selected (read by OCR on the server).
+  Future<Uint8List> searchablePdf(List<Uint8List> pages, int dpi) async {
+    final request = http.MultipartRequest('POST', _url('/scans/searchable-pdf'))
+      ..headers['X-CSRF-TOKEN'] = await _csrf()
+      ..headers['Accept'] = 'application/pdf, application/json'
+      ..fields['dpi'] = '$dpi';
+    for (var i = 0; i < pages.length; i++) {
+      request.files.add(http.MultipartFile.fromBytes('pages', pages[i], filename: 'page-${i + 1}.jpg', contentType: MediaType('image', 'jpeg')));
+    }
+    // Reading the text takes a few seconds a page.
+    return (await _exchange(request, Duration(seconds: 60 + pages.length * 20))).bodyBytes;
+  }
+
   /// Several files in one request, each under the form field "files".
   Future<dynamic> postFiles(String path, List<ScanFile> files) async {
     final request = http.MultipartRequest('POST', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();

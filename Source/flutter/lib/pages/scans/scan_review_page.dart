@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../services/scans/searchable_pdf.dart';
 import '../../utils/app_toast.dart';
 import '../../utils/scan_filters.dart';
 import '../../utils/scan_pdf_builder.dart';
@@ -79,6 +80,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   late final List<_Page> _pages = widget.pages.map(_Page.new).toList();
   ScanFilter _filter = ScanFilter.auto;
   bool _finishing = false;
+  /// While the server reads the text of the pages for the PDF.
+  bool _readingText = false;
   late String _name = widget.name ?? _defaultName();
   ScanPageSize _pageSize = ScanPageSize.a4;
 
@@ -244,7 +247,13 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         if (mounted) Navigator.pop(context, document);
         return;
       }
-      final pdf = await compute(buildDocumentPdf, document);
+      if (mounted) setState(() => _readingText = true);
+      final exported = await SearchablePdf.build(document);
+      if (mounted) setState(() => _readingText = false);
+      final pdf = exported.bytes;
+      if (exported.withoutTextBecause != null && mounted) {
+        AppToast.error(context, SearchablePdf.noTextNotice(exported.withoutTextBecause!));
+      }
       final fileName = '${document.fileName}.pdf';
       if (go == _Export.share) {
         await SharePlus.instance.share(ShareParams(
@@ -261,7 +270,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     } catch (e) {
       if (mounted) AppToast.error(context, 'Không xử lý được ảnh: $e');
     } finally {
-      if (mounted) setState(() => _finishing = false);
+      if (mounted) setState(() { _finishing = false; _readingText = false; });
     }
   }
 
@@ -328,8 +337,9 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
                 )),
               ]),
         bottomNavigationBar: _finishing
-            ? const SafeArea(child: Padding(padding: EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Đang tạo PDF…'),
+            ? SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12),
+                Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' : 'Đang tạo PDF…'),
               ])))
             : BottomAppBar(child: Row(children: [
                 if (ScanReviewPage.scannerAvailable) _BarButton(icon: Icons.add_a_photo_outlined, label: 'Chụp thêm', onTap: _scanMore),

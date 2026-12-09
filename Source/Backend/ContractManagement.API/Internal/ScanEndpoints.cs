@@ -88,6 +88,8 @@ public static class ScanEndpoints
         });
 
         routes.MapGet("/scan-access", (HttpContext context) => Results.Ok((ScanUser)context.Items[UserItem]!));
+        // Any signed-in employee may export what they scanned with the app; nothing is stored.
+        routes.MapSearchablePdf("/scans/searchable-pdf");
         MapSignedEvidence(routes);
         MapScannedContracts(routes);
         MapEncryptionKeys(routes);

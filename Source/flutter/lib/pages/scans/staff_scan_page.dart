@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
 import '../../services/scans/internal_api_client.dart';
 import '../../services/scans/signed_scan_api.dart';
 import '../../services/session.dart';
 import '../../utils/app_toast.dart';
-import '../../utils/scan_pdf_builder.dart';
 import '../../widgets/app_ui.dart';
 import 'scan_review_page.dart';
 
@@ -130,8 +130,9 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
           initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
       if (signDate == null || !mounted) return;
       setState(() => _busy = true);
-      final pdf = await compute(buildDocumentPdf, document);
-      final file = ScanFile(bytes: pdf, fileName: '${document.fileName}.pdf', contentType: 'application/pdf');
+      final pdf = await SearchablePdf.build(document);
+      if (pdf.withoutTextBecause != null && mounted) AppToast.error(context, SearchablePdf.noTextNotice(pdf.withoutTextBecause!));
+      final file = ScanFile(bytes: pdf.bytes, fileName: '${document.fileName}.pdf', contentType: 'application/pdf');
       final updated = await SignedScanApi.upload(overview.documentId, versionId: overview.currentVersion!.versionId, signDate: signDate, file: file);
       if (!mounted) return;
       setState(() => _overview = updated);

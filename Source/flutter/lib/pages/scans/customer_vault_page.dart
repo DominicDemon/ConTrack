@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
 import 'scan_review_page.dart';
@@ -182,9 +183,11 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
     setState(() { _busy = 'upload'; _error = null; });
     try {
       if (images.isNotEmpty) {
-        setState(() => _busy = 'upload:Đang ghép ảnh thành PDF…');
+        setState(() => _busy = 'upload:Đang đọc chữ và ghép ${images.length} trang thành PDF…');
         final name = title.text.trim().isEmpty ? 'tai-lieu' : title.text.trim();
-        files.add(ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(images, pageSize: pageSize)), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
+        final pdf = await SearchablePdf.build(ScanDocument(images, pageSize: pageSize));
+        if (pdf.withoutTextBecause != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(SearchablePdf.noTextNotice(pdf.withoutTextBecause!))));
+        files.add(ScanFile(bytes: pdf.bytes, fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
       }
       for (final (index, file) in files.indexed) {
         setState(() => _busy = 'upload:Đang lưu ${index + 1}/${files.length}…');

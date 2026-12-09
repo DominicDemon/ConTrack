@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/app_toast.dart';
 import '../../utils/scan_pdf_builder.dart';
@@ -58,7 +59,13 @@ class _CustomerContractScanCapturePageState extends State<CustomerContractScanCa
     if (_pdf == null && _images.isEmpty) { setState(() => _error = 'Hãy chụp hoặc chọn bản scan.'); return; }
     setState(() { _busy = true; _error = null; });
     try {
-      final file = _pdf ?? ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(List.of(_images), pageSize: _pageSize)), fileName: 'scan-${widget.contract.documentCode ?? widget.contract.documentId}.pdf', contentType: 'application/pdf');
+      var file = _pdf;
+      if (file == null) {
+        final pdf = await SearchablePdf.build(ScanDocument(List.of(_images), pageSize: _pageSize));
+        if (pdf.withoutTextBecause != null && mounted) AppToast.error(context, SearchablePdf.noTextNotice(pdf.withoutTextBecause!));
+        file = ScanFile(bytes: pdf.bytes, fileName: 'scan-${widget.contract.documentCode ?? widget.contract.documentId}.pdf', contentType: 'application/pdf');
+      }
+      if (!mounted) return;
       if (file.bytes.length > ScanPdfBuilder.maxBytes) throw Exception('Tệp vượt quá giới hạn 20 MB.');
       final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Lưu bản scan?'), content: const Text('Bản scan sẽ được lưu ngay vào hợp đồng của bạn.'),

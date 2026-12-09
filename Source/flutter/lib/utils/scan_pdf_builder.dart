@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
@@ -95,6 +96,48 @@ class ScanPdfBuilder {
     }
     return img.encodeJpg(image, quality: quality);
   }
+}
+
+/// The pages as the server's OCR takes them to make a PDF with selectable text: JPEGs all at one resolution, [dpi],
+/// which sets the size of the PDF pages.
+class OcrPages {
+  final List<Uint8List> pages;
+  final int dpi;
+  const OcrPages(this.pages, this.dpi);
+}
+
+/// Lays each page on its paper as [ScanPdfBuilder] does — centred on a white A4 or Letter page, or the picture alone
+/// for "Vừa ảnh" — so the PDF the server makes has the same pages. Call it with `compute(prepareOcrPages, document)`.
+OcrPages prepareOcrPages(ScanDocument document) {
+  if (document.pages.isEmpty) throw ArgumentError('Chưa có trang nào để tạo PDF.');
+  // Inches of the paper's long side and its width over its height.
+  final (longInches, aspect) = switch (document.pageSize) {
+    ScanPageSize.a4 => (11.69, 8.27 / 11.69),
+    ScanPageSize.letter => (11.0, 8.5 / 11.0),
+    ScanPageSize.fit => (11.69, 0.0),
+  };
+  if (document.pageSize == ScanPageSize.fit) {
+    // The pictures go as they are; the largest sets the resolution, so it is as long as an A4 page.
+    var longest = 1;
+    for (final page in document.pages) {
+      final info = img.JpegDecoder().startDecode(page);
+      longest = math.max(longest, info == null ? 0 : math.max(info.width, info.height));
+    }
+    return OcrPages(document.pages, (longest / longInches).round().clamp(72, 600));
+  }
+  final pictures = [for (final page in document.pages) img.bakeOrientation(img.decodeImage(page) ?? (throw const FormatException('Không đọc được ảnh trang scan.')))];
+  final height = pictures.map((p) => math.max(p.width, p.height)).reduce(math.max).clamp(1000, 3508);
+  final width = (height * aspect).round();
+  final pages = <Uint8List>[];
+  for (final picture in pictures) {
+    final scale = math.min(width / picture.width, height / picture.height);
+    final fitted = img.copyResize(picture, width: math.max(1, (picture.width * scale).round()), height: math.max(1, (picture.height * scale).round()),
+        interpolation: img.Interpolation.average);
+    final paper = img.Image(width: width, height: height, numChannels: 3)..clear(img.ColorRgb8(255, 255, 255));
+    img.compositeImage(paper, fitted, dstX: (width - fitted.width) ~/ 2, dstY: (height - fitted.height) ~/ 2);
+    pages.add(img.encodeJpg(paper, quality: 85));
+  }
+  return OcrPages(pages, (height / longInches).round().clamp(72, 600));
 }
 
 /// Top-level so it can run in an isolate with `compute`.

@@ -129,6 +129,8 @@ public static class CustomerPortalEndpoints
             await file.CopyToAsync(stream, ct);
             return Results.Ok(await scans.UploadAsync(Current(c).Id, documentId, file.FileName, stream.ToArray(), ct));
         }).WithMetadata(new RequestSizeLimitAttribute(21 * 1024 * 1024)).DisableAntiforgery();
+        // The app's scanner: the pages a customer scanned, back as a PDF with selectable text; nothing is stored.
+        api.MapSearchablePdf("/scans/searchable-pdf");
         api.MapGet("/scans/{fileId:long}/file", async (long fileId, HttpContext c, CustomerScanService scans, CancellationToken ct) =>
         {
             var file = await scans.OpenAsync(Current(c).Id, fileId, c.Request.Headers["X-File-Key"].FirstOrDefault(), ct);

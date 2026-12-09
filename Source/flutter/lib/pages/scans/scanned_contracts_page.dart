@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
 import '../../services/scans/internal_api_client.dart';
 import '../../services/scans/scanned_contract_api.dart';
 import '../../services/session.dart';
@@ -164,11 +165,14 @@ class _ScannedContractsViewState extends State<ScannedContractsView> {
       if (document == null || !mounted) return null;
       final name = document.fileName;
       setState(() => _uploading = true);
-      final pdf = await compute(buildDocumentPdf, document);
-      if (pdf.length > ScanPdfBuilder.maxBytes) throw const FormatException('Bản scan vượt 20 MB. Hãy bớt trang rồi thử lại.');
-      return [ScanFile(bytes: pdf, fileName: '$name.pdf', contentType: 'application/pdf')];
+      final pdf = await SearchablePdf.build(document);
+      if (pdf.withoutTextBecause != null && mounted) AppToast.error(context, SearchablePdf.noTextNotice(pdf.withoutTextBecause!));
+      if (pdf.bytes.length > ScanPdfBuilder.maxBytes) throw const FormatException('Bản scan vượt 20 MB. Hãy bớt trang rồi thử lại.');
+      return [ScanFile(bytes: pdf.bytes, fileName: '$name.pdf', contentType: 'application/pdf')];
     } on FormatException catch (e) {
       if (mounted) { AppToast.error(context, e.message); setState(() => _uploading = false); }
+    } on ScanTooLargeException catch (e) {
+      if (mounted) { AppToast.error(context, e.toString()); setState(() => _uploading = false); }
     }
     return null;
   }

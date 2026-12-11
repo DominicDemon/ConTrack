@@ -352,7 +352,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.CreatedDate)
                 .HasDefaultValueSql("(sysutcdatetime())", "DF_Doc_CreatedDate")
                 .HasColumnName("created_date");
-            entity.Property(e => e.CustomerId).HasColumnName("customer_id");
+            entity.Property(e => e.CustomerId).IsRequired(false).HasColumnName("customer_id");
             entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
             entity.Property(e => e.RowVersion)
                 .IsRowVersion()

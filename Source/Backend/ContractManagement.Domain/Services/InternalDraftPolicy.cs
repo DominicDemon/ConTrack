@@ -28,6 +28,9 @@ public sealed class DraftContent
     public bool UseTimesNewRoman { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? OfficeOrigin { get; set; }
+    /// <summary>Marks an uploaded spreadsheet document handled by the shared review workflow.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DocumentKind { get; set; }
     /// <summary>A renewal the Sếp made: the Sếp sends it to the customer and signs it, with no Hành chính step before or after.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DirectorOrigin { get; set; }

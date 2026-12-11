@@ -67,6 +67,27 @@ public class ContractReviewTests
     }
     private static string Token(EmailMessage mail) => System.Text.RegularExpressions.Regex.Match(mail.TextBody, "/review/([0-9a-f]{64})").Groups[1].Value;
 
+    [Fact]
+    public async Task QuotationReviewLinkEmailIncludesTheMessageAndCorrectDocumentLabel()
+    {
+        var mailbox = new StubEmail();
+        var mailer = new ReviewLinkMailer(mailbox, new ConfigurationBuilder().Build(),
+            new HostingEnvironment { EnvironmentName = "Production" }, NullLogger<ReviewLinkMailer>.Instance);
+        var message = new LinkMail(77, "customer@example.test", "Khách hàng", "BG-77",
+            new string('a', 64), DateTime.UtcNow.AddDays(7), "Vui lòng kiểm tra giá <script>alert(1)</script>", IsQuotation: true);
+
+        Assert.True(await mailer.Send(message, "https://portal.example.test", default));
+
+        var sent = Assert.Single(mailbox.Sent);
+        Assert.Equal("Báo giá Excel cần bạn xem: BG-77", sent.Subject);
+        Assert.Contains("báo giá Excel \"BG-77\"", sent.TextBody);
+        Assert.Contains("Lời nhắn: Vui lòng kiểm tra giá <script>alert(1)</script>", sent.TextBody);
+        Assert.Contains("không cần đăng ký hoặc đăng nhập", sent.TextBody);
+        Assert.Contains("Xem báo giá", sent.HtmlBody);
+        Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", sent.HtmlBody);
+        Assert.DoesNotContain("<script>", sent.HtmlBody);
+    }
+
     private static ReviewLinkOtp Otp(IMemoryCache cache, StubOtpMail mail) => new(cache, mail, new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = "Production" });
     private static string Code(StubOtpMail mail) => mail.Sent[^1].Otp;
     private static readonly ReviewLinkAccess Link = new(1, 77, 1, "0901234484", DateTime.UtcNow.AddHours(1));

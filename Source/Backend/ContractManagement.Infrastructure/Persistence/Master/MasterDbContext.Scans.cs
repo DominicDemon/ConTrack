@@ -356,7 +356,6 @@ public partial class MasterDbContext
                 .HasColumnName("granted_at");
             entity.Property(e => e.GrantedByEmployeeId).HasColumnName("granted_by_employee_id");
         });
-        ConfigureInternalQuotationEntities(modelBuilder);
     }
 }
 

@@ -21,6 +21,7 @@ public interface ICatalogAdmin
     Task<List<CustomerRow>> Customers(string? search, long? owner, CancellationToken ct);
     Task<CustomerRow> UpdateCustomer(long id, CustomerUpdateInput input, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> SetCustomerStatus(long id, ActiveInput input, InternalUser actor, CancellationToken ct);
+    Task<CustomerRow> SetCustomerOwner(long id, long? ownerId, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> CustomerRow(long id, CancellationToken ct);
     Task<List<ProductRow>> Products(string? search, CancellationToken ct);
     Task<List<CategoryOption>> Categories(CancellationToken ct);
@@ -35,7 +36,6 @@ public static class CatalogRules
     /// <summary>customer.manage: create customers and manage one's own; customer.manage.all: every customer and who looks after it.</summary>
     public const string CustomerManageAll = "customer.manage.all";
     public const string CustomerManage = "customer.manage", ProductRead = "product.read", ProductManage = "product.manage", DepartmentManage = "department.manage";
-    public const string QuotationManage = "quotation.manage";
 
     /// <returns>Trimmed text, null when blank; throws when longer than <paramref name="max"/>.</returns>
     public static string? Optional(string? value, int max, string label)

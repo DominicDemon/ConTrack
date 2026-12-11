@@ -117,9 +117,8 @@ MASTER currently contains sensitive records for multiple business areas and has
 no database foreign keys. New endpoints must enforce authorization and data scope
 explicitly; entity mapping alone supplies neither.
 
-`026-quotation-workflow.sql` adds versioned quotations, public response links, delivery tracking, contract provenance and quotation permissions. Run after the existing role and customer scripts; safe to rerun.
-`027-quotation-flexible-columns.sql` upgrades existing quotation tables with per-version column layouts and per-item product code, group name and custom column values. Run after 026; safe to rerun and preserves quotation data. New databases receive these columns from 026 as well.
-`028-quotation-sections.sql` adds per-version section layouts so one quotation can contain multiple titled tables with independent columns. Run after 027; safe to rerun and preserves quotation data. New databases receive these columns from 026 as well.
+`026-remove-quotation-workflow.sql` retires the standalone quotation tables. Quotes now use Excel files saved as shared documents, versions, review links and comments. Run after backing up any quotation data that must be retained. It does not remove legacy `tbl_Quotation` tables.
+`027-quotation-draft-customer-optional.sql` makes the quotation document's customer optional for drafts and adds hidden internal document type 99 for Hành chính-managed Excel quotation templates. Run after `020-document-categories.sql` and before using the quotation-template screens.
 
 ## Verification
 

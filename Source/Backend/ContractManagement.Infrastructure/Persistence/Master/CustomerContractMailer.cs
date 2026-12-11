@@ -20,39 +20,58 @@ public sealed class CustomerContractMailer(MasterDbContext db, IEmailTransport e
 
     /// <summary>Sends one email about the contract's latest review; returns false when there is no address or sending failed.</summary>
     /// <param name="prospectMessage">Wording for a customer without a portal account; defaults to <paramref name="message"/>.</param>
-    public async Task<bool> Send(long documentId, string subject, string message, CancellationToken ct, string? prospectMessage = null)
+    public async Task<bool> Send(long documentId, string subject, string message, CancellationToken ct, string? prospectMessage = null,
+        string documentLabel = "Hợp đồng", long? requestedReviewId = null)
     {
         try
         {
             var target = await (from d in db.ContractDocuments.AsNoTracking()
-                join c in db.Customers.AsNoTracking() on d.CustomerId equals c.CustomerId
                 where d.ContractDocumentId == documentId
-                select new { d.ContractDocumentCode, d.ContractDocumentName, d.ContractDocumentCurrentVersionId, c.CustomerId, c.CustomerEmail, c.CustomerDisplayName }).SingleOrDefaultAsync(ct);
+                select new { d.ContractDocumentCode, d.ContractDocumentName, d.ContractDocumentCurrentVersionId, d.CustomerId }).SingleOrDefaultAsync(ct);
             if (target is null) return false;
-            var review = await db.ContractReviewRequests.AsNoTracking().Where(r => r.ContractDocumentId == documentId)
-                .OrderByDescending(r => r.ContractReviewRequestId).Select(r => (long?)r.ContractReviewRequestId).FirstOrDefaultAsync(ct);
+            var review = requestedReviewId is { } exactReviewId
+                ? await db.ContractReviewRequests.AsNoTracking()
+                    .Where(r => r.ContractReviewRequestId == exactReviewId && r.ContractDocumentId == documentId)
+                    .Select(r => new { r.ContractReviewRequestId, r.ContractVersionId, r.CustomerId }).SingleOrDefaultAsync(ct)
+                : await db.ContractReviewRequests.AsNoTracking().Where(r => r.ContractDocumentId == documentId)
+                    .OrderByDescending(r => r.ContractReviewRequestId)
+                    .Select(r => new { r.ContractReviewRequestId, r.ContractVersionId, r.CustomerId }).FirstOrDefaultAsync(ct);
+            if (requestedReviewId is not null && review is null)
+            {
+                logger.LogWarning("Cannot send email for missing review {ReviewId} on document {DocumentId}.", requestedReviewId, documentId);
+                return false;
+            }
+            var customerId = review?.CustomerId ?? target.CustomerId;
+            if (customerId is null) return false;
+            var customer = await db.Customers.AsNoTracking().Where(c => c.CustomerId == customerId)
+                .Select(c => new { c.CustomerEmail, c.CustomerDisplayName }).SingleOrDefaultAsync(ct);
+            if (customer is null) return false;
+            var versionId = review?.ContractVersionId ?? target.ContractDocumentCurrentVersionId;
             var snapshot = await db.ContractDynamicValues.AsNoTracking().Where(v => v.ContractDocumentId == documentId
-                && v.ContractVersionId == target.ContractDocumentCurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
+                && v.ContractVersionId == versionId && v.FieldKey == InternalRepository.SnapshotKey)
                 .Select(v => v.FieldValue).FirstOrDefaultAsync(ct);
-            var fields = snapshot is null ? new Dictionary<string, string>() : JsonSerializer.Deserialize<DraftContent>(snapshot, InternalRepository.Json)?.Fields ?? [];
+            var content = snapshot is null ? null : JsonSerializer.Deserialize<DraftContent>(snapshot, InternalRepository.Json);
             // Same address as the review link email: the contract's customer email, else the customer's own.
-            var address = ReviewLink.ContactEmail(fields, target.CustomerEmail);
-            if (address is null) { logger.LogInformation("Hợp đồng {Code}: khách chưa có email, chỉ báo trên Portal.", target.ContractDocumentCode); return false; }
-            var greeting = $"Kính gửi {target.CustomerDisplayName},";
-            var contract = $"Hợp đồng {target.ContractDocumentCode} · {target.ContractDocumentName}";
-            if (!await ReviewData.HasAccount(db, target.CustomerId, ct))
+            var address = content?.DocumentKind == QuotationDocumentService.Kind
+                ? ReviewLink.ContactEmail(new Dictionary<string, string>(), customer.CustomerEmail)
+                : ReviewLink.ContactEmail(content?.Fields ?? new Dictionary<string, string>(), customer.CustomerEmail);
+            if (address is null) { logger.LogInformation("Hồ sơ {Code}: khách chưa có email, chỉ báo trên Portal.", target.ContractDocumentCode); return false; }
+            var greeting = $"Kính gửi {customer.CustomerDisplayName},";
+            var itemLabel = documentLabel == "Báo giá Excel" ? "báo giá Excel" : "hợp đồng";
+            var item = $"{documentLabel} {target.ContractDocumentCode} · {target.ContractDocumentName}";
+            if (!await ReviewData.HasAccount(db, customerId.Value, ct))
             {
                 // A prospect has no portal login: the raw link token is not stored, so point them back to the link email.
-                var hint = "Mở lại link xem hợp đồng trong email chúng tôi đã gửi (xác minh bằng mã OTP gửi qua email). Nếu link đã hết hạn, vui lòng liên hệ nhân viên phụ trách để nhận link mới.";
-                await email.SendAsync(new EmailMessage(address, subject, $"{greeting}\n\n{contract}\n{prospectMessage ?? message}\n\n{hint}",
-                    $"<p>{WebUtility.HtmlEncode(greeting)}</p><p><strong>{WebUtility.HtmlEncode(contract)}</strong></p><p>{WebUtility.HtmlEncode(prospectMessage ?? message)}</p><p>{WebUtility.HtmlEncode(hint)}</p>"), ct);
+                var hint = $"Mở lại link xem {itemLabel} trong email chúng tôi đã gửi (xác minh bằng mã OTP gửi qua email). Nếu link đã hết hạn, vui lòng liên hệ nhân viên phụ trách để nhận link mới.";
+                await email.SendAsync(new EmailMessage(address, subject, $"{greeting}\n\n{item}\n{prospectMessage ?? message}\n\n{hint}",
+                    $"<p>{WebUtility.HtmlEncode(greeting)}</p><p><strong>{WebUtility.HtmlEncode(item)}</strong></p><p>{WebUtility.HtmlEncode(prospectMessage ?? message)}</p><p>{WebUtility.HtmlEncode(hint)}</p>"), ct);
                 return true;
             }
-            var link = review is null ? $"{PortalUrl}/contracts" : $"{PortalUrl}/contracts/{review}";
+            var link = review is null ? $"{PortalUrl}/contracts" : $"{PortalUrl}/contracts/{review.ContractReviewRequestId}";
             await email.SendAsync(new EmailMessage(address, subject,
-                $"{greeting}\n\n{contract}\n{message}\n\nMở hợp đồng: {link}",
-                $"<p>{WebUtility.HtmlEncode(greeting)}</p><p><strong>{WebUtility.HtmlEncode(contract)}</strong></p><p>{WebUtility.HtmlEncode(message)}</p>"
-                + $"<p><a href=\"{WebUtility.HtmlEncode(link)}\">Mở hợp đồng trên Cổng khách hàng</a></p>"), ct);
+                $"{greeting}\n\n{item}\n{message}\n\nMở {itemLabel}: {link}",
+                $"<p>{WebUtility.HtmlEncode(greeting)}</p><p><strong>{WebUtility.HtmlEncode(item)}</strong></p><p style=\"white-space:pre-wrap\">{WebUtility.HtmlEncode(message)}</p>"
+                + $"<p><a href=\"{WebUtility.HtmlEncode(link)}\">Mở {itemLabel} trên Cổng khách hàng</a></p>"), ct);
             return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)

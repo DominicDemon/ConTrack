@@ -156,7 +156,7 @@ public sealed class SignedEvidenceService(
 
     private IQueryable<ContractRow> CustomerContracts(long customerId) =>
         from document in CustomerScans.SentToCustomer(db, customerId)
-        join customer in db.Customers on document.CustomerId equals customer.CustomerId into customers
+        join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
         from customer in customers.DefaultIfEmpty()
         select new ContractRow
         {
@@ -945,7 +945,7 @@ public sealed class SignedEvidenceService(
         if (businessId is null) return row;
         var chosen = await (
                 from business in db.CustomerBusinesses.AsNoTracking()
-                join document in db.ContractDocuments on business.CustomerId equals document.CustomerId
+                join document in db.ContractDocuments on (long?)business.CustomerId equals document.CustomerId
                 where document.ContractDocumentId == row.DocumentId && business.CustomerBusinessId == businessId
                 select new { business.CustomerBusinessLegalName, business.CustomerBusinessCompanyTaxIdentifier })
             .FirstOrDefaultAsync(cancellationToken);
@@ -1021,7 +1021,7 @@ public sealed class SignedEvidenceService(
                 join file in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals file.ContractDocumentFileId
                 where file.ContractDocumentId == document.ContractDocumentId && evidence.UploadedByEmployeeid == me
                 select evidence.ContractSignedEvidenceId).Any()
-        join customer in db.Customers on document.CustomerId equals customer.CustomerId into customers
+        join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
         from customer in customers.DefaultIfEmpty()
         // One row per contract: a customer may have several legal entities, and joining them all repeated the contract
         // (twice in the list, and a 500 where one row is expected). The contract's own choice is applied in GetContractAsync.

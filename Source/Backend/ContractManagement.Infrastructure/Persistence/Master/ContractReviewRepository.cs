@@ -24,13 +24,15 @@ public sealed class ContractReviewRepository(
 
     public async Task<ReviewSummary> SendReview(long documentId, SendReviewRequest request, InternalUser actor, CancellationToken ct)
     {
+        long createdReviewId = 0;
+        var spreadsheetQuotation = false;
         var mail = await ReviewData.InTransaction<LinkMail?>(db, async () =>
     {
 
         var doc = await OwnedDocument(documentId, actor, ct);
-        // A customer with a portal account logs in to read it; a prospect gets a one-contract link opened by phone check plus an emailed OTP.
-        var hasAccount = await ReviewData.HasAccount(db, doc.CustomerId, ct);
-        var expires = hasAccount ? DateTime.MaxValue : ReviewLink.Expiry(request.LinkExpiresAt, DateTime.UtcNow) ?? throw new ArgumentException("Chọn thời gian hết hạn link sau thời điểm hiện tại.");
+        var customerId = doc.CustomerId ?? throw new InternalAppException(409, "Chọn khách hàng trước khi gửi báo giá.");
+        var hasAccount = await ReviewData.HasAccount(db, customerId, ct);
+        var now = DateTime.UtcNow;
         ReviewData.Expect(doc.RowVersion, request.RowVersion);
         var version = await db.ContractVersions.SingleAsync(v => v.ContractVersionId == doc.ContractDocumentCurrentVersionId, ct);
         ReviewData.Expect(version.ContractVersionRowversion, request.VersionRowVersion);
@@ -39,6 +41,13 @@ public sealed class ContractReviewRepository(
         var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == documentId
             && x.ContractVersionId == version.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+        spreadsheetQuotation = content.DocumentKind == QuotationDocumentService.Kind;
+        var portalLoginRequired = hasAccount && !spreadsheetQuotation;
+        var expires = portalLoginRequired ? DateTime.MaxValue
+            : ReviewLink.Expiry(request.LinkExpiresAt, now) ?? throw new ArgumentException("Chọn thời gian hết hạn link sau thời điểm hiện tại.");
+        if (spreadsheetQuotation) QuotationReviewLinkPolicy.ValidateExpiry(expires, now);
+        if (spreadsheetQuotation && !request.ContentConfirmed)
+            throw new InternalAppException(422, "Xác nhận đúng khách hàng và file báo giá trước khi gửi.");
         var directorOrigin = content.DirectorOrigin == true;
         var officeOrigin = !directorOrigin && await InternalRepository.IsOfficeOrigin(content, documentId, db, ct);
         if (directorOrigin)
@@ -56,53 +65,67 @@ public sealed class ContractReviewRepository(
                 snapshot.FieldValue = JsonSerializer.Serialize(content, InternalRepository.Json);
             }
         }
-        else
+        else if (!spreadsheetQuotation)
         {
             if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi khách.");
             await approval.RequireApproved(documentId, version.ContractVersionId, ct);
         }
-        if ((officeOrigin || directorOrigin) && content.TemplateSnapshot?.WordStorageKey != null)
+        if (spreadsheetQuotation && !actor.CanWrite && !actor.CanManageAll && actor.Username != "sysadmin") throw new InternalAppException(403, "Not permitted to send quotation.");
+        if (!spreadsheetQuotation && (officeOrigin || directorOrigin) && content.TemplateSnapshot?.WordStorageKey != null)
             await approval.VerifyWord(content.TemplateSnapshot, ct);
+        if (!spreadsheetQuotation)
+        {
         DraftValidation.RequireContractDates(content);
         if (content.FormatVersion < 2) throw new InternalAppException(422, "Mở nháp, bổ sung pháp nhân/lịch thanh toán và lưu lại trước khi gửi.");
         DraftValidation.Prepare(content, content.TemplateSnapshot ?? throw new InternalAppException(409, "Thiếu bản chụp mẫu."));
         var issues = DraftValidation.SendIssues(content);
         if (issues.Count > 0) throw new DraftValidationException(issues);
-        if (content.CustomerBusinessId is { } business && !await db.CustomerBusinesses.AnyAsync(b => b.CustomerId == doc.CustomerId && b.CustomerBusinessId == business, ct)) throw new InternalAppException(422, "Pháp nhân không thuộc khách hàng.");
-        if (content.TemplateSnapshot.IsImported && !request.ContentConfirmed) throw new InternalAppException(422, "Cần xác nhận đã kiểm tra nội dung mẫu tải lên.");
+        if (content.CustomerBusinessId is { } business && !await db.CustomerBusinesses.AnyAsync(b => b.CustomerId == customerId && b.CustomerBusinessId == business, ct)) throw new InternalAppException(422, "Pháp nhân không thuộc khách hàng.");
+        if (content.TemplateSnapshot!.IsImported && !request.ContentConfirmed) throw new InternalAppException(422, "Cần xác nhận đã kiểm tra nội dung mẫu tải lên.");
+        }
         if (ContractReviewPolicy.CanSend(doc.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? ContractDocumentStatus.Draft : doc.ContractDocumentStatus, latest?.ContractReviewRequestStatus, doc.ContractDocumentStatus == ContractDocumentStatus.PendingApproval ? false : version.ContractVersionIslocked, content.MissingFields.Count) is { } error)
             throw new InternalAppException(409, error);
-        var customer = await db.Customers.SingleOrDefaultAsync(c => c.CustomerId == doc.CustomerId && c.CustomerStatus == 1, ct)
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.CustomerId == customerId && c.CustomerStatus == 1, ct)
             ?? throw new InternalAppException(409, "Khách hàng không còn hoạt động.");
-        var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone) ?? throw new InternalAppException(409, "Khách hàng chưa có số điện thoại hợp lệ.");
-        var email = ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail) ?? throw new InternalAppException(409, "Hợp đồng chưa có email khách hàng hợp lệ để gửi link.");
-        var now = DateTime.UtcNow;
+        var phone = spreadsheetQuotation ? PhoneNumber.Normalize(customer.CustomerPersonalPhone) : ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone);
+        var email = spreadsheetQuotation ? customer.CustomerEmail?.Trim() : ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail);
+        if (string.IsNullOrWhiteSpace(phone)) throw new InternalAppException(409, "Khách hàng chưa có số điện thoại hợp lệ để xác minh.");
+        if (email is null || !ReviewLink.IsValidEmailAddress(email)) throw new InternalAppException(409, "Khách hàng chưa có email hợp lệ để nhận báo giá.");
         version.ContractVersionIslocked = true; version.ContractVersionLockeddate = now;
-        version.ContractVersionLockedbyemployeeid = checked((int)actor.Id); version.ContractVersionSnapshothash = SnapshotHash.Compute(snapshot.FieldValue);
+        version.ContractVersionLockedbyemployeeid = checked((int)actor.Id);
+        version.ContractVersionSnapshothash = spreadsheetQuotation
+            ? await db.FileStorages.AsNoTracking().Where(f => f.FileStorageObjecttype == "CONTRACT_VERSION" && f.FileStorageObjectid == version.ContractVersionId)
+                .OrderByDescending(f => f.FileStorageFileid).Select(f => f.FileStorageSha256).FirstOrDefaultAsync(ct)
+                ?? throw new InternalAppException(409, "Quotation workbook is missing.")
+            : SnapshotHash.Compute(snapshot.FieldValue);
         // REJECTED rows keep their status: CK_ReviewRequest_Followup only allows a follow-up decision on REJECTED.
         if (latest?.ContractReviewRequestStatus == ContractReviewStatus.ChangesRequested) { latest.ContractReviewRequestStatus = ContractReviewStatus.Superseded; latest.UpdatedAt = now; }
         var message = InternalDraftPolicy.Text(request.Message, 1000);
         var review = new ContractReviewRequest
         {
             ContractDocumentId = documentId, ContractVersionId = version.ContractVersionId, ContractReviewRequestDocumentHash = version.ContractVersionSnapshothash,
-            PreviousReviewRequestId = latest?.ContractReviewRequestId, CustomerId = doc.CustomerId, ContractReviewRequestMessage = message.Length == 0 ? null : message,
+            PreviousReviewRequestId = latest?.ContractReviewRequestId, CustomerId = customerId, ContractReviewRequestMessage = message.Length == 0 ? null : message,
             SentByEmployeeId = actor.Id, SentAt = now, ContractReviewRequestStatus = ContractReviewStatus.Sent, CreatedAt = now
         };
         db.ContractReviewRequests.Add(review);
         doc.ContractDocumentStatus = ContractDocumentStatus.Negotiating; doc.UpdatedDate = now;
         await db.SaveChangesAsync(ct);
+        createdReviewId = review.ContractReviewRequestId;
         foreach (var comment in await db.ContractNegotiationComments.Where(c => c.ContractDocumentId == documentId && c.ContractVersionId == version.ContractVersionId && c.ContractReviewRequestId == null).ToListAsync(ct))
             comment.ContractReviewRequestId = review.ContractReviewRequestId;
         ReviewData.Audit(db, "SEND_REVIEW", "CONTRACT_REVIEW_REQUEST", review.ContractReviewRequestId, "EMPLOYEE", actor.Id, now);
-        if (hasAccount) { await db.SaveChangesAsync(ct); return null; }
+        if (portalLoginRequired) { await db.SaveChangesAsync(ct); return null; }
         var token = await NewLink(documentId, version.ContractVersionId, phone, actor.Id, expires, now, ct);
         await db.SaveChangesAsync(ct);
-        return new LinkMail(review.ContractReviewRequestId, email, customer.CustomerDisplayName, doc.ContractDocumentName, token, expires, review.ContractReviewRequestMessage);
+        return new LinkMail(review.ContractReviewRequestId, email, customer.CustomerDisplayName, doc.ContractDocumentName, token, expires,
+            review.ContractReviewRequestMessage, spreadsheetQuotation);
     }, ct);
         var sent = mail is not null ? await mailer.Send(mail, PortalUrl, ct)
-            : customerMail is not null && await customerMail.Send(documentId, "Có hợp đồng mới chờ bạn xem",
-                "Công ty đã gửi hợp đồng để bạn xem và phản hồi. Đăng nhập Cổng khách hàng bằng số điện thoại và mật khẩu của bạn để xem, góp ý hoặc đồng ý."
-                + (string.IsNullOrWhiteSpace(request.Message) ? "" : $"\nLời nhắn của nhân viên: {InternalDraftPolicy.Text(request.Message, 1000)}"), ct);
+            : customerMail is not null && await customerMail.Send(documentId,
+                spreadsheetQuotation ? "Có báo giá Excel mới chờ bạn xem" : "Có hợp đồng mới chờ bạn xem",
+                $"Công ty đã gửi {(spreadsheetQuotation ? "báo giá Excel" : "hợp đồng")} để bạn xem và phản hồi. Đăng nhập Cổng khách hàng bằng số điện thoại và mật khẩu của bạn để xem, góp ý hoặc đồng ý."
+                + (string.IsNullOrWhiteSpace(request.Message) ? "" : $"\nLời nhắn của nhân viên: {InternalDraftPolicy.Text(request.Message, 1000)}"),
+                ct, documentLabel: spreadsheetQuotation ? "Báo giá Excel" : "Hợp đồng", requestedReviewId: createdReviewId);
         return (await Summaries(documentId, ct)).First() with { LinkEmailSent = sent };
     }
 
@@ -119,10 +142,21 @@ public sealed class ContractReviewRepository(
 
             ReviewData.Expect(review.Rowversion, request.RowVersion);
             if (ReviewData.CanReissueLink(review.ContractReviewRequestStatus) is { } error) throw new InternalAppException(409, error);
-            if (await ReviewData.HasAccount(db, review.CustomerId, ct)) throw new InternalAppException(409, "Khách đã có tài khoản: khách đăng nhập Cổng khách hàng để xem, không dùng link.");
             var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleAsync(x => x.ContractDocumentId == doc.ContractDocumentId
                 && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey, ct);
             var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+            var spreadsheetQuotation = content.DocumentKind == QuotationDocumentService.Kind;
+            if (await ReviewData.HasAccount(db, review.CustomerId, ct) && !spreadsheetQuotation)
+                throw new InternalAppException(409, "Khách đã có tài khoản: khách đăng nhập Cổng khách hàng để xem, không dùng link.");
+            if (spreadsheetQuotation)
+            {
+                var latest = await Latest(doc.ContractDocumentId, ct);
+                var isCurrentVersion = doc.ContractDocumentCurrentVersionId == review.ContractVersionId;
+                if (QuotationReviewLinkPolicy.CanResend(review.ContractReviewRequestStatus,
+                        latest?.ContractReviewRequestId == reviewId, isCurrentVersion) is { } quotationError)
+                    throw new InternalAppException(409, quotationError);
+                QuotationReviewLinkPolicy.ValidateExpiry(expires, now);
+            }
             if (content.DirectorOrigin == true)
             {
                 if (!InternalDraftService.DirectorOwns(actor, doc.EmployeeId, content))
@@ -133,21 +167,25 @@ public sealed class ContractReviewRepository(
                 if (!actor.CanCheck || actor.Id != doc.EmployeeId)
                     throw new InternalAppException(403, "Chỉ Hành chính phụ trách hợp đồng này được gửi lại link.");
             }
-            else
+            else if (!spreadsheetQuotation)
             {
                 if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được gửi lại link.");
                 await approval.RequireApproved(doc.ContractDocumentId, review.ContractVersionId, ct);
             }
             var customer = await db.Customers.AsNoTracking().SingleAsync(c => c.CustomerId == review.CustomerId, ct);
-            var email = ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail) ?? throw new InternalAppException(409, "Hợp đồng chưa có email khách hàng hợp lệ để gửi link.");
-            var phone = ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone) ?? throw new InternalAppException(409, "Khách hàng chưa có số điện thoại hợp lệ.");
+            if (spreadsheetQuotation && !actor.CanWrite && !actor.CanManageAll && actor.Username != "sysadmin") throw new InternalAppException(403, "Not permitted to resend quotation.");
+            var email = spreadsheetQuotation ? customer.CustomerEmail?.Trim() : ReviewLink.ContactEmail(content.Fields, customer.CustomerEmail);
+            var phone = spreadsheetQuotation ? PhoneNumber.Normalize(customer.CustomerPersonalPhone) : ReviewLink.ContactPhone(content.Fields, customer.CustomerPersonalPhone);
+            if (email is null || !ReviewLink.IsValidEmailAddress(email) || string.IsNullOrWhiteSpace(phone))
+                throw new InternalAppException(409, "Khách hàng cần có email hợp lệ và số điện thoại hợp lệ.");
             foreach (var old in await db.ContractAccessLinks.Where(l => l.ContractDocumentId == doc.ContractDocumentId && l.ContractVersionId == review.ContractVersionId && l.RevokedAt == null).ToListAsync(ct))
             { old.RevokedAt = now; old.RevokedByEmployeeId = actor.Id; old.ContractAccessLinkRevocationReason = "Thay bằng link mới"; }
             var token = await NewLink(doc.ContractDocumentId, review.ContractVersionId, phone, actor.Id, expires, now, ct);
             review.UpdatedAt = now;
             ReviewData.Audit(db, "RESEND_REVIEW_LINK", "CONTRACT_REVIEW_REQUEST", reviewId, "EMPLOYEE", actor.Id, now);
             await db.SaveChangesAsync(ct);
-            return new LinkMail(reviewId, email, customer.CustomerDisplayName, doc.ContractDocumentName, token, expires, review.ContractReviewRequestMessage);
+            return new LinkMail(reviewId, email, customer.CustomerDisplayName, doc.ContractDocumentName, token, expires,
+                review.ContractReviewRequestMessage, spreadsheetQuotation);
         }, ct);
         // After commit on purpose: a failed email leaves the review open and the sale resends from the panel.
         var sent = await mailer.Send(mail, PortalUrl, ct);
@@ -159,7 +197,7 @@ public sealed class ContractReviewRepository(
     private async Task<string> NewLink(long documentId, long versionId, string phone, long actor, DateTime expires, DateTime now, CancellationToken ct)
     {
         var verify = new ContractPhoneVerify { ContractDocumentId = documentId, ContractPhoneVerifyPhoneSource = "CONTRACT", ContractPhoneVerifyPhoneNumberNormalized = phone,
-            ContractPhoneVerifyReason = "Xác nhận khách xem hợp đồng qua link email", CreatedByEmployeeid = actor, CreatedAt = now };
+            ContractPhoneVerifyReason = "Xác nhận khách xem hồ sơ qua link email", CreatedByEmployeeid = actor, CreatedAt = now };
         db.ContractPhoneVerifies.Add(verify);
         await db.SaveChangesAsync(ct);
         var token = ReviewLink.NewToken();
@@ -490,9 +528,11 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
         var row = hash is null ? null : await (from l in db.ContractAccessLinks.AsNoTracking()
             join p in db.ContractPhoneVerifies on l.ContractAccessLinkVerificationPhoneId equals p.ContractPhoneVerifyId
             join r in db.ContractReviewRequests on new { l.ContractDocumentId, l.ContractVersionId } equals new { r.ContractDocumentId, r.ContractVersionId }
+            join d in db.ContractDocuments on l.ContractDocumentId equals d.ContractDocumentId
             join c in db.Customers on r.CustomerId equals c.CustomerId
-            where l.ContractAccessLinkTokenhash == hash && l.RevokedAt == null && c.CustomerStatus == 1
-            select new ReviewLinkAccess(l.ContractAccessLinkId, r.ContractReviewRequestId, r.CustomerId, p.ContractPhoneVerifyPhoneNumberNormalized, l.ExpiresAt)).FirstOrDefaultAsync(ct);
+            where l.ContractAccessLinkTokenhash == hash && l.RevokedAt == null && d.TenantId == null && c.CustomerStatus == 1
+            select new ReviewLinkAccess(l.ContractAccessLinkId, r.ContractReviewRequestId, r.CustomerId,
+                p.ContractPhoneVerifyPhoneNumberNormalized, l.ExpiresAt, d.ContractDocumentType == QuotationDocumentService.DocumentType)).FirstOrDefaultAsync(ct);
         if (row is null) throw new InternalAppException(404, "Link không hợp lệ hoặc đã được thay bằng link mới.", "LINK_INVALID");
         if (row.ExpiresAt <= DateTime.UtcNow) throw new InternalAppException(410, "Link đã hết hạn. Liên hệ nhân viên phụ trách để nhận link mới.", "LINK_EXPIRED");
         return row;
@@ -508,9 +548,11 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
         if (ReviewData.CanReissueLink(review.ContractReviewRequestStatus) is { } error) throw new InternalAppException(409, error);
         var link = await (from l in db.ContractAccessLinks.AsNoTracking()
             join p in db.ContractPhoneVerifies on l.ContractAccessLinkVerificationPhoneId equals p.ContractPhoneVerifyId
+            join d in db.ContractDocuments on l.ContractDocumentId equals d.ContractDocumentId
             where l.ContractDocumentId == review.ContractDocumentId && l.ContractVersionId == review.ContractVersionId && l.RevokedAt == null
             orderby l.ContractAccessLinkId descending
-            select new ReviewLinkAccess(l.ContractAccessLinkId, reviewId, review.CustomerId, p.ContractPhoneVerifyPhoneNumberNormalized, l.ExpiresAt)).FirstOrDefaultAsync(ct);
+            select new ReviewLinkAccess(l.ContractAccessLinkId, reviewId, review.CustomerId, p.ContractPhoneVerifyPhoneNumberNormalized,
+                l.ExpiresAt, d.ContractDocumentType == QuotationDocumentService.DocumentType)).FirstOrDefaultAsync(ct);
         if (link is null || link.ExpiresAt <= DateTime.UtcNow)
             throw new InternalAppException(409, "Link của khách đã hết hạn. Bấm Gửi lại link để gửi link mới, rồi gửi lại mã nếu cần.");
         ReviewData.Audit(db, "RESEND_REVIEW_OTP", "CONTRACT_REVIEW_REQUEST", reviewId, "EMPLOYEE", actor.Id, DateTime.UtcNow);
@@ -562,7 +604,7 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
             join d in db.ContractDocuments.AsNoTracking() on r.ContractDocumentId equals d.ContractDocumentId
             where r.CustomerId == customerId && d.TenantId == null
             select new { Id = r.ContractReviewRequestId, r.ContractDocumentId, r.ContractVersionId, Status = r.ContractReviewRequestStatus, r.SentAt, r.FirstViewedAt,
-                Name = (d.ContractDocumentCode ?? "") + " · " + d.ContractDocumentName }).ToListAsync(ct);
+                d.ContractDocumentType, Name = (d.ContractDocumentCode ?? "") + " · " + d.ContractDocumentName }).ToListAsync(ct);
         if (reviews.Count == 0) return [];
         var ids = reviews.Select(r => r.Id).ToList();
         var docs = reviews.Select(r => r.ContractDocumentId).Distinct().ToList();
@@ -571,7 +613,12 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
 
         // 1. A version waiting for the customer (the email with the link is sent too).
         foreach (var r in reviews.Where(r => r.Status is ContractReviewStatus.Sent or ContractReviewStatus.Viewed))
-            notices.Add(new($"sent:{r.Id}", "NEW_CONTRACT", r.FirstViewedAt is null ? "Hợp đồng mới cần xem" : "Hợp đồng chờ bạn phản hồi", r.Name, r.Id, r.SentAt));
+        {
+            var quotation = r.ContractDocumentType == QuotationDocumentService.DocumentType;
+            var item = quotation ? "Báo giá" : "Hợp đồng";
+            notices.Add(new($"sent:{r.Id}", quotation ? "NEW_QUOTATION" : "NEW_CONTRACT",
+                r.FirstViewedAt is null ? $"{item} mới cần xem" : $"{item} chờ bạn phản hồi", r.Name, r.Id, r.SentAt));
+        }
 
         // 2. Staff comments and answers on the customer's reviews (copies carried to a new version are not new).
         foreach (var c in await db.ContractNegotiationComments.AsNoTracking().Where(c => c.ContractReviewRequestId != null && ids.Contains(c.ContractReviewRequestId.Value)

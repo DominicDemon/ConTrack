@@ -27,7 +27,7 @@ const nextConfig = {
       { source: "/:path((?!portal(?:/|$)|public/|api/|_next/)[^.]*)", destination: "/portal/contracts", permanent: false }];
   },
   async headers() {
-    return ["/verify-recovery-email", "/forgot-password", "/reset-password", "/public/quotations/:token"].map(source => ({ source, headers: [
+    return ["/verify-recovery-email", "/forgot-password", "/reset-password"].map(source => ({ source, headers: [
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
     ] }));

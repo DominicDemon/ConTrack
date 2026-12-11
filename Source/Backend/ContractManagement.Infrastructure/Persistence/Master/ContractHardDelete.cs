@@ -6,24 +6,55 @@ using Microsoft.EntityFrameworkCore;
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
 /// <summary>
-/// Removes a failed contract for good: one the customer rejected or that was cancelled. Its versions, terms, values, items,
-/// comments, reviews, links, approvals, signatures, files and notifications go with it; the audit log keeps a HARD_DELETE entry.
-/// A signed contract, one with invoices, or one that still has documents attached is never deleted.
+/// Removes a rejected or cancelled contract, or an unsent quotation draft, with its dependent records and files.
+/// The audit log keeps a HARD_DELETE entry. A signed contract, one with invoices, or one that still has documents attached is never deleted.
 /// </summary>
 public sealed class ContractHardDelete(MasterDbContext db, InternalTemplateStorage storage)
 {
     public static bool CanDelete(int status) => status is ContractDocumentStatus.Cancelled or ContractDocumentStatus.Rejected;
+    public static bool CanDeleteQuotationDraft(int documentType, int status, bool versionLocked, bool hasReviews) =>
+        documentType == QuotationDocumentService.DocumentType && status == ContractDocumentStatus.Draft && !versionLocked && !hasReviews;
 
-    public async Task Delete(long id, InternalUser actor, CancellationToken ct)
+    public Task Delete(long id, InternalUser actor, CancellationToken ct) => DeleteCore(id, actor, ct, quotationDraft: false);
+
+    public Task DeleteQuotationDraft(long id, InternalUser actor, CancellationToken ct) => DeleteCore(id, actor, ct, quotationDraft: true);
+
+    private async Task DeleteCore(long id, InternalUser actor, CancellationToken ct, bool quotationDraft)
     {
-        var doc = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null, ct)
-            ?? throw new InternalAppException(404, "Không tìm thấy hợp đồng.");
-        if (!actor.CanManageContractWorkflow && !(actor.CanWrite && doc.EmployeeId == actor.Id))
-            throw new InternalAppException(403, "Chỉ người phụ trách hoặc Hành chính được xóa hợp đồng này.");
-        if (!CanDelete(doc.ContractDocumentStatus))
-            throw new InternalAppException(409, "Chỉ xóa hẳn được hợp đồng đã bị từ chối hoặc đã hủy.");
-        if (await db.ContractDocumentRelations.AnyAsync(r => r.ParentDocumentId == id, ct))
-            throw new InternalAppException(409, "Hợp đồng còn văn bản đi kèm. Xóa các văn bản đi kèm trước.");
+        var doc = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null
+            && (!quotationDraft || d.ContractDocumentType == QuotationDocumentService.DocumentType), ct)
+            ?? throw new InternalAppException(404, quotationDraft ? "Không tìm thấy báo giá." : "Không tìm thấy hợp đồng.");
+        if (quotationDraft)
+        {
+            if (!actor.CanWrite && !actor.CanManageAll && actor.Username != "sysadmin")
+                throw new InternalAppException(403, "Bạn không có quyền xóa báo giá nháp.");
+            if (!actor.CanManageAll && actor.Username != "sysadmin")
+            {
+                if (doc.CustomerId is long customerId)
+                {
+                    var customerOwner = await db.Customers.AsNoTracking().Where(x => x.CustomerId == customerId)
+                        .Select(x => x.CustomerOwnerEmployeeId).SingleOrDefaultAsync(ct);
+                    if (customerOwner != actor.Id) throw new InternalAppException(404, "Không tìm thấy báo giá.");
+                }
+                else if (doc.EmployeeId != actor.Id) throw new InternalAppException(404, "Không tìm thấy báo giá.");
+            }
+            var versionLocked = await db.ContractVersions.AsNoTracking()
+                .AnyAsync(x => x.ContractDocumentId == id && x.ContractVersionIslocked, ct);
+            var hasReviews = await db.ContractReviewRequests.AsNoTracking().AnyAsync(x => x.ContractDocumentId == id, ct);
+            if (!CanDeleteQuotationDraft(doc.ContractDocumentType, doc.ContractDocumentStatus, versionLocked, hasReviews))
+                throw new InternalAppException(409, "Chỉ xóa được báo giá nháp chưa gửi khách.");
+        }
+        else
+        {
+            if (!actor.CanManageContractWorkflow && !(actor.CanWrite && doc.EmployeeId == actor.Id))
+                throw new InternalAppException(403, "Chỉ người phụ trách hoặc Hành chính được xóa hợp đồng này.");
+            if (!CanDelete(doc.ContractDocumentStatus))
+                throw new InternalAppException(409, "Chỉ xóa hẳn được hợp đồng đã bị từ chối hoặc đã hủy.");
+        }
+        if (await db.ContractDocumentRelations.AnyAsync(r => r.ParentDocumentId == id || (quotationDraft && r.ChildDocumentId == id), ct))
+            throw new InternalAppException(409, quotationDraft
+                ? "Báo giá đã liên kết với văn bản khác nên không thể xóa."
+                : "Hợp đồng còn văn bản đi kèm. Xóa các văn bản đi kèm trước.");
         var versions = await db.ContractVersions.Where(v => v.ContractDocumentId == id).Select(v => v.ContractVersionId).ToListAsync(ct);
         var keys = await db.FileStorages.AsNoTracking()
             .Where(f => (f.FileStorageObjecttype == "CONTRACT_VERSION" && f.FileStorageObjectid != null && versions.Contains(f.FileStorageObjectid.Value)) || (f.FileStorageObjecttype == "CONTRACT_SIGNING" && f.FileStorageObjectid == id)
@@ -32,7 +63,18 @@ public sealed class ContractHardDelete(MasterDbContext db, InternalTemplateStora
 
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await using var tx = await db.Database.BeginTransactionAsync(
+                quotationDraft ? System.Data.IsolationLevel.Serializable : System.Data.IsolationLevel.ReadCommitted, ct);
+            if (quotationDraft)
+            {
+                var current = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id
+                    && d.ContractDocumentType == QuotationDocumentService.DocumentType && d.TenantId == null, ct);
+                var locked = await db.ContractVersions.AsNoTracking()
+                    .AnyAsync(x => x.ContractDocumentId == id && x.ContractVersionIslocked, ct);
+                var hasReviews = await db.ContractReviewRequests.AsNoTracking().AnyAsync(x => x.ContractDocumentId == id, ct);
+                if (current is null || !CanDeleteQuotationDraft(current.ContractDocumentType, current.ContractDocumentStatus, locked, hasReviews))
+                    throw new InternalAppException(409, "Báo giá đã thay đổi trạng thái và không còn là bản nháp có thể xóa.");
+            }
             if (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM INVOICE WHERE contract_version_id IN (SELECT contract_version_id FROM CONTRACT_VERSION WHERE contract_document_id = {id})").SingleAsync(ct) > 0)
                 throw new InternalAppException(409, "Hợp đồng đã có hóa đơn nên không xóa được.");
             // Children before parents; the tables keep few foreign keys, so the order follows the columns.

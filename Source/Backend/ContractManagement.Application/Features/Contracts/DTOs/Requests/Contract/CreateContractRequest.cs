@@ -40,7 +40,6 @@ namespace ContractManagement.API.Domains.DTOs.Requests.Contract
 
         /// <summary>Set only when creating a draft from an accepted quotation version.</summary>
         [Range(1, int.MaxValue)]
-        public int? SourceQuotationVersionId { get; set; }
 
         [Required]
         [MaxLength(1000)]

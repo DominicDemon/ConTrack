@@ -217,7 +217,6 @@ export interface UpdateContractItemRequest extends CreateContractItemRequest {
 
 export interface CreateContractRequest {
   customerId: number;
-  sourceQuotationVersionId?: number | null;
   responsibleEmployeeId?: number | null;
   contractDirection: ContractDirection;
   contractType: ContractType;
@@ -234,16 +233,6 @@ export interface CreateContractRequest {
   paymentMilestoneDates: ContractPaymentMilestoneDateRequest[];
   selectedOptionalTemplateAppendixIds?: number[];
   appendices?: CreateContractAppendixDraftRequest[];
-}
-
-export interface QuotationOriginResponse {
-  id: number;
-  number: string;
-  versionId: number;
-  versionNumber: number;
-  grandTotal: number;
-  currencyCode: string;
-  termsSnapshot: string | null;
 }
 
 export interface CreateContractAppendixDraftRequest {
@@ -907,7 +896,6 @@ const normalizeUpdateContractDraftRequest = (
 });
 
 export const contractApi = {
-  getQuotationOrigin: (id: number) => axiosClient.get<unknown, QuotationOriginResponse>(`/api/quotations/contracts/${id}/quotation-origin`),
   getList: (params: ContractFilterRequest) => {
     return axiosClient.get<any, PagedResult<ContractListItemResponse>>(
       BASE_URL,

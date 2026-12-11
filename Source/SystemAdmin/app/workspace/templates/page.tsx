@@ -49,7 +49,7 @@ export default function TemplatesPage() {
       : internalApi<TemplateSummary>(`/contract-templates/${row.id}/restore`, "POST");
     void request.then(r => { replace(r); setNotice(r.active ? `Đã khôi phục ${r.name}.` : `Đã ẩn ${r.name}.`); }).catch(e => setError(e.message)).finally(() => setActing(false)); };
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quản lý văn bản</h1><p className={s.muted}>Mọi mẫu hợp đồng, phụ lục, biên bản bàn giao, biên lai và đề nghị thanh toán. Gắn mẫu con vào mẫu hợp đồng để tạo văn bản đi kèm hợp đồng.</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quản lý văn bản</h1><p className={s.muted}>Quản lý mẫu Word cho hợp đồng và văn bản. Báo giá được tạo trực tiếp từ file Excel.</p></div>
     <div className={s.actions}>
       <TemplateUpload onImported={t => saved(`Đã lưu mẫu ${t.name}.`)}
         trigger={open => <button className={ui.primaryButton} disabled={busy} onClick={open}><FilePlus2 size={18}/>Tạo mẫu văn bản</button>}/>

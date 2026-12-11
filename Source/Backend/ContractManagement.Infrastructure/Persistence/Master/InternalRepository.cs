@@ -50,7 +50,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (isSalesEmployee)
             permissions = permissions.Append("draft.write").Distinct().ToArray();
         if (isSysAdmin)
-            permissions = permissions.Concat(["draft.write", "draft.manage.all", "customer.manage", "product.read", "product.manage", "quotation.manage"]).Distinct().ToArray();
+            permissions = permissions.Concat(["draft.write", "draft.manage.all", "customer.manage", "product.read", "product.manage"]).Distinct().ToArray();
         if (isSupportDepartment)
         {
             if (isManager)
@@ -78,7 +78,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         // Every document type (contract, appendix, handover record, receipt, payment request): drafts are made from any of them.
         var templates = await db.ContractTemplates.AsNoTracking()
-            .Where(t => t.IsActive && (!editorTemplateId.HasValue || t.ContractTemplateId == editorTemplateId.Value))
+            .Where(t => t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType
+                && t.IsActive && (!editorTemplateId.HasValue || t.ContractTemplateId == editorTemplateId.Value))
             .ToListAsync(ct);
         _ = allTypes;
         var result = new List<TemplateDefinition>();
@@ -129,7 +130,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (string.IsNullOrEmpty(name) || name.Length > 500)
             throw new ArgumentException("Tên mẫu phải có từ 1 đến 500 ký tự.");
         var template = await db.ContractTemplates.SingleOrDefaultAsync(
-            t => t.ContractTemplateId == id && t.IsActive, ct)
+            t => t.ContractTemplateId == id && t.IsActive && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct)
             ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang hoạt động.");
         if (template.ContractTemplateName == name) return name;
 
@@ -159,7 +160,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         if (!actor.CanManageTemplates)
             throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
-        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive, ct)
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive
+            && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct)
             ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang hoạt động.");
         var now = DateTime.UtcNow;
         db.AuditLogs.Add(new AuditLog
@@ -181,7 +183,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     /// <summary>The template library: every template of every type, hidden ones included, with its parent and how often it is used.</summary>
     public async Task<List<TemplateSummary>> TemplateLibrary(CancellationToken ct)
     {
-        var rows = await db.ContractTemplates.AsNoTracking().OrderByDescending(t => t.ContractTemplateId).ToListAsync(ct);
+        var rows = await db.ContractTemplates.AsNoTracking().Where(t => t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType)
+            .OrderByDescending(t => t.ContractTemplateId).ToListAsync(ct);
         var words = await db.FileStorages.AsNoTracking().Where(f => f.FileStorageObjecttype == "INTERNAL_TEMPLATE_WORD")
             .Select(f => f.FileStorageObjectid).Distinct().ToListAsync(ct);
         var used = await db.ContractDocuments.AsNoTracking().GroupBy(d => d.ContractTemplateId)
@@ -208,7 +211,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (!actor.CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
         var name = input.Name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 500) throw new ArgumentException("Tên mẫu phải có từ 1 đến 500 ký tự.");
-        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive, ct)
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive
+            && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct)
             ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang dùng.");
         await TemplateHierarchy.Validate(db, id, input.DocumentType, input.ParentTemplateId, ct);
         var now = DateTime.UtcNow;
@@ -244,7 +248,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     public async Task<TemplateSummary> RestoreTemplate(long id, InternalUser actor, CancellationToken ct)
     {
         if (!actor.CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu văn bản.");
-        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && !t.IsActive, ct)
+        var template = await db.ContractTemplates.SingleOrDefaultAsync(t => t.ContractTemplateId == id && !t.IsActive
+            && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct)
             ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đã ẩn.");
         // A child whose parent is hidden comes back attached: the parent check would refuse it, so only the type is checked.
         TemplateHierarchy.ValidateType(template.ContractTemplateDocumentType);
@@ -458,9 +463,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         var party = InternalDraftPolicy.PartyTypeMarker(partyType);
         var query = from d in db.ContractDocuments.AsNoTracking() join e in db.Employees on d.EmployeeId equals e.EmployeeId
-            join c in db.Customers on d.CustomerId equals c.CustomerId
+            join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
             join v in db.ContractDynamicValues on d.ContractDocumentId equals v.ContractDocumentId
-            where (!status.HasValue || d.ContractDocumentStatus == status) && d.TenantId == null && v.FieldKey == SnapshotKey && v.ContractVersionId == d.ContractDocumentCurrentVersionId
+            where d.ContractDocumentType != QuotationDocumentService.DocumentType && (!status.HasValue || d.ContractDocumentStatus == status)
+                && d.TenantId == null && v.FieldKey == SnapshotKey && v.ContractVersionId == d.ContractDocumentCurrentVersionId
                 && (!owner.HasValue || d.EmployeeId == owner) && (party == null || v.FieldValue.Contains(party))
                 && (search == null || d.ContractDocumentName.Contains(search) || d.ContractDocumentCode!.Contains(search) || c.CustomerDisplayName.Contains(search))
             orderby d.UpdatedDate ?? d.CreatedDate descending
@@ -482,9 +488,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         var query = from d in OfParty(InternalDraftPolicy.PartyTypeMarker(partyType))
             join e in db.Employees.AsNoTracking() on d.EmployeeId equals e.EmployeeId
-            join c in db.Customers.AsNoTracking() on d.CustomerId equals c.CustomerId
+            join c in db.Customers.AsNoTracking() on d.CustomerId equals (long?)c.CustomerId
             join v in db.ContractVersions.AsNoTracking() on d.ContractDocumentCurrentVersionId equals v.ContractVersionId
-            where d.TenantId == null && (!status.HasValue || d.ContractDocumentStatus == status)
+            where d.TenantId == null && d.ContractDocumentType != QuotationDocumentService.DocumentType
+                && (!status.HasValue || d.ContractDocumentStatus == status)
                 && (!createdFrom.HasValue || d.CreatedDate >= createdFrom.Value)
                 && (!createdTo.HasValue || d.CreatedDate <= createdTo.Value)
                 && (search == null || d.ContractDocumentName.Contains(search)
@@ -527,8 +534,9 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     {
         var docs = await (from d in OfParty(InternalDraftPolicy.PartyTypeMarker(partyType))
             join e in db.Employees.AsNoTracking() on d.EmployeeId equals e.EmployeeId
-            join c in db.Customers.AsNoTracking() on d.CustomerId equals c.CustomerId
-            where d.TenantId == null && (!status.HasValue || d.ContractDocumentStatus == status)
+            join c in db.Customers.AsNoTracking() on d.CustomerId equals (long?)c.CustomerId
+            where d.TenantId == null && d.ContractDocumentType != QuotationDocumentService.DocumentType
+                && (!status.HasValue || d.ContractDocumentStatus == status)
                 && (search == null || d.ContractDocumentName.Contains(search)
                     || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(search))
                     || c.CustomerDisplayName.Contains(search))
@@ -697,14 +705,16 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
     }
     public async Task<DraftRecord?> Draft(long id, CancellationToken ct)
     {
-        var d = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null, ct);
+        var d = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null
+            && d.ContractDocumentType != QuotationDocumentService.DocumentType, ct);
         if (d is null) return null;
+        var customerId = d.CustomerId ?? throw new InternalAppException(409, "Hồ sơ chưa có khách hàng.");
         var v = await db.ContractVersions.AsNoTracking().SingleOrDefaultAsync(v => v.ContractVersionId == d.ContractDocumentCurrentVersionId, ct);
         if (v is null) return null;
         var snapshot = await db.ContractDynamicValues.AsNoTracking().SingleOrDefaultAsync(x => x.ContractDocumentId == id && x.ContractVersionId == v.ContractVersionId && x.FieldKey == SnapshotKey, ct);
         if (snapshot is null) return null;
         var name = await db.Employees.Where(e => e.EmployeeId == d.EmployeeId).Select(e => e.EmployeeDisplayName).SingleAsync(ct);
-        var customer = await db.Customers.AsNoTracking().Where(c => c.CustomerId == d.CustomerId).Select(c => new { c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail }).SingleAsync(ct);
+        var customer = await db.Customers.AsNoTracking().Where(c => c.CustomerId == customerId).Select(c => new { c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail }).SingleAsync(ct);
         var latest = await db.ContractReviewRequests.AsNoTracking().Where(r => r.ContractDocumentId == id).OrderByDescending(r => r.ContractReviewRequestId)
             .Select(r => r.ContractReviewRequestStatus).FirstOrDefaultAsync(ct);
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, Json)!;
@@ -747,7 +757,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             d.UpdatedDate ?? d.CreatedDate, content, d.ContractDocumentStatus, v.ContractVersionVersionNo, v.ContractVersionIslocked,
             ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked), customer.CustomerDisplayName,
             PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried,
-            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode);
+            await ReviewData.HasAccount(db, customerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode);
     }
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct)
     {

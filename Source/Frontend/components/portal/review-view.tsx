@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import DraftPreview from "@/components/internal/draft-preview";
 import ReviewWord from "./review-word";
+import ReviewSpreadsheet from "./review-spreadsheet";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import PortalHeader from "./portal-header";
@@ -31,6 +32,7 @@ const targetOf = (c: ReviewComment) => c.termKey ? `term:${c.termKey}` : c.secti
 export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?: () => void }) {
   const router = useRouter();
   const [review, setReview] = useState<CustomerReviewDetail | null>(null); const [error, setError] = useState("");
+  const [workbook, setWorkbook] = useState<{ fileName: string; base64: string } | null>(null);
   const [term, setTerm] = useState(""); const [comment, setComment] = useState(""); const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null); const [note, setNote] = useState("");
   /** The customer's own comment being changed in place: target ("", "sec:KEY" or "term:key") and text. */
@@ -39,6 +41,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     if (onAuthLost && e instanceof CustomerApiError && [401, 403, 410].includes(e.status)) { onAuthLost(); return; }
     if (handleAuthError(e, router.replace)) setError((e as Error).message);
   }, [router, onAuthLost]);
+  const spreadsheetQuotation = review?.content.documentKind === "QUOTATION_XLSX";
   const [revision, setRevision] = useState(0);
   const markSigned = useCallback(() => setReview(current => current && { ...current, isSigned: true }), []);
   useEffect(() => onNotificationRefresh(() => { if (!busy) setRevision(value => value + 1); }), [busy]);
@@ -49,7 +52,14 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     }).catch(e => { if (active) fail(e); });
     return () => { active = false; };
   }, [id, fail, revision]);
-  if (!review) return <><PortalHeader onLogout={onAuthLost}/><div className={s.empty}>{error ? <p role="alert">{error}</p> : "Đang tải hợp đồng…"}{!onAuthLost && <Link href="/portal/contracts">Về danh sách</Link>}</div></>;
+  useEffect(() => {
+    if (!spreadsheetQuotation) return;
+    let active = true;
+    void customerApi<{ fileName: string; base64: string }>(`/reviews/${id}/xlsx`).then(file => { if (active) setWorkbook(file); })
+      .catch(e => { if (active) fail(e); });
+    return () => { active = false; };
+  }, [id, spreadsheetQuotation, fail]);
+  if (!review) return <><PortalHeader onLogout={onAuthLost}/><div className={s.empty}>{error ? <p role="alert">{error}</p> : "Đang tải hồ sơ…"}{!onAuthLost && <Link href="/portal/contracts">Về danh sách</Link>}</div></>;
   const open = !review.isSigned && isOpenReview(review.status);
   async function sendComment() {
     setBusy(true); setError("");
@@ -76,19 +86,24 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     catch (e) { fail(e); setDecision(null); } finally { setBusy(false); }
   }
   const terms = review.content.terms;
-  const targets = [{ value: "", title: "Góp ý chung" }, ...sections.map(([key, title]) => ({ value: `sec:${key}`, title })),
-    ...terms.map((t, i) => ({ value: `term:${t.key}`, title: `Điều ${i + 1}. ${t.title}`, fixed: !t.editable }))];
+  const targets = spreadsheetQuotation
+    ? [{ value: "", title: "Góp ý chung" }]
+    : [{ value: "", title: "Góp ý chung" }, ...sections.map(([key, title]) => ({ value: `sec:${key}`, title })),
+      ...terms.map((t, i) => ({ value: `term:${t.key}`, title: `Điều ${i + 1}. ${t.title}`, fixed: !t.editable }))];
   // Comments the customer wrote on this version (carried-over ones from the previous version do not count).
   const mine = review.comments.filter(c => c.fromCustomer && !c.carried).length;
   // Agreeing and asking for changes exclude each other: once agreed, no more comments; once commented, no "Đồng ý".
   const approved = review.status === "APPROVED";
-  const electronicReview = approved && review.content.partyType !== "BUSINESS";
-  const preview = review.content.templateSnapshot?.wordStorageKey
+  const recordLabel = spreadsheetQuotation ? "báo giá" : "hợp đồng";
+  const electronicReview = !spreadsheetQuotation && approved && review.content.partyType !== "BUSINESS";
+  const preview = spreadsheetQuotation
+    ? workbook ? <ReviewSpreadsheet key={`${review.id}-${workbook.base64.slice(0, 24)}`} fileName={workbook.fileName} base64={workbook.base64} onError={setError}/> : <p role="status">Đang tải bảng tính…</p>
+    : review.content.templateSnapshot?.wordStorageKey
     ? <ReviewWord key={review.id} id={review.id}/> : <DraftPreview content={review.content}/>;
   /** Same rule as the API: own comment on this version, review open, not handled or answered by the staff yet. */
   const canChange = (c: ReviewComment) => open && c.fromCustomer && !c.carried && !c.resolved && !review.comments.some(x => x.parentId === c.id);
   return <><PortalHeader onLogout={onAuthLost}/><div className={s.page}>
-    <div className={s.titleRow}><div>{!onAuthLost && <Link href="/portal/contracts" className={s.muted} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><ArrowLeft size={16}/>Hợp đồng của bạn</Link>}
+    <div className={s.titleRow}><div>{!onAuthLost && <Link href="/portal/contracts" className={s.muted} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><ArrowLeft size={16}/>{spreadsheetQuotation ? "Báo giá của bạn" : "Hợp đồng của bạn"}</Link>}
       <h1>{review.contractName}</h1><p className={s.muted}>Phiên bản {review.versionNo} · gửi lúc {dateTime(review.sentAt)}</p></div>
       <span className={`${s.badge} ${open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span></div>
     {review.related && review.related.length > 0 && <section className={ui.card} style={{ marginBottom: 16 }} aria-label="Văn bản liên quan">
@@ -104,17 +119,24 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     {review.message && <p className={ui.notice} style={{ marginBottom: 16 }}>Lời nhắn của nhân viên: {review.message}</p>}
     {error && <p role="alert" className={ui.error} style={{ marginBottom: 16 }}>{error}</p>}
     {!open && <p role="status" className={ui.notice} style={{ marginBottom: 16 }}>{review.respondedAt ? `Bạn đã phản hồi lúc ${dateTime(review.respondedAt)}.` : "Lần gửi này không còn nhận phản hồi."}{review.customerNote ? ` Ghi chú: ${review.customerNote}` : ""}</p>}
-    {review.status === "APPROVED" && (review.content.partyType === "BUSINESS"
+    {spreadsheetQuotation && <section className={`${ui.card} mb-4`} aria-label="Bản báo giá Excel">
+      <header style={{ marginBottom: 12 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 600 }}>Bản Excel đã gửi</h2>
+        <p className={s.muted}>Phiên bản {review.versionNo} · Chế độ chỉ xem</p>
+      </header>
+      {preview}
+    </section>}
+    {review.status === "APPROVED" && !spreadsheetQuotation && (review.content.partyType === "BUSINESS"
       ? <p role="status" className={ui.notice} style={{ marginBottom: 16 }}>{review.isSigned ? "Công ty đã xác nhận bản ký giấy của hợp đồng này." : "Sau khi công ty duyệt, nhân viên sẽ gửi bản in để đại diện doanh nghiệp ký và đóng dấu."}</p>
       : <PortalSigningPanel key={id} reviewId={id} onSigned={markSigned}>{preview}</PortalSigningPanel>)}
     {open && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
       {mine === 0 && <button className={ui.primaryButton} disabled={busy} onClick={() => { setDecision("APPROVE"); setNote(""); }}><Check size={16}/>Đồng ý</button>}
       <button className={ui.secondaryButton} disabled={busy || mine === 0} title={mine === 0 ? "Thêm góp ý cho mục cần sửa trước" : undefined}
         onClick={() => { setDecision("REQUEST_CHANGES"); setNote(""); }}><PenLine size={16}/>Gửi yêu cầu sửa{mine ? ` (${mine} góp ý)` : ""}</button>
-      {mine > 0 && <p className={s.muted} style={{ flexBasis: "100%" }}>Bạn đã góp ý cho phiên bản này nên không chọn Đồng ý. Bấm Gửi yêu cầu sửa để nhân viên chỉnh lại hợp đồng.</p>}
+      {mine > 0 && <p className={s.muted} style={{ flexBasis: "100%" }}>Bạn đã góp ý cho phiên bản này nên không chọn Đồng ý. Bấm Gửi yêu cầu sửa để nhân viên chỉnh lại {recordLabel}.</p>}
       <button className={ui.secondaryButton} disabled={busy} onClick={() => { setDecision("REJECT"); setNote(""); }}><XCircle size={16}/>Từ chối</button></div>}
-    {!electronicReview && <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))", alignItems: "start" }}>
-      {preview}
+    {!electronicReview && (!spreadsheetQuotation || !approved) && <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))", alignItems: "start" }}>
+      {!spreadsheetQuotation && preview}
       {!approved && <section className={ui.card} aria-label="Góp ý và yêu cầu sửa theo mục"><h2 style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 16 }}><MessageSquare size={18}/>Góp ý / yêu cầu sửa theo mục</h2>
         {open && <p className={s.muted} style={{ marginTop: 4 }}>Chọn mục cần sửa (thông tin các bên, hạng mục, thanh toán, từng điều khoản…), ghi nội dung rồi bấm Thêm góp ý. Khi xong, bấm Gửi yêu cầu sửa.</p>}
         {targets.map(group => {
@@ -141,7 +163,13 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
       </section>}
     </div>}
     <Dialog open={!!decision} onOpenChange={v => { if (!busy && !v) setDecision(null); }}><DialogContent>
-      {decision && <><DialogHeader><DialogTitle>{decisions[decision].title}</DialogTitle><DialogDescription>{decisions[decision].description}</DialogDescription></DialogHeader>
+      {decision && <><DialogHeader><DialogTitle>{spreadsheetQuotation
+          ? decision === "APPROVE" ? "Đồng ý báo giá" : decision === "REQUEST_CHANGES" ? "Gửi yêu cầu sửa báo giá" : "Từ chối báo giá"
+          : decisions[decision].title}</DialogTitle><DialogDescription>{spreadsheetQuotation
+          ? decision === "APPROVE" ? "Bạn xác nhận đồng ý với nội dung báo giá Excel phiên bản này."
+            : decision === "REQUEST_CHANGES" ? "Góp ý của bạn sẽ được gửi cho nhân viên để cập nhật và gửi lại báo giá."
+              : "Bạn không đồng ý với báo giá này. Nhân viên phụ trách sẽ liên hệ về hồ sơ."
+          : decisions[decision].description}</DialogDescription></DialogHeader>
         <label className="grid gap-2 text-sm font-medium">{decisions[decision].note}<Textarea maxLength={4000} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setDecision(null)}>Hủy</Button>
           <Button type="button" disabled={busy || (decisions[decision].required && !note.trim())} onClick={() => void respond()}>{busy ? "Đang gửi…" : "Xác nhận"}</Button></DialogFooter></>}

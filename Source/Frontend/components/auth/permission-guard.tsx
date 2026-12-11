@@ -57,10 +57,6 @@ const PERMISSION_METADATA: Record<string, { title: string; category: string }> =
       title: "Quản lý dữ liệu khách hàng",
       category: "Khách hàng",
     },
-    [RBAC_PERMISSIONS.quotationManage]: {
-      title: "Quản lý báo giá",
-      category: "Kinh doanh",
-    },
     [RBAC_PERMISSIONS.contractCreate]: {
       title: "Khởi tạo hợp đồng mới",
       category: "Hợp đồng",

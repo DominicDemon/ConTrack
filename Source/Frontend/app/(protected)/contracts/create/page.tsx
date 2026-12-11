@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -107,7 +107,6 @@ import {
 import { useAuthStore } from "@/hooks/use-auth-store";
 import { usePermission } from "@/hooks/use-permission";
 import { RBAC_PERMISSIONS } from "@/lib/rbac";
-import { quotationApi } from "@/services/quotations-api";
 
 const steps = [
   { title: "Đối tác & Mẫu", description: "Thiết lập cơ bản" },
@@ -186,7 +185,7 @@ const mapProductToCatalogItem = (product: ProductResponse): CatalogItem => ({
   discountPercent: 0,
   fixedDiscountAmount: 0,
   isTaxable: true,
-  vatPercent: 10,
+  vatPercent: 0,
 });
 
 const mapServiceToCatalogItem = (service: ServiceResponse): CatalogItem => ({
@@ -203,7 +202,7 @@ const mapServiceToCatalogItem = (service: ServiceResponse): CatalogItem => ({
   discountPercent: 0,
   fixedDiscountAmount: 0,
   isTaxable: true,
-  vatPercent: 10,
+  vatPercent: 0,
 });
 
 const formatCustomerOption = (customer: CustomerOption) =>
@@ -268,8 +267,6 @@ function PaymentPlanReview({ milestones, currencyCode }: {
 
 export default function CreateContractPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const quotationId = searchParams.get("quotationId");
   const user = useAuthStore((state) => state.user);
   const { can } = usePermission();
   const canManageCustomers = can(RBAC_PERMISSIONS.customerManage);
@@ -282,7 +279,6 @@ export default function CreateContractPage() {
     useState<CreateContractResponse | null>(null);
   const [isOpeningPreview, setIsOpeningPreview] = useState(false);
   const [customerId, setCustomerId] = useState<string>("");
-  const [sourceQuotationVersionId, setSourceQuotationVersionId] = useState<number | null>(null);
   const [responsibleEmployeeId, setResponsibleEmployeeId] =
     useState<string>("");
 
@@ -749,60 +745,6 @@ export default function CreateContractPage() {
       isCancelled = true;
     };
   }, [debouncedCatalogSearch, itemFilter]);
-
-  const [quotationPrefilled, setQuotationPrefilled] = useState(false);
-  useEffect(() => {
-    if (!quotationId || quotationPrefilled || isLoadingCatalog) return;
-    let cancelled = false;
-    void quotationApi.getById(Number(quotationId)).then(async (quotation) => {
-      if (cancelled) return;
-      if (quotation.status !== "Accepted") {
-        toast.error("Chỉ có thể khởi tạo hợp đồng từ báo giá đã được khách đồng ý.");
-        return;
-      }
-      setCustomerId(String(quotation.customerId));
-      setSourceQuotationVersionId(quotation.versionId);
-      setCurrencyCode(quotation.currencyCode);
-      setContractTitle(quotation.title);
-      const customerRows = await customerApi.lookup();
-      if (!cancelled) setCustomers(customerRows);
-      const matchingItems = quotation.items.flatMap((source) => {
-        const catalogId = source.productId ? `p-${source.productId}` : source.serviceId ? `s-${source.serviceId}` : null;
-        const catalogItem = catalogId ? catalogItems.find((item) => item.id === catalogId) ?? {
-          id: catalogId,
-          originalId: source.productId ?? source.serviceId ?? 0,
-          itemName: source.name,
-          itemNameEn: "",
-          unitName: source.unit ?? "",
-          unitNameEn: "",
-          itemType: source.productId ? ContractItemType.Product : ContractItemType.Service,
-          unitPrice: source.unitPrice,
-          quantity: source.quantity,
-          discountMode: ContractItemDiscountMode.None,
-          discountPercent: 0,
-          fixedDiscountAmount: 0,
-          isTaxable: source.taxRate > 0,
-          vatPercent: source.taxRate,
-        } satisfies CatalogItem : undefined;
-        if (!catalogItem) return [];
-        const allocatedDiscount = quotation.subtotal === 0 ? 0 : Math.round(quotation.discountAmount * source.quantity * source.unitPrice / quotation.subtotal * 100) / 100;
-        return [{ ...catalogItem, itemName: source.name, unitName: source.unit ?? catalogItem.unitName,
-          quantity: source.quantity, unitPrice: source.unitPrice, vatPercent: source.taxRate,
-          isTaxable: source.taxRate > 0, discountMode: allocatedDiscount > 0 ? ContractItemDiscountMode.FixedAmount : ContractItemDiscountMode.None,
-          fixedDiscountAmount: allocatedDiscount, discountPercent: 0 }];
-      });
-      if (matchingItems.length !== quotation.items.length) {
-        toast.error("Một số hạng mục báo giá không còn trong danh mục đang hoạt động.");
-        return;
-      }
-      if (!cancelled) {
-        setCatalogItems((current) => [...matchingItems, ...current.filter((item) => !matchingItems.some((matched) => matched.id === item.id))]);
-        setSelectedItems(matchingItems.map((item) => item.id));
-        setQuotationPrefilled(true);
-      }
-    }).catch(() => toast.error("Không tải được báo giá để khởi tạo hợp đồng."));
-    return () => { cancelled = true; };
-  }, [quotationId, quotationPrefilled, isLoadingCatalog, catalogItems]);
 
   const handleProductCreated = (createdProduct?: ProductResponse) => {
     if (!createdProduct) return;
@@ -1316,7 +1258,6 @@ export default function CreateContractPage() {
 
       const payload: CreateContractRequest = {
         customerId: Number(customerId),
-        sourceQuotationVersionId,
         responsibleEmployeeId: Number(responsibleEmployeeId),
         contractType: contractType,
         contractDirection,
@@ -2383,7 +2324,7 @@ export default function CreateContractPage() {
                                         updateCatalogItem(item.id, {
                                           isTaxable: checked,
                                           vatPercent: checked
-                                            ? item.vatPercent || 10
+                                            ? item.vatPercent
                                             : 0,
                                         })
                                       }

@@ -82,7 +82,7 @@ export default function CustomersPage() {
       onSent={sentTo => {
         const name = credentialsCustomer.name;
         setCredentialsCustomer(null);
-        setNotice(`Đã gửi thông tin tài khoản của ${name} tới ${sentTo}. Khách hàng sẽ dùng SĐT và mật khẩu này để đăng nhập và đổi mật khẩu mới.`);
+        setNotice(`Đã gửi mật khẩu tạm của ${name} tới ${sentTo}. Khách hàng đăng nhập bằng số điện thoại và đổi mật khẩu ở lần đầu.`);
       }}/>}
   </div>;
 }

@@ -1,6 +1,5 @@
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master;
-using ContractManagement.Infrastructure.Persistence.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Configuration;
@@ -17,14 +16,11 @@ public class MasterDatabaseTests
         using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>()
             .UseSqlServer("Server=unused;Database=unused;Integrated Security=True").Options);
         var entities = db.Model.GetEntityTypes().ToList();
-        Assert.Equal(81, entities.Count); // +2: CUSTOMER_ENCRYPTION_KEY, CUSTOMER_FILE_KEY (017), +1 DOCUMENT_CATEGORY (020), +1 CONTRACT_FORMAT_SETTING (021), +2 CUSTOMER_VAULT_FILE, CUSTOMER_VAULT_KEYWORD (022), +2 SCAN_LABEL, SCAN_LABEL_FILE (024)
-        Assert.Equal(899, entities.Sum(entity => entity.GetProperties().Count())); // +1 (016), +14 (017), +1 (019), +17 (020), +4 (021), +13 (022), +6 (023), +1 (023 template print format), +9 (024 scan labels)
+        Assert.Equal(81, entities.Count);
+        Assert.Equal(899, entities.Sum(entity => entity.GetProperties().Count()));
         Assert.All(entities, entity => Assert.NotNull(entity.FindPrimaryKey()));
-        var quotationTypes = new[] { typeof(QuotationRecord), typeof(QuotationVersionRecord), typeof(QuotationItemSnapshot),
-            typeof(QuotationAccessLink), typeof(QuotationCustomerResponse), typeof(QuotationContractOrigin) };
         var foreignKeys = entities.SelectMany(entity => entity.GetForeignKeys()).ToArray();
-        Assert.Equal(6, foreignKeys.Length);
-        Assert.All(foreignKeys, relationship => Assert.Contains(relationship.DeclaringEntityType.ClrType, quotationTypes));
+        Assert.Empty(foreignKeys);
         Assert.Equal(new[] { "EmployeeId", "DepartmentId" },
             db.Model.FindEntityType(typeof(EmployeeDepartment))!.FindPrimaryKey()!
                 .Properties.Select(property => property.Name));

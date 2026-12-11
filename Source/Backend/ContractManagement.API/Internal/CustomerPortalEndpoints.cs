@@ -15,7 +15,7 @@ namespace ContractManagement.API.Internal;
 public static class CustomerPortalEndpoints
 {
     public const string CustomerKey = "Customer.Id.v1";
-    /// <summary>Set by the email link + OTP: the session may only reach this one review, and only until the link expires.</summary>
+    /// <summary>Set by a verified review link (OTP for contracts): the session may only reach this one review until expiry.</summary>
     public const string LinkReviewKey = "Customer.LinkReview.v1";
     private const int MaxFailuresPerPhone = 5;
     private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(15);
@@ -37,7 +37,7 @@ public static class CustomerPortalEndpoints
                 if (!await portal.LinkActive(linkReview, c.RequestAborted)) { c.Session.Clear(); throw new InternalAppException(410, "Link đã hết hạn. Liên hệ nhân viên phụ trách để nhận link mới.", "LINK_EXPIRED"); }
                 // A prospect has no portal account, so they also sign this one contract through the link (signing still asks its own OTP).
                 if (!(path is "/auth/me" or "/auth/logout" || path == $"/reviews/{linkReview}" || path.StartsWith($"/reviews/{linkReview}/")
-                    || path == $"/signing/{linkReview}" || path.StartsWith($"/signing/{linkReview}/")))
+                    || path == "/onlyoffice/session" || path == $"/signing/{linkReview}" || path.StartsWith($"/signing/{linkReview}/")))
                     throw new InternalAppException(403, "Vui lòng đăng nhập bằng số điện thoại và mật khẩu để quản lý tài khoản.", "REVIEW_LINK_SESSION");
             }
             else if (customer.MustChangePassword && !OpenDuringPasswordChange.Contains(path))
@@ -85,7 +85,13 @@ public static class CustomerPortalEndpoints
         {
             await csrf.ValidateRequestAsync(c);
             var link = await r.OpenLink(input.Token, ct);
-            var verified = c.Session.GetString(LinkReviewKey) == link.ReviewId.ToString();
+            if (link.IsQuotation)
+            {
+                c.Session.Clear();
+                c.Session.SetString(CustomerKey, link.CustomerId.ToString());
+                c.Session.SetString(LinkReviewKey, link.ReviewId.ToString());
+            }
+            var verified = link.IsQuotation || c.Session.GetString(LinkReviewKey) == link.ReviewId.ToString();
             return Results.Ok(new { verified, reviewId = verified ? link.ReviewId : (long?)null, link.ExpiresAt });
         }).RequireRateLimiting("customer-login");
         api.MapPost("/link/otp", async (ReviewLinkInput input, HttpContext c, IAntiforgery csrf, ICustomerPortalRepository r, ReviewLinkOtp otp, CancellationToken ct) =>
@@ -207,6 +213,12 @@ public static class CustomerPortalEndpoints
             var bytes = await word.CustomerWord(id, Current(c).Id, pdf != false, ct);
             return Results.Ok(new { base64 = Convert.ToBase64String(bytes), contentType = pdf != false ? "application/pdf" : InternalWordDocument.Mime });
         });
+        api.MapGet("/reviews/{id:long}/xlsx", async (long id, HttpContext c, QuotationDocumentService workbooks, CancellationToken ct) =>
+        {
+            var file = await workbooks.CustomerFile(id, Current(c).Id, ct);
+            return Results.Ok(new { fileName = file.FileName, base64 = Convert.ToBase64String(file.Bytes) });
+        });
+        OnlyOfficeEndpoints.MapCustomer(api, app.Configuration, app.Environment);
         api.MapGet("/reviews/{id:long}", async (long id, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) => Results.Ok(await r.Review(Current(c).Id, id, ct)));
         api.MapPost("/reviews/{id:long}/comments", async (long id, CommentInput input, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) =>
             Results.Ok(await r.Comment(Current(c).Id, id, input, ct)));

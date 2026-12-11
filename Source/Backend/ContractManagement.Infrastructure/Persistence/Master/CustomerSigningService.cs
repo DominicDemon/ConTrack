@@ -143,7 +143,7 @@ public sealed class CustomerSigningService(
         var paper = AcceptedPaperFiles(db);
         var query = from v in VisibleSignedVersions(user)
                     join d in db.ContractDocuments on v.ContractDocumentId equals d.ContractDocumentId
-                    join c in db.Customers on d.CustomerId equals c.CustomerId
+                    join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                     join e in db.Employees on d.EmployeeId equals e.EmployeeId
                     where (!documentId.HasValue || d.ContractDocumentId == documentId) && (string.IsNullOrEmpty(term) || d.ContractDocumentName.Contains(term)
                         || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(term)) || c.CustomerDisplayName.Contains(term))

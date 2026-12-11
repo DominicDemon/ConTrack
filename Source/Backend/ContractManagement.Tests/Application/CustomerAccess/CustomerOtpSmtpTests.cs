@@ -33,6 +33,20 @@ public sealed class CustomerOtpSmtpTests
     }
 
     [Fact]
+    public void QuotationOtpEmail_IdentifiesTheSharedDocument()
+    {
+        var expiresAt = DateTime.UtcNow.AddMinutes(5);
+
+        var html = CustomerOtpEmailTemplate.BuildBody("012345", expiresAt, "báo giá Excel");
+        var text = CustomerOtpEmailTemplate.BuildPlainTextBody("012345", expiresAt, "báo giá Excel");
+
+        Assert.Equal("Mã xác thực truy cập báo giá Excel", CustomerOtpEmailTemplate.SubjectFor("báo giá Excel"));
+        Assert.Contains("XÁC THỰC TRUY CẬP BÁO GIÁ EXCEL", System.Net.WebUtility.HtmlDecode(html));
+        Assert.Contains("xem chi tiết báo giá Excel", System.Net.WebUtility.HtmlDecode(html));
+        Assert.Contains("xem báo giá Excel", text);
+    }
+
+    [Fact]
     public void SmtpMessage_EmbedsLogoInTheHtmlViewWithoutAttachmentMetadata()
     {
         var options = CreateSmtpOptions();

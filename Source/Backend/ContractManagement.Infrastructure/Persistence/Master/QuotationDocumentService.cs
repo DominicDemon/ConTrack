@@ -11,8 +11,10 @@ namespace ContractManagement.Infrastructure.Persistence.Master;
 public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplateStorage storage)
 {
     public const string Kind = "QUOTATION_XLSX";
+    public const string WordKind = "QUOTATION_DOCX";
     public const int DocumentType = 99;
     public const string XlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    public const string DocxMime = InternalWordDocument.Mime;
     private const int MaxBytes = 20 * 1024 * 1024;
     private const string UploadTemplateCode = "QUOTE_XLSX_UPLOAD";
 
@@ -32,7 +34,8 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             join customer in db.Customers.AsNoTracking() on document.CustomerId equals (long?)customer.CustomerId into customers
             from customer in customers.DefaultIfEmpty()
             where document.TenantId == null && document.ContractDocumentType == DocumentType
-                && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue.Contains(Kind)
+                && value.FieldKey == InternalRepository.SnapshotKey
+                && (value.FieldValue.Contains(Kind) || value.FieldValue.Contains(WordKind))
                 && (actor.CanManageAll || actor.Username == "sysadmin"
                     || document.CustomerId == null && document.EmployeeId == actor.Id
                     || customer != null && customer.CustomerOwnerEmployeeId == actor.Id)
@@ -60,10 +63,13 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             var file = files.Where(x => x.FileStorageObjectid == row.Version.ContractVersionId)
                 .OrderByDescending(x => x.FileStorageFileid).FirstOrDefault();
             var content = JsonSerializer.Deserialize<DraftContent>(row.Snapshot, InternalRepository.Json)!;
+            if (!IsQuotationKind(content.DocumentKind)) throw new InternalAppException(409, "Không đọc được định dạng báo giá.");
+            var fileName = file?.FileStorageFilename
+                ?? content.Name + (content.DocumentKind == WordKind ? ".docx" : ".xlsx");
             return new Row(row.Document.ContractDocumentId, row.Document.ContractDocumentCode ?? "", row.Document.ContractDocumentName,
                 row.Customer?.CustomerId, row.Customer?.CustomerDisplayName,
                 review?.Status ?? (row.Document.ContractDocumentStatus == 0 ? "Draft" : "Sent"),
-                row.Version.ContractVersionVersionNo, file?.FileStorageFilename ?? content.Name + ".xlsx",
+                row.Version.ContractVersionVersionNo, fileName,
                 row.Document.UpdatedDate ?? row.Document.CreatedDate, review?.ReviewId, review?.Status);
         }).OrderByDescending(row => row.UpdatedAt).ToList();
     }
@@ -71,12 +77,12 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
     public async Task<Row> Create(CreateInput input, InternalUser actor, CancellationToken ct)
     {
         EnsureWriter(actor);
-        var bytes = DecodeWorkbook(input.Base64);
         var title = InternalDraftPolicy.Text(input.Title, 300);
         if (title.Length == 0 && !string.IsNullOrWhiteSpace(input.FileName))
             title = Path.GetFileNameWithoutExtension(input.FileName);
         if (title.Length == 0) throw new ArgumentException("Nhập tên báo giá hoặc tải lên file có tên hợp lệ.");
         var fileName = SafeFileName(input.FileName, title);
+        var bytes = DecodeDocument(input.Base64, fileName);
         var template = await UploadTemplate(actor, ct);
         return await CreateDraft(input with { Title = title }, template.ContractTemplateId, template.ContractTemplateName,
             bytes, fileName, actor, ct);
@@ -119,14 +125,11 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
         var source = await Owned(id, actor, ct);
         var versionId = source.ContractDocumentCurrentVersionId
             ?? throw new InternalAppException(409, "Hồ sơ chưa có phiên bản.");
-        var file = await db.FileStorages.AsNoTracking().Where(x => x.FileStorageObjecttype == "CONTRACT_VERSION"
-                && x.FileStorageObjectid == versionId)
-            .OrderByDescending(x => x.FileStorageFileid).FirstOrDefaultAsync(ct)
-            ?? throw new InternalAppException(404, "Không tìm thấy file Excel.");
-        var bytes = await storage.ReadAsync(Path.Combine(storage.Root, file.FileStorageStoragekey), ct);
+        var sourceFile = await ReadVersion(versionId, ct);
+        var bytes = Convert.FromBase64String(sourceFile.Base64);
         var template = await UploadTemplate(actor, ct);
-        var input = new CreateInput(file.FileStorageFilename, null, null, source.ContractDocumentName);
-        return await CreateDraft(input, template.ContractTemplateId, template.ContractTemplateName, bytes, file.FileStorageFilename, actor, ct);
+        var input = new CreateInput(sourceFile.FileName, null, null, source.ContractDocumentName);
+        return await CreateDraft(input, template.ContractTemplateId, template.ContractTemplateName, bytes, sourceFile.FileName, actor, ct);
     }
 
     private async Task<Row> CreateDraft(CreateInput input, long templateId, string templateName, byte[] bytes, string fileName, InternalUser actor, CancellationToken ct)
@@ -138,7 +141,7 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             : null;
         var title = InternalDraftPolicy.Text(input.Title, 300);
         if (title.Length == 0) throw new ArgumentException("Nhập tên báo giá.");
-        ValidateWorkbook(bytes);
+        ValidateDocument(bytes, fileName);
 
         var now = DateTime.UtcNow;
         var number = "BG-" + now.ToString("yyyyMMddHHmmss") + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3));
@@ -163,17 +166,17 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             ContractTemplateId = templateId,
             ContractVersionVersionNo = 1,
             ContractVersionCurrencycode = "VND",
-            ContractVersionChangenote = "Bản Excel ban đầu",
+            ContractVersionChangenote = $"File báo giá {Path.GetExtension(fileName).TrimStart('.').ToUpperInvariant()} ban đầu",
             ContractVersionCreatedDate = now
         };
         db.ContractVersions.Add(version);
         await db.SaveChangesAsync(ct);
         document.ContractDocumentCurrentVersionId = version.ContractVersionId;
-        await SaveWorkbook(document, version, bytes, SafeFileName(fileName, title), actor.Id, now, ct);
+        await SaveQuotationFile(document, version, bytes, SafeFileName(fileName, title), actor.Id, now, ct);
 
         var content = new DraftContent
         {
-            DocumentKind = Kind,
+            DocumentKind = IsWordFile(fileName) ? WordKind : Kind,
             FormatVersion = 2,
             TemplateId = templateId,
             CustomerId = customer?.CustomerId ?? 0,
@@ -182,7 +185,8 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             Items = [],
             Terms = [],
             Totals = new(0, 0, 0, 0),
-            TemplateSnapshot = new TemplateDefinition(templateId, templateName, "xlsx", false, [], [], DocumentType: DocumentType)
+            TemplateSnapshot = new TemplateDefinition(templateId, templateName, Path.GetExtension(fileName).TrimStart('.').ToLowerInvariant(),
+                false, [], [], DocumentType: DocumentType)
         };
         db.ContractDynamicValues.Add(new ContractDynamicValue
         {
@@ -215,7 +219,14 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             if (latestStatus != ContractReviewStatus.ChangesRequested)
                 throw new InternalAppException(409, "Phiên bản đang chờ khách hoặc đã được chấp nhận. Bạn chưa thể sửa file.");
         }
-        var bytes = DecodeWorkbook(input.Base64);
+        var oldFileName = await db.FileStorages.AsNoTracking().Where(x => x.FileStorageObjecttype == "CONTRACT_VERSION"
+                && x.FileStorageObjectid == oldVersion.ContractVersionId)
+            .OrderByDescending(x => x.FileStorageFileid).Select(x => x.FileStorageFilename).FirstOrDefaultAsync(ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy file báo giá.");
+        var fileName = SafeFileName(input.FileName, document.ContractDocumentName, Path.GetExtension(oldFileName));
+        if (!Path.GetExtension(fileName).Equals(Path.GetExtension(oldFileName), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Không thể đổi định dạng file khi đang sửa báo giá.");
+        var bytes = DecodeDocument(input.Base64, fileName);
         var now = DateTime.UtcNow;
         var version = new ContractVersion
         {
@@ -239,7 +250,7 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             FieldKey = InternalRepository.SnapshotKey,
             FieldValue = oldSnapshot.FieldValue
         });
-        await SaveWorkbook(document, version, bytes, SafeFileName(input.FileName, document.ContractDocumentName), actor.Id, now, ct);
+        await SaveQuotationFile(document, version, bytes, fileName, actor.Id, now, ct);
         await db.SaveChangesAsync(ct);
         return (await List(actor, ct)).First(row => row.Id == id);
     }
@@ -262,8 +273,9 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
         var marker = await db.ContractDynamicValues.AsNoTracking().Where(x => x.ContractDocumentId == review.ContractDocumentId
                 && x.ContractVersionId == review.ContractVersionId && x.FieldKey == InternalRepository.SnapshotKey)
             .Select(x => x.FieldValue).SingleOrDefaultAsync(ct);
-        if (marker is null || JsonSerializer.Deserialize<DraftContent>(marker, InternalRepository.Json)!.DocumentKind != Kind)
-            throw new InternalAppException(404, "Không tìm thấy file Excel được chia sẻ.");
+        var content = marker is null ? null : JsonSerializer.Deserialize<DraftContent>(marker, InternalRepository.Json);
+        if (content is null || !IsQuotationKind(content.DocumentKind))
+            throw new InternalAppException(404, "Không tìm thấy file báo giá được chia sẻ.");
         var file = await ReadVersion(review.ContractVersionId, ct);
         return (Convert.FromBase64String(file.Base64), file.FileName);
     }
@@ -273,27 +285,29 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
         var file = await db.FileStorages.AsNoTracking().Where(x => x.FileStorageObjecttype == "CONTRACT_VERSION"
                 && x.FileStorageObjectid == versionId)
             .OrderByDescending(x => x.FileStorageFileid).FirstOrDefaultAsync(ct)
-            ?? throw new InternalAppException(404, "Không tìm thấy file Excel.");
+            ?? throw new InternalAppException(404, "Không tìm thấy file báo giá.");
         var bytes = await storage.ReadAsync(Path.Combine(storage.Root, file.FileStorageStoragekey), ct);
         if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(file.FileStorageSha256, StringComparison.OrdinalIgnoreCase))
-            throw new InternalAppException(409, "File Excel không khớp checksum.");
+            throw new InternalAppException(409, "File báo giá không khớp checksum.");
         return new(file.FileStorageFilename, Convert.ToBase64String(bytes));
     }
 
-    private async Task SaveWorkbook(ContractDocument document, ContractVersion version, byte[] bytes, string fileName,
+    private async Task SaveQuotationFile(ContractDocument document, ContractVersion version, byte[] bytes, string fileName,
         long actor, DateTime now, CancellationToken ct)
     {
-        var key = Guid.NewGuid().ToString("N") + ".xlsx";
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        var spreadsheet = extension == ".xlsx";
+        var key = Guid.NewGuid().ToString("N") + extension;
         await storage.WriteAsync(Path.Combine(storage.Root, key), bytes, ct);
         var storedFile = new FileStorage
         {
             FileStorageObjecttype = "CONTRACT_VERSION",
             FileStorageObjectid = version.ContractVersionId,
-            FileStorageFiletype = "XLSX",
+            FileStorageFiletype = spreadsheet ? "XLSX" : "DOCX",
             FileStorageFilename = fileName,
             FileStorageFilepath = key,
             FileStorageStoragekey = key,
-            FileStorageContenttype = XlsxMime,
+            FileStorageContenttype = spreadsheet ? XlsxMime : DocxMime,
             FileStorageFilesize = bytes.Length,
             FileStorageSha256 = Convert.ToHexString(SHA256.HashData(bytes)),
             FileStorageUploadedbyemployeeid = actor,
@@ -321,7 +335,7 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
             ?? throw new InternalAppException(404, "Không tìm thấy báo giá.");
         var marker = await db.ContractDynamicValues.AsNoTracking().AnyAsync(x => x.ContractDocumentId == id
             && x.ContractVersionId == document.ContractDocumentCurrentVersionId && x.FieldKey == InternalRepository.SnapshotKey
-            && x.FieldValue.Contains(Kind), ct);
+            && (x.FieldValue.Contains(Kind) || x.FieldValue.Contains(WordKind)), ct);
         if (!marker) throw new InternalAppException(404, "Không tìm thấy báo giá.");
         if (!actor.CanManageAll && actor.Username != "sysadmin")
         {
@@ -346,13 +360,13 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
                 && x.DocumentCategoryName == "Báo giá Excel nội bộ" && !x.IsActive, ct);
         if (!categoryExists)
             throw new InternalAppException(409,
-                "Loại văn bản Báo giá Excel nội bộ chưa được cấu hình. Hãy nhờ quản trị cơ sở dữ liệu áp dụng script 027-quotation-draft-customer-optional.sql; không cần tạo bảng mới.");
+                "Loại văn bản Báo giá nội bộ chưa được cấu hình. Hãy nhờ quản trị cơ sở dữ liệu áp dụng script 027-quotation-draft-customer-optional.sql; không cần tạo bảng mới.");
 
         var template = new ContractTemplate
         {
             ContractTemplateCode = UploadTemplateCode,
-            ContractTemplateName = "Báo giá Excel tải lên",
-            ContractTemplateDescription = "Mẫu hệ thống liên kết các báo giá Excel do Sale tải lên.",
+            ContractTemplateName = "Báo giá tải lên",
+            ContractTemplateDescription = "Mẫu hệ thống liên kết các file báo giá do Sale tải lên.",
             ContractTemplateDocumentType = DocumentType,
             ContractTemplateLanguageMode = 1,
             IsActive = false,
@@ -374,28 +388,44 @@ public sealed class QuotationDocumentService(MasterDbContext db, InternalTemplat
         }
     }
 
-    internal static string SafeFileName(string? fileName, string title)
+    public static bool IsQuotationKind(string? documentKind) => documentKind is Kind or WordKind;
+
+    public static bool IsWordFile(string fileName) =>
+        Path.GetExtension(fileName).Equals(".docx", StringComparison.OrdinalIgnoreCase);
+
+    internal static string SafeFileName(string? fileName, string title, string defaultExtension = ".xlsx")
     {
-        var name = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? title + ".xlsx" : fileName.Trim());
-        if (!name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || name.Length > 255)
-            throw new ArgumentException("File báo giá phải là .xlsx và tên tối đa 255 ký tự.");
+        var fallbackExtension = defaultExtension.ToLowerInvariant();
+        if (fallbackExtension is not (".xlsx" or ".docx")) throw new ArgumentException("Định dạng file báo giá không hợp lệ.");
+        var name = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? title + fallbackExtension : fileName.Trim());
+        var extension = Path.GetExtension(name);
+        if ((!extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)
+                && !extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) || name.Length > 255)
+            throw new ArgumentException("File báo giá phải là .xlsx hoặc .docx và tên tối đa 255 ký tự.");
         return name;
     }
 
-    internal static byte[] DecodeWorkbook(string? base64)
+    internal static byte[] DecodeDocument(string? base64, string fileName)
     {
         if (string.IsNullOrWhiteSpace(base64) || base64.Length > (MaxBytes + 2L) / 3 * 4)
-            throw new ArgumentException("File Excel phải có nội dung và không quá 20 MB.");
+            throw new ArgumentException("File báo giá phải có nội dung và không quá 20 MB.");
         byte[] bytes;
         try { bytes = Convert.FromBase64String(base64); }
-        catch (FormatException) { throw new ArgumentException("File Excel không hợp lệ."); }
-        ValidateWorkbook(bytes);
+        catch (FormatException) { throw new ArgumentException("File báo giá không hợp lệ."); }
+        ValidateDocument(bytes, fileName);
         return bytes;
     }
 
-    internal static void ValidateWorkbook(byte[] bytes)
+    internal static void ValidateDocument(byte[] bytes, string fileName)
     {
-        if (bytes.Length is 0 or > MaxBytes) throw new ArgumentException("File Excel không hợp lệ hoặc vượt quá 20 MB.");
+        if (bytes.Length is 0 or > MaxBytes) throw new ArgumentException("File báo giá không hợp lệ hoặc vượt quá 20 MB.");
+        if (IsWordFile(fileName))
+        {
+            InternalWordDocument.Validate(bytes);
+            return;
+        }
+        if (!Path.GetExtension(fileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Chỉ nhận file báo giá .xlsx hoặc .docx.");
         try
         {
             using var stream = new MemoryStream(bytes, writable: false);

@@ -213,11 +213,13 @@ public static class CustomerPortalEndpoints
             var bytes = await word.CustomerWord(id, Current(c).Id, pdf != false, ct);
             return Results.Ok(new { base64 = Convert.ToBase64String(bytes), contentType = pdf != false ? "application/pdf" : InternalWordDocument.Mime });
         });
-        api.MapGet("/reviews/{id:long}/xlsx", async (long id, HttpContext c, QuotationDocumentService workbooks, CancellationToken ct) =>
+        async Task<IResult> QuotationFile(long id, HttpContext c, QuotationDocumentService workbooks, CancellationToken ct)
         {
             var file = await workbooks.CustomerFile(id, Current(c).Id, ct);
             return Results.Ok(new { fileName = file.FileName, base64 = Convert.ToBase64String(file.Bytes) });
-        });
+        }
+        api.MapGet("/reviews/{id:long}/document", QuotationFile);
+        api.MapGet("/reviews/{id:long}/xlsx", QuotationFile);
         OnlyOfficeEndpoints.MapCustomer(api, app.Configuration, app.Environment);
         api.MapGet("/reviews/{id:long}", async (long id, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) => Results.Ok(await r.Review(Current(c).Id, id, ct)));
         api.MapPost("/reviews/{id:long}/comments", async (long id, CommentInput input, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) =>

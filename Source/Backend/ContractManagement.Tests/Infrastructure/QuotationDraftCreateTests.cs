@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
@@ -93,6 +96,130 @@ public sealed class QuotationDraftCreateTests
         }
     }
 
+    [Fact]
+    public async Task CreateAndDuplicate_PreserveWordQuotationWithoutCustomer()
+    {
+        var storageRoot = Path.Combine(Path.GetTempPath(), "quotation-word-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(storageRoot);
+        try
+        {
+            var documentBytes = CreateWordDocument();
+            await using var db = CreateDatabase();
+            db.DocumentCategories.Add(QuotationCategory());
+            await db.SaveChangesAsync();
+
+            var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
+            var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
+            var created = await service.Create(new("customer-quote.docx", Convert.ToBase64String(documentBytes), null, "Báo giá Word"),
+                actor, CancellationToken.None);
+            var storedDocument = await db.ContractDocuments.SingleAsync(x => x.ContractDocumentId == created.Id);
+            var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == created.Id);
+            var content = System.Text.Json.JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
+            var storedFile = await db.FileStorages.SingleAsync();
+
+            Assert.Equal("customer-quote.docx", created.FileName);
+            Assert.Equal("DOCX", storedFile.FileStorageFiletype);
+            Assert.Equal(QuotationDocumentService.DocxMime, storedFile.FileStorageContenttype);
+            Assert.Equal(QuotationDocumentService.WordKind, content.DocumentKind);
+            Assert.Equal("docx", content.TemplateSnapshot!.Revision);
+
+            var copy = await service.Duplicate(created.Id, actor, CancellationToken.None);
+
+            Assert.Null(copy.CustomerId);
+            Assert.Equal(created.Title, copy.Title);
+            Assert.Equal(created.FileName, copy.FileName);
+            Assert.Equal(2, await db.FileStorages.CountAsync());
+            Assert.All(await db.FileStorages.OrderBy(x => x.FileStorageFileid).ToListAsync(),
+                file => Assert.Equal(storedFile.FileStorageSha256, file.FileStorageSha256));
+            Assert.Equal(ContractDocumentStatus.Draft, storedDocument.ContractDocumentStatus);
+        }
+        finally
+        {
+            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Create_RejectsInvalidWordDocument()
+    {
+        var storageRoot = Path.Combine(Path.GetTempPath(), "quotation-invalid-word-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(storageRoot);
+        try
+        {
+            await using var db = CreateDatabase();
+            var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
+            var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Create(
+                new("quote.docx", Convert.ToBase64String([1, 2, 3]), null, null), actor, CancellationToken.None));
+
+            Assert.Empty(await db.ContractDocuments.ToListAsync());
+            Assert.Empty(await db.ContractTemplates.ToListAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Save_WordQuotationKeepsWordFormatAndCustomerGetsThatVersion()
+    {
+        var storageRoot = Path.Combine(Path.GetTempPath(), "quotation-word-save-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(storageRoot);
+        try
+        {
+            await using var db = CreateDatabase();
+            db.DocumentCategories.Add(QuotationCategory());
+            db.Customers.Add(new Customer
+            {
+                CustomerId = 1,
+                CustomerDisplayName = "Khách hàng",
+                CustomerPersonalPhone = "0901234567",
+                CustomerEmail = "customer@example.test",
+                CustomerOwnerEmployeeId = 7,
+                CustomerStatus = 1,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+
+            var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
+            var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
+            var created = await service.Create(new("quote.docx", Convert.ToBase64String(CreateWordDocument()), 1, "Báo giá Word"),
+                actor, CancellationToken.None);
+            var updatedBytes = CreateWordDocument();
+            var saved = await service.Save(created.Id,
+                new("quote-revised.docx", Convert.ToBase64String(updatedBytes)), actor, CancellationToken.None);
+            var document = await db.ContractDocuments.SingleAsync(x => x.ContractDocumentId == created.Id);
+            var version = await db.ContractVersions.SingleAsync(x => x.ContractVersionId == document.ContractDocumentCurrentVersionId);
+            var review = new ContractReviewRequest
+            {
+                ContractDocumentId = created.Id,
+                ContractVersionId = version.ContractVersionId,
+                ContractReviewRequestDocumentHash = "test-hash",
+                CustomerId = 1,
+                SentByEmployeeId = 7,
+                SentAt = DateTime.UtcNow,
+                ContractReviewRequestStatus = ContractReviewStatus.Sent,
+                CreatedAt = DateTime.UtcNow
+            };
+            db.ContractReviewRequests.Add(review);
+            await db.SaveChangesAsync();
+
+            var shared = await service.CustomerFile(review.ContractReviewRequestId, 1, CancellationToken.None);
+
+            Assert.Equal(2L, saved.VersionNo);
+            Assert.Equal("quote-revised.docx", saved.FileName);
+            Assert.Equal("quote-revised.docx", shared.FileName);
+            Assert.Equal(updatedBytes, shared.Bytes);
+            Assert.Equal("DOCX", (await db.FileStorages.OrderByDescending(x => x.FileStorageFileid).FirstAsync()).FileStorageFiletype);
+        }
+        finally
+        {
+            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(ContractDocumentStatus.Draft, false)]
     [InlineData(ContractDocumentStatus.Negotiating, true)]
@@ -168,6 +295,18 @@ public sealed class QuotationDraftCreateTests
         {
             archive.CreateEntry("[Content_Types].xml");
             archive.CreateEntry("xl/workbook.xml");
+        }
+        return stream.ToArray();
+    }
+
+    private static byte[] CreateWordDocument()
+    {
+        using var stream = new MemoryStream();
+        using (var document = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document, true))
+        {
+            var main = document.AddMainDocumentPart();
+            main.Document = new Document(new Body(new Paragraph(new Run(new Text("Báo giá")))));
+            main.Document.Save();
         }
         return stream.ToArray();
     }

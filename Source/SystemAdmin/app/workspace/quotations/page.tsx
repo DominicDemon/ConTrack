@@ -96,8 +96,8 @@ export default function QuotationsPage() {
       <div className={s.titleRow}>
         <div>
           <span className={s.eyebrow}>Tài liệu</span>
-          <h1>Báo giá Excel</h1>
-          <p className={s.muted}>Tạo báo giá từ mẫu do Hành chính quản lý, chỉnh sửa bằng ONLYOFFICE rồi gửi khách xem.</p>
+          <h1>Báo giá Word và Excel</h1>
+          <p className={s.muted}>Tải file Word hoặc Excel, chỉnh sửa bằng ONLYOFFICE rồi gửi khách xem.</p>
         </div>
         <Link href="/workspace/quotations/new" className={ui.primaryButton}><FilePlus2 size={17}/> Tạo báo giá</Link>
       </div>
@@ -114,7 +114,7 @@ export default function QuotationsPage() {
         </div>
 
         {busy ? <p className={s.empty} role="status">Đang tải…</p> : filtered.length === 0 ? (
-          <div className={s.empty}><FileSpreadsheet size={38}/><strong>Chưa có báo giá Excel</strong><p>Tạo báo giá từ một mẫu do Hành chính quản lý.</p></div>
+          <div className={s.empty}><FileSpreadsheet size={38}/><strong>Chưa có báo giá</strong><p>Tải file Word hoặc Excel để bắt đầu.</p></div>
         ) : (
           <div className={s.tableWrap}>
             <table className={s.table}>
@@ -158,7 +158,7 @@ export default function QuotationsPage() {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Nhân bản báo giá</DialogTitle>
-            <DialogDescription>Tạo bản nháp mới giữ nguyên tên và file Excel. Khách hàng nhận báo giá sẽ để trống để bạn chọn sau.</DialogDescription>
+            <DialogDescription>Tạo bản nháp mới giữ nguyên tên và file báo giá. Khách hàng nhận báo giá sẽ để trống để bạn chọn sau.</DialogDescription>
           </DialogHeader>
           {duplicateSource && <p className={s.muted}>{duplicateSource.number} · {duplicateSource.title} · v{duplicateSource.versionNo} · {duplicateSource.fileName}</p>}
           <p className={s.muted}>Khách hàng nhận: Chưa chọn</p>

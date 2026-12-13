@@ -13,8 +13,8 @@ public sealed class ReviewLinkMailer(IEmailTransport email, IConfiguration confi
     public async Task<bool> Send(LinkMail mail, string portalUrl, CancellationToken ct)
     {
         var url = $"{portalUrl.TrimEnd('/')}/review/{mail.Token}";
-        var itemLabel = mail.IsQuotation ? "báo giá Excel" : "hợp đồng";
-        var itemTitle = mail.IsQuotation ? "Báo giá Excel" : "Hợp đồng";
+        var itemLabel = mail.IsQuotation ? "báo giá" : "hợp đồng";
+        var itemTitle = mail.IsQuotation ? "Báo giá" : "Hợp đồng";
         var actionLabel = mail.IsQuotation ? "Xem báo giá" : "Xem hợp đồng";
         if (environment.IsDevelopment() && config.GetValue<bool>("CustomerPortal:ConsoleDelivery")) Console.WriteLine($"[DEV] Link xem {itemLabel} (review {mail.ReviewId}): {url}");
         // Vietnam has no daylight saving, so a fixed offset is exact.

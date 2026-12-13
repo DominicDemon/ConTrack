@@ -79,8 +79,8 @@ public class ContractReviewTests
         Assert.True(await mailer.Send(message, "https://portal.example.test", default));
 
         var sent = Assert.Single(mailbox.Sent);
-        Assert.Equal("Báo giá Excel cần bạn xem: BG-77", sent.Subject);
-        Assert.Contains("báo giá Excel \"BG-77\"", sent.TextBody);
+        Assert.Equal("Báo giá cần bạn xem: BG-77", sent.Subject);
+        Assert.Contains("báo giá \"BG-77\"", sent.TextBody);
         Assert.Contains("Lời nhắn: Vui lòng kiểm tra giá <script>alert(1)</script>", sent.TextBody);
         Assert.Contains("không cần đăng ký hoặc đăng nhập", sent.TextBody);
         Assert.Contains("Xem báo giá", sent.HtmlBody);

@@ -19,7 +19,7 @@ async function customerApi<T>(path: string, method: string, body: unknown): Prom
   if (!response.ok) {
     if (response.status === 400) customerCsrf = undefined;
     const result = await response.json().catch(() => null);
-    throw new Error(result?.message ?? "Không mở được bảng tính chia sẻ.");
+    throw new Error(result?.message ?? "Không mở được tài liệu chia sẻ.");
   }
   return response.json() as Promise<T>;
 }
@@ -90,7 +90,7 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
       if (editor.current !== activeEditor) {
         clearTimeout(timer);
         pending.current = null;
-        reject(new Error("Trình chỉnh sửa Excel đã đóng trước khi tải file."));
+        reject(new Error("Trình chỉnh sửa đã đóng trước khi tải file."));
         return;
       }
       try {

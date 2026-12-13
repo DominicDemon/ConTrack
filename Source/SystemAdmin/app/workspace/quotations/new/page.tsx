@@ -9,7 +9,7 @@ import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 
 const maxFileSize = 20 * 1024 * 1024;
-const fileNameWithoutExtension = (fileName: string) => fileName.replace(/\.xlsx$/i, "");
+const fileNameWithoutExtension = (fileName: string) => fileName.replace(/\.(xlsx|docx)$/i, "");
 
 export default function NewQuotationDocumentPage() {
   const router = useRouter();
@@ -37,12 +37,12 @@ export default function NewQuotationDocumentPage() {
     setFile(null);
     setFileError("");
     if (!selected) return;
-    if (!selected.name.toLowerCase().endsWith(".xlsx")) {
-      setFileError("Chỉ nhận file Excel .xlsx.");
+    if (!/\.(xlsx|docx)$/i.test(selected.name)) {
+      setFileError("Chỉ nhận file Excel .xlsx hoặc Word .docx.");
       return;
     }
     if (selected.size > maxFileSize) {
-      setFileError("File Excel không được vượt quá 20 MB.");
+      setFileError("File báo giá không được vượt quá 20 MB.");
       return;
     }
     setFile(selected);
@@ -51,7 +51,7 @@ export default function NewQuotationDocumentPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) {
-      setError("Chọn file Excel .xlsx để tạo báo giá.");
+      setError("Chọn file Excel .xlsx hoặc Word .docx để tạo báo giá.");
       return;
     }
     setSaving(true);
@@ -76,19 +76,19 @@ export default function NewQuotationDocumentPage() {
     <main className={s.page}>
       <div className={s.titleRow}>
         <div>
-          <span className={s.eyebrow}>Báo giá Excel</span>
+          <span className={s.eyebrow}>Báo giá Word và Excel</span>
           <h1>Tạo báo giá</h1>
-          <p className={s.muted}>Tải file Excel của bạn lên. Có thể lưu nháp trước rồi bổ sung khách hàng sau.</p>
+          <p className={s.muted}>Tải file Word hoặc Excel lên, chỉnh sửa bằng ONLYOFFICE và có thể bổ sung khách hàng sau.</p>
         </div>
       </div>
       {error && <p role="alert" className={ui.error}>{error}</p>}
       <form className={`${ui.card} ${s.section} grid max-w-3xl gap-5`} onSubmit={submit}>
         <label className={s.label}>
-          File báo giá Excel
+          File báo giá (.docx hoặc .xlsx)
           <input
             className={ui.field}
             type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".docx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             required
             disabled={saving}
             aria-describedby="quotation-upload-hint"
@@ -96,7 +96,7 @@ export default function NewQuotationDocumentPage() {
           />
         </label>
         <p id="quotation-upload-hint" className={fileError ? "text-sm text-red-700" : s.muted} role={fileError ? "alert" : undefined}>
-          {fileError || (file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : "Chỉ nhận .xlsx, tối đa 20 MB.")}
+          {fileError || (file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : "Chỉ nhận .docx hoặc .xlsx, tối đa 20 MB.")}
         </p>
         {customersError && <p role="alert" className={ui.error}>{customersError} Bạn vẫn có thể lưu nháp chưa gắn khách hàng.</p>}
         <label className={s.label}>
@@ -112,7 +112,7 @@ export default function NewQuotationDocumentPage() {
           <input className={ui.field} maxLength={300} value={title}
             onChange={event => setTitle(event.target.value)} placeholder={file ? fileNameWithoutExtension(file.name) : "Mặc định lấy theo tên file"} disabled={saving}/>
         </label>
-        {file && <p className={ui.notice}><FileSpreadsheet size={16} className="inline"/> Tải file lên để tiếp tục chỉnh sửa trong ONLYOFFICE sau khi tạo.</p>}
+        {file && <p className={ui.notice}><FileSpreadsheet size={16} className="inline"/> Sau khi tạo, bạn có thể chỉnh sửa file trong ONLYOFFICE.</p>}
         <div className="flex flex-wrap items-center justify-end gap-3">
           <Link href="/workspace/quotations" className={ui.secondaryButton}><ArrowLeft size={16}/> Danh sách</Link>
           <button className={ui.primaryButton} disabled={saving || !file}>

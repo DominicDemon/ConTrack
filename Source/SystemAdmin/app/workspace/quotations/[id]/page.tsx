@@ -41,12 +41,13 @@ function getLinkExpiryError(value: string) {
 type RecipientLookup = { customerId: string; customer: QuotationCustomer | null };
 type ReviewAction = { kind: "send" } | { kind: "resend"; review: QuotationReview };
 
-function getFileNameError(value: string) {
+function getFileNameError(value: string, wordDocument: boolean) {
   const name = value.trim();
   if (!name) return "Nhập tên file báo giá.";
   if (name.length > 255) return "Tên file không được vượt quá 255 ký tự.";
   if ([...name].some(character => invalidFileNameCharacters.has(character))) return "Tên file chứa ký tự không hợp lệ hoặc đường dẫn.";
-  if (!name.toLowerCase().endsWith(".xlsx")) return "Tên file phải có phần mở rộng .xlsx.";
+  const expectedExtension = wordDocument ? ".docx" : ".xlsx";
+  if (!name.toLowerCase().endsWith(expectedExtension)) return `Tên file phải có phần mở rộng ${expectedExtension}.`;
   return "";
 }
 
@@ -74,7 +75,8 @@ export default function QuotationDocumentPage() {
   const [linkExpiresAt, setLinkExpiresAt] = useState(inSevenDays);
   const [deleteOpen, setDeleteOpen] = useState(false); const [deleteBusy, setDeleteBusy] = useState(false); const [deleteError, setDeleteError] = useState("");
   const normalizedFileName = fileName.trim();
-  const fileNameError = file ? getFileNameError(fileName) : "";
+  const isWordQuotation = file?.fileName.toLowerCase().endsWith(".docx") ?? false;
+  const fileNameError = file ? getFileNameError(fileName, isWordQuotation) : "";
   const hasUnsavedChanges = dirty || (file !== null && normalizedFileName !== file.fileName);
   const assignedCustomerId = document?.customerId == null ? "" : String(document.customerId);
   const customerSelectionChanged = targetCustomerId !== assignedCustomerId;
@@ -101,8 +103,8 @@ export default function QuotationDocumentPage() {
     : !recipient.emailValid ? "Email khách hàng không hợp lệ; cập nhật hồ sơ khách hàng trước khi gửi."
     : !recipient.phone?.trim() ? "Khách hàng chưa có số điện thoại để xác minh."
     : "";
-  const fileBlockReason = !file ? "Chưa tải được file Excel."
-    : hasUnsavedChanges ? "Lưu file Excel và tên file trước khi gửi."
+  const fileBlockReason = !file ? "Chưa tải được file báo giá."
+    : hasUnsavedChanges ? "Lưu file báo giá và tên file trước khi gửi."
     : "";
   const sendBlockedReason = !document ? "Đang tải hồ sơ báo giá."
     : !canSendCurrentVersion ? latestReview?.status === "CHANGES_REQUESTED"
@@ -146,7 +148,9 @@ export default function QuotationDocumentPage() {
     if (!canEditQuotation || !file || !editor.current || fileNameError || !hasUnsavedChanges) return;
     setBusy(true); setError("");
     try {
-      const base64 = dirty ? await editor.current.getXlsx() : file.base64;
+      const base64 = dirty
+        ? isWordQuotation ? await editor.current.getDocx() : await editor.current.getXlsx()
+        : file.base64;
       const row = await quotationApi.save(id, normalizedFileName, base64);
       setDocument(row);
       setTargetCustomerId(row.customerId == null ? "" : String(row.customerId));
@@ -155,7 +159,7 @@ export default function QuotationDocumentPage() {
       setDirty(false);
       setNotice("");
       toast.success("Đã lưu phiên bản báo giá", { description: `${normalizedFileName} · Phiên bản ${row.versionNo}` });
-    } catch (e) { setError(e instanceof Error ? e.message : "Không lưu được file Excel."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Không lưu được file báo giá."); }
     finally { setBusy(false); }
   }
   async function duplicate() {
@@ -315,8 +319,8 @@ export default function QuotationDocumentPage() {
   return <main className={s.page}>
     <div className={s.titleRow}>
       <div className="min-w-0 flex-1">
-        <span className={s.eyebrow}>{document?.number ?? "Báo giá"}</span>
-        <h1 className="break-words">{document?.title ?? "Đang mở file Excel"}</h1>
+        <span className={s.eyebrow}>{document?.number ?? "Báo giá"} · {isWordQuotation ? "Word" : "Excel"}</span>
+        <h1 className="break-words">{document?.title ?? "Đang mở file báo giá"}</h1>
         <p className={s.muted}>Khách hàng: {document?.customerName ?? "Chưa chọn khách hàng"} · Phiên bản {document?.versionNo ?? "—"}</p>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -334,7 +338,7 @@ export default function QuotationDocumentPage() {
     <section className={`${ui.card} ${s.section}`}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2>Sửa file Excel</h2>
+          <h2>Chỉnh sửa file {isWordQuotation ? "Word" : "Excel"}</h2>
           <label htmlFor="quotation-file-name" className="mb-1 mt-3 block text-sm font-medium">Tên file báo giá</label>
           <input
             id="quotation-file-name"
@@ -363,7 +367,7 @@ export default function QuotationDocumentPage() {
           <Save size={16}/>{busy ? "Đang lưu…" : "Lưu phiên bản"}
         </button>
       </div>
-      {file && <div className={s.quotationEditor}><OnlyOfficeEditor key={`${id}-${file.base64.slice(0, 32)}`} ref={editor} fileName={file.fileName} base64={file.base64} spreadsheet readOnly={!canEditQuotation} onChange={() => setDirty(true)} onError={setError}/></div>}
+      {file && <div className={s.quotationEditor}><OnlyOfficeEditor key={`${id}-${file.base64.slice(0, 32)}`} ref={editor} fileName={file.fileName} base64={file.base64} spreadsheet={!isWordQuotation} readOnly={!canEditQuotation} onChange={() => setDirty(true)} onError={setError}/></div>}
     </section>
     <section className={`${ui.card} ${s.section} mt-5`}>
       <h2>Gửi báo giá cho khách</h2>

@@ -50,13 +50,13 @@ public static class OnlyOfficeEndpoints
                 throw new ArgumentException("Liên kết tải file không hợp lệ.");
             using var response = await http.CreateClient("OnlyOffice").GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode) throw new InternalAppException(502, "Không lấy được file từ OnlyOffice.");
-            if (response.Content.Headers.ContentLength > MaxBytes) throw new ArgumentException("File Word quá 20 MB.");
+            if (response.Content.Headers.ContentLength > MaxBytes) throw new ArgumentException("File quá 20 MB.");
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             using var buffer = new MemoryStream();
             var chunk = new byte[81920];
             for (int read; (read = await stream.ReadAsync(chunk, ct)) > 0;)
             {
-                if (buffer.Length + read > MaxBytes) throw new ArgumentException("File Word quá 20 MB.");
+                if (buffer.Length + read > MaxBytes) throw new ArgumentException("File quá 20 MB.");
                 buffer.Write(chunk, 0, read);
             }
             return Results.Ok(new { base64 = Convert.ToBase64String(buffer.ToArray()) });
@@ -66,7 +66,7 @@ public static class OnlyOfficeEndpoints
     public static void MapCustomer(RouteGroupBuilder customerApi, IConfiguration configuration, IHostEnvironment environment) =>
         customerApi.MapPost("/onlyoffice/session", (SessionInput input, HttpContext c, IMemoryCache cache) =>
         {
-            if (!input.Spreadsheet || !input.ReadOnly) throw new ArgumentException("Chá»‰ cho phÃ©p xem file Excel qua link khÃ¡ch hÃ ng.");
+            if (!input.ReadOnly) throw new ArgumentException("Khách hàng chỉ được xem tài liệu ở chế độ chỉ đọc.");
             return CreateSession(input, c, cache, Setting(configuration, environment, "PublicUrl"), Setting(configuration, environment, "BackendUrl"), Setting(configuration, environment, "JwtSecret"), null, true);
         });
 
@@ -86,10 +86,13 @@ public static class OnlyOfficeEndpoints
     private static IResult CreateSession(SessionInput input, HttpContext c, IMemoryCache cache, string publicUrl,
         string backendUrl, string secret, InternalUser? user, bool readOnly)
     {
+        var expectedExtension = input.Spreadsheet ? ".xlsx" : ".docx";
+        if (!Path.GetExtension(input.FileName).Equals(expectedExtension, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Định dạng tên file không khớp với tài liệu {expectedExtension}.");
         byte[] bytes;
         try { bytes = Convert.FromBase64String(input.Base64 ?? ""); } catch (FormatException) { throw new ArgumentException("File khÃ´ng há»£p lá»‡."); }
         if (bytes.Length is 0 or > MaxBytes) throw new ArgumentException("File trá»‘ng hoáº·c quÃ¡ 20 MB.");
-        var extension = input.Spreadsheet ? ".xlsx" : ".docx";
+        var extension = expectedExtension;
         var contentType = input.Spreadsheet ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
         var title = Path.GetFileNameWithoutExtension(input.FileName ?? "") is { Length: > 0 } name ? name + extension : "mau-van-ban" + extension;

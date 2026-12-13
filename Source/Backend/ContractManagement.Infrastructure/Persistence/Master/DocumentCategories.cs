@@ -64,7 +64,7 @@ public sealed class DocumentCategories(MasterDbContext db)
     private async Task<DocumentCategory> Find(int id, CancellationToken ct)
     {
         if (id == DocumentRules.Contract) throw new InternalAppException(409, "Loại Hợp đồng là loại gốc của luồng ký, không sửa hay xóa được.");
-        if (id == QuotationDocumentService.DocumentType) throw new InternalAppException(409, "Loại nội bộ Báo giá Excel không thể chỉnh sửa.");
+        if (id == QuotationDocumentService.DocumentType) throw new InternalAppException(409, "Loại nội bộ Báo giá không thể chỉnh sửa.");
         return await db.DocumentCategories.SingleOrDefaultAsync(c => c.DocumentCategoryId == id, ct)
             ?? throw new InternalAppException(404, "Không tìm thấy loại văn bản.");
     }

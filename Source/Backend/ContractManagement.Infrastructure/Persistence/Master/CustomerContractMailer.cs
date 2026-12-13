@@ -52,12 +52,17 @@ public sealed class CustomerContractMailer(MasterDbContext db, IEmailTransport e
                 .Select(v => v.FieldValue).FirstOrDefaultAsync(ct);
             var content = snapshot is null ? null : JsonSerializer.Deserialize<DraftContent>(snapshot, InternalRepository.Json);
             // Same address as the review link email: the contract's customer email, else the customer's own.
-            var address = content?.DocumentKind == QuotationDocumentService.Kind
+            var address = QuotationDocumentService.IsQuotationKind(content?.DocumentKind)
                 ? ReviewLink.ContactEmail(new Dictionary<string, string>(), customer.CustomerEmail)
                 : ReviewLink.ContactEmail(content?.Fields ?? new Dictionary<string, string>(), customer.CustomerEmail);
             if (address is null) { logger.LogInformation("Hồ sơ {Code}: khách chưa có email, chỉ báo trên Portal.", target.ContractDocumentCode); return false; }
             var greeting = $"Kính gửi {customer.CustomerDisplayName},";
-            var itemLabel = documentLabel == "Báo giá Excel" ? "báo giá Excel" : "hợp đồng";
+            var itemLabel = content?.DocumentKind switch
+            {
+                QuotationDocumentService.Kind => "báo giá Excel",
+                QuotationDocumentService.WordKind => "báo giá Word",
+                _ => "hợp đồng"
+            };
             var item = $"{documentLabel} {target.ContractDocumentCode} · {target.ContractDocumentName}";
             if (!await ReviewData.HasAccount(db, customerId.Value, ct))
             {

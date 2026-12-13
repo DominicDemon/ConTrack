@@ -45,8 +45,13 @@ public sealed class CustomerOtpMailer(MasterDbContext db, IEmailTransport email,
             ?? throw new InternalAppException(404, "Không tìm thấy phiên bản hồ sơ được chia sẻ.");
         var content = JsonSerializer.Deserialize<DraftContent>(snapshot, InternalRepository.Json)
             ?? throw new InternalAppException(409, "Không đọc được nội dung hồ sơ được chia sẻ.");
-        var itemLabel = content.DocumentKind == QuotationDocumentService.Kind ? "báo giá Excel" : "hợp đồng điện tử";
-        var address = (content.DocumentKind == QuotationDocumentService.Kind
+        var itemLabel = content.DocumentKind switch
+        {
+            QuotationDocumentService.Kind => "báo giá Excel",
+            QuotationDocumentService.WordKind => "báo giá Word",
+            _ => "hợp đồng điện tử"
+        };
+        var address = (QuotationDocumentService.IsQuotationKind(content.DocumentKind)
             ? ReviewLink.ContactEmail(new Dictionary<string, string>(), target.CustomerEmail)
             : ReviewLink.ContactEmail(content.Fields, target.CustomerEmail))
             ?? throw new InternalAppException(422, $"Hồ sơ chưa có email khách hàng để gửi mã OTP cho {itemLabel}.");

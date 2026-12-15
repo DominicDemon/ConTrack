@@ -29,6 +29,17 @@ export default function InternalShell({ children }: { children: ReactNode }) {
 
   const hideSidebar = !menuOpen;
   useEffect(() => { setMenuOpen(false); }, [path]);
+  // The open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]')) setMenuOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [menuOpen]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
   useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts")); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets");

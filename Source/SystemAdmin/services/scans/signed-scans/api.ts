@@ -14,7 +14,6 @@ import type {
   UploadSignedEvidenceInput,
   ScanEmailInput,
   ScanEmailJob,
-  ScanEmailHistoryItem,
 } from "./types";
 
 const fileNameFromDisposition = (header: unknown): string | null => {
@@ -110,11 +109,6 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
     const { data } = await scanApi.post<ScanEmailJob>(`/signed-evidence/${evidenceId}/email`, input, {
       headers: keyHeader(fileKey),
     });
-    return data;
-  },
-
-  async emailHistory(): Promise<ScanEmailHistoryItem[]> {
-    const { data } = await scanApi.get<ScanEmailHistoryItem[]>("/scan-emails");
     return data;
   },
 

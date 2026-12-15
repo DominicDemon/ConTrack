@@ -8,8 +8,6 @@ import {
   LockKeyhole,
   LayoutDashboard,
   LifeBuoy,
-  Mail,
-  Package,
   ScanLine,
   Search,
   UsersRound,
@@ -32,11 +30,11 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Bản ký giấy", icon: FileSignature, href: "/workspace/signed-contracts", permissions: ["contract.signed_evidence.view"], exclude: "/workspace/signed-contracts/search" },
   { label: "Hợp đồng giấy scan", icon: ScanLine, href: "/workspace/scanned-contracts", permissions: ["contract.scanned.view"] },
   { label: "Tìm hợp đồng", icon: Search, href: "/workspace/signed-contracts/search", permissions: ["contract.signed_evidence.view", "contract.scanned.view"] },
-  { label: "Lịch sử gửi email", icon: Mail, href: "/workspace/scan-emails", permissions: ["contract.signed_evidence.view", "contract.scanned.view", "audit.security", "system.encryption_key.manage"] },
   { label: "Key của tôi", icon: LockKeyhole, href: "/workspace/my-key", permissions: ["contract.signed_evidence.view", "contract.scanned.view"] },
   { label: "Quản lý key", icon: KeyRound, href: "/workspace/encryption-keys", permissions: ["system.encryption_key.manage"] },
   { label: "Khách hàng", icon: Contact, href: "/workspace/customers", permissions: ["customer.manage", "customer.manage.all"] },
-  { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] },
+  // Sản phẩm và dịch vụ (/workspace/catalog) is hidden from the menu and the overview for now; the page still works by its URL.
+  // To show it again: { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] }
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 
@@ -47,7 +45,7 @@ const ADMIN_OFFICER_NAV_ITEMS: NavItem[] = [
   { label: "Quản lý văn bản", icon: Files, href: "/workspace/templates", permissions: ["template.read", "template.manage"] },
   // Legal keeps the signed paper copies and the scans: the same screens as the main menu, each still behind its permission.
   ...NAV_ITEMS.filter(item => ["/workspace/signed-contracts", "/workspace/scanned-contracts", "/workspace/signed-contracts/search",
-    "/workspace/scan-emails", "/workspace/my-key", "/workspace/encryption-keys"].includes(item.href)),
+    "/workspace/my-key", "/workspace/encryption-keys"].includes(item.href)),
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 

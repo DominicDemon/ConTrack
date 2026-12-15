@@ -263,14 +263,6 @@ export function ScanSearch() {
           <span className="text-xs text-muted-foreground">
             Hợp đồng online: theo ngày tạo. Bản scan cũ: theo ngày tải lên. Bản ký giấy: theo ngày ký.
           </span>
-          <span className="ml-auto flex gap-2">
-            <Button asChild type="button" variant="ghost" size="sm">
-              <Link href="/workspace/scan-emails">
-                <Mail aria-hidden="true" />
-                Lịch sử gửi email
-              </Link>
-            </Button>
-          </span>
         </div>
         <div role="group" aria-label="Lọc theo loại" className="flex flex-wrap gap-2">
           {FILTERS.map((filter) => {

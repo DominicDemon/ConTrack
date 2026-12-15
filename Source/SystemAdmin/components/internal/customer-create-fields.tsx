@@ -13,10 +13,11 @@ export function customerCreateReady(value: CustomerInput) {
     (value.partyType === "PERSON" || (value.company.trim() && value.taxCode.trim())));
 }
 
-export function CustomerCreateFields({ value, onChange, busy }: {
+export function CustomerCreateFields({ value, onChange, busy, emailRequired = false }: {
   value: CustomerInput;
   onChange: (value: CustomerInput) => void;
   busy: boolean;
+  emailRequired?: boolean;
 }) {
   const business = value.partyType === "BUSINESS";
   const group = useId();
@@ -50,8 +51,8 @@ export function CustomerCreateFields({ value, onChange, busy }: {
       <label className={field}>Số điện thoại *
         <input className={ui.field} type="tel" maxLength={20} value={value.phone} onChange={e => onChange({ ...value, phone: e.target.value })}/>
       </label>
-      <label className={field}>Email
-        <input className={ui.field} inputMode="email" maxLength={255} value={value.email} onChange={e => onChange({ ...value, email: e.target.value })}/>
+      <label className={field}>{emailRequired ? "Email nhận báo giá *" : "Email"}
+        <input className={ui.field} type="email" required={emailRequired} maxLength={255} value={value.email} onChange={e => onChange({ ...value, email: e.target.value })}/>
       </label>
       <label className={`${field} sm:col-span-2`}>{business ? "Địa chỉ doanh nghiệp" : "Địa chỉ"}
         <input className={ui.field} maxLength={1000} value={value.address} onChange={e => onChange({ ...value, address: e.target.value })}/>

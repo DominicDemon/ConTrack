@@ -41,7 +41,7 @@ public sealed class InternalSigningService(
         var rows = await (from signature in db.ContractElectronicSignatures.AsNoTracking()
             join document in db.ContractDocuments.AsNoTracking() on signature.ContractDocumentId equals document.ContractDocumentId
             join version in db.ContractVersions.AsNoTracking() on signature.ContractVersionId equals version.ContractVersionId
-            join customer in db.Customers.AsNoTracking() on document.CustomerId equals customer.CustomerId
+            join customer in db.Customers.AsNoTracking() on document.CustomerId equals (long?)customer.CustomerId
             where document.TenantId == null && document.ContractDocumentStatus == ContractDocumentStatus.PendingSignature
                 && signature.ContractElectronicPartytype == CompanyParty && signature.ContractElectronicStatus == Pending
                 && document.ContractDocumentCurrentVersionId == version.ContractVersionId

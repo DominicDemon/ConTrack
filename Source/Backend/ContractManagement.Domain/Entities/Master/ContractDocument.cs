@@ -11,7 +11,7 @@ public partial class ContractDocument
 
     public string? TenantId { get; set; }
 
-    public long CustomerId { get; set; }
+    public long? CustomerId { get; set; }
 
     public long EmployeeId { get; set; }
 

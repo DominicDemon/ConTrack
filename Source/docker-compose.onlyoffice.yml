@@ -1,7 +1,7 @@
 # OnlyOffice Document Server for the Word template editor (SystemAdmin → Quản lý văn bản).
 #   docker compose -f docker-compose.onlyoffice.yml up -d
-# JWT_SECRET comes from Source/.env (gitignored): ONLYOFFICE_JWT_SECRET=... ; it must equal OnlyOffice:JwtSecret in the backend's
-# appsettings.Development.json (or the env var OnlyOffice__JwtSecret on a server).
+# Local development uses the same fallback secret as appsettings.Development.json.
+# Set ONLYOFFICE_JWT_SECRET in Source/.env when you need to override it.
 services:
   onlyoffice:
     image: onlyoffice/documentserver:latest
@@ -10,7 +10,7 @@ services:
       - "8080:80"
     environment:
       JWT_ENABLED: "true"
-      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Đặt ONLYOFFICE_JWT_SECRET trong Source/.env, trùng OnlyOffice:JwtSecret của backend}
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:-contrack-local-onlyoffice-dev-secret-change-for-deployment}
       # The backend runs on the host (a private address), which the server refuses to fetch from by default.
       ALLOW_PRIVATE_IP_ADDRESS: "true"
     extra_hosts:

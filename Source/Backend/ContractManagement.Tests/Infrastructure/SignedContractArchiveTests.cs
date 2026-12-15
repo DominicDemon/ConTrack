@@ -30,11 +30,12 @@ public sealed class SignedContractArchiveTests
         foreach (var row in page.Items.Where(row => !row.PaperSigned))
         {
             var doc = await db.ContractDocuments.AsNoTracking().SingleAsync(d => d.ContractDocumentId == row.DocumentId);
+            var customerId = doc.CustomerId ?? throw new InvalidOperationException("Signed contracts must have a customer.");
             var review = await db.ContractReviewRequests.AsNoTracking().FirstAsync(r => r.ContractDocumentId == row.DocumentId
-                && r.ContractVersionId == row.VersionId && r.CustomerId == doc.CustomerId);
-            Assert.True((await portal.Reviews(doc.CustomerId, default)).Single(r => r.Id == review.ContractReviewRequestId).IsSigned);
-            Assert.True((await portal.Review(doc.CustomerId, review.ContractReviewRequestId, default)).IsSigned);
-            var expected = SHA256.HashData(await service.PortalFinalDocument(doc.CustomerId, review.ContractReviewRequestId, default));
+                && r.ContractVersionId == row.VersionId && r.CustomerId == customerId);
+            Assert.True((await portal.Reviews(customerId, default)).Single(r => r.Id == review.ContractReviewRequestId).IsSigned);
+            Assert.True((await portal.Review(customerId, review.ContractReviewRequestId, default)).IsSigned);
+            var expected = SHA256.HashData(await service.PortalFinalDocument(customerId, review.ContractReviewRequestId, default));
             foreach (var user in new[] { office, director, Sale(doc.EmployeeId) })
             {
                 var bytes = await service.InternalFinalDocument(user, row.DocumentId, row.VersionId, default);

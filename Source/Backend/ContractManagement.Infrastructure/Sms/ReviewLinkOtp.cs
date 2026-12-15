@@ -7,7 +7,7 @@ using ContractManagement.Infrastructure.Persistence.Master;
 
 namespace ContractManagement.Infrastructure.Sms;
 
-/// <summary>Phone check, then a one-time code emailed to the contract's customer email, for the review link.</summary>
+/// <summary>Phone check, then a one-time code emailed to the customer's address associated with this review.</summary>
 // shortcut: challenges live in this process's memory, so a restart cancels pending codes; move to a table before running more than one API instance.
 public sealed class ReviewLinkOtp(IMemoryCache cache, ICustomerOtpMail mail, IConfiguration config, IHostEnvironment environment)
 {
@@ -25,7 +25,7 @@ public sealed class ReviewLinkOtp(IMemoryCache cache, ICustomerOtpMail mail, ICo
         if (PhoneNumber.Normalize(phone) != link.Phone)
         {
             Interlocked.Increment(ref failures.Value);
-            throw new InternalAppException(422, "Số điện thoại không khớp với số trong hợp đồng.");
+            throw new InternalAppException(422, "Số điện thoại không khớp với số đã đăng ký với công ty.");
         }
         CheckCooldown(link.ReviewId);
         var sends = cache.GetOrCreate($"otp-sends:{link.ReviewId}", e => { e.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1); return new Counter(); })!;

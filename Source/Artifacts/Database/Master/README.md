@@ -117,6 +117,9 @@ MASTER currently contains sensitive records for multiple business areas and has
 no database foreign keys. New endpoints must enforce authorization and data scope
 explicitly; entity mapping alone supplies neither.
 
+`026-remove-quotation-workflow.sql` retires the standalone quotation tables. Quotes now use Excel files saved as shared documents, versions, review links and comments. Run after backing up any quotation data that must be retained. It does not remove legacy `tbl_Quotation` tables.
+`027-quotation-draft-customer-optional.sql` makes the quotation document's customer optional for drafts and adds hidden internal document type 99 for Hành chính-managed Excel quotation templates. Run after `020-document-categories.sql` and before using the quotation-template screens.
+
 ## Verification
 
 From `Source/Backend`:

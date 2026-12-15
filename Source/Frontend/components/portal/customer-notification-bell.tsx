@@ -105,7 +105,7 @@ export function CustomerNotificationBell() {
       all.forEach(k => seen.current!.add(k));
       if (fresh.length) {
         const latest = fresh[0];
-        toast.info(latest.title, { description: latest.body, duration: 8000, action: { label: latest.ticket ? "Xem kết quả" : "Mở hợp đồng", onClick: () => void go(latest) } });
+        toast.info(latest.title, { description: latest.body, duration: 8000, action: { label: latest.ticket ? "Xem kết quả" : "Mở hồ sơ", onClick: () => void go(latest) } });
         const ticket = fresh.find(e => e.ticket)?.ticket;
         if (ticket && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("customer-support-ticket-updated", { detail: ticket }));
       }
@@ -157,7 +157,7 @@ export function CustomerNotificationBell() {
             <CheckCheck className="mr-1 size-3.5" />Đánh dấu đã đọc</Button>}
         </div>
         <div className="flex gap-1 border-b px-3 py-2" role="tablist" aria-label="Lọc thông báo">
-          {([["all", "Tất cả"], ["contract", "Hợp đồng"], ["support", "Hỗ trợ"]] as ["all" | Kind, string][]).map(([value, label]) => {
+          {([["all", "Tất cả"], ["contract", "Hồ sơ"], ["support", "Hỗ trợ"]] as ["all" | Kind, string][]).map(([value, label]) => {
             const n = value === "all" ? unread : count(value);
             return <button key={value} type="button" role="tab" aria-selected={filter === value} onClick={() => setFilter(value)}
               className={cn("rounded-full px-3 py-1 text-xs font-medium transition-colors", filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent")}>
@@ -186,7 +186,7 @@ export function CustomerNotificationBell() {
                 </div>
                 <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">{entry.body}</p>
                 <div className="flex items-center gap-1.5 pt-0.5">
-                  <span className="text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{support ? entry.tag || "Hỗ trợ" : "Hợp đồng"}</span>
+                  <span className="text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{support ? entry.tag || "Hỗ trợ" : entry.notice?.code === "NEW_QUOTATION" ? "Báo giá" : "Hồ sơ"}</span>
                   <span className="text-[10px] text-muted-foreground ml-auto">
                     {new Date(entry.at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
@@ -196,7 +196,7 @@ export function CustomerNotificationBell() {
         </div>
 
         <div className="grid grid-cols-2 border-t text-center text-xs font-semibold text-primary">
-          <Link href="/portal/contracts" onClick={() => setOpen(false)} className="px-4 py-2.5 hover:bg-accent transition-colors">Hợp đồng của bạn</Link>
+          <Link href="/portal/contracts" onClick={() => setOpen(false)} className="px-4 py-2.5 hover:bg-accent transition-colors">Hồ sơ của bạn</Link>
           <Link href="/portal/support" onClick={() => setOpen(false)} className="border-l px-4 py-2.5 hover:bg-accent transition-colors">Yêu cầu hỗ trợ</Link>
         </div>
       </PopoverContent>

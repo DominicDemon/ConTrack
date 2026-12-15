@@ -13,12 +13,21 @@ public static class CustomerOtpEmailTemplate
     public const string Subject = "Mã xác thực truy cập hợp đồng điện tử";
     public const string LogoContentId = "dtc-customer-otp-logo";
 
+    public static string SubjectFor(string itemLabel) =>
+        itemLabel == "hợp đồng điện tử" ? Subject : $"Mã xác thực truy cập {itemLabel}";
+
     /// <summary>
     /// Builds a modern, responsive HTML email body.
     /// </summary>
-    public static string BuildBody(string otp, DateTime expiresAt)
+    public static string BuildBody(string otp, DateTime expiresAt) => BuildBody(otp, expiresAt, "hợp đồng điện tử");
+
+    public static string BuildBody(string otp, DateTime expiresAt, string itemLabel)
     {
         var safeOtp = WebUtility.HtmlEncode(otp);
+        var safeSubject = WebUtility.HtmlEncode(SubjectFor(itemLabel));
+        var safeItemLabel = WebUtility.HtmlEncode(itemLabel);
+        var headerLabel = itemLabel == "hợp đồng điện tử" ? "HỢP ĐỒNG" : itemLabel.ToUpperInvariant();
+        var safeHeaderLabel = WebUtility.HtmlEncode(headerLabel);
         var vnTime = expiresAt.AddHours(7).ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
         var utcTime = expiresAt.ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
         var year = DateTime.UtcNow.Year;
@@ -29,7 +38,7 @@ public static class CustomerOtpEmailTemplate
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title>{{Subject}}</title>
+              <title>{{safeSubject}}</title>
               <style>
                 body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
                 table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
@@ -47,7 +56,7 @@ public static class CustomerOtpEmailTemplate
                         <td style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); padding: 36px 28px; text-align: center;">
                           <img src="cid:{{LogoContentId}}" width="72" height="72" alt="{{ApplicationBranding.HtmlName}}" style="display: inline-block; width: 72px; height: 72px; object-fit: contain; margin-bottom: 14px; border: 0; outline: none; text-decoration: none;">
                           <h1 style="margin: 0; font-size: 20px; font-weight: 700; color: #ffffff; letter-spacing: 0.5px; text-transform: uppercase;">
-                            XÁC THỰC TRUY CẬP HỢP ĐỒNG
+                            XÁC THỰC TRUY CẬP {{safeHeaderLabel}}
                           </h1>
                           <p style="margin: 8px 0 0 0; font-size: 13px; color: #93c5fd; font-weight: 400;">
                             Hệ thống Quản lý &amp; Số hóa Hợp đồng Điện tử
@@ -62,7 +71,7 @@ public static class CustomerOtpEmailTemplate
                             Xin chào <strong>Quý khách</strong>,
                           </p>
                           <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
-                            Bạn vừa thực hiện yêu cầu lấy mã xác thực OTP để đăng nhập và xem chi tiết hợp đồng điện tử. Vui lòng sử dụng mã bên dưới để hoàn tất xác thực:
+                            Bạn vừa thực hiện yêu cầu lấy mã xác thực OTP để xem chi tiết {{safeItemLabel}}. Vui lòng sử dụng mã bên dưới để hoàn tất xác thực:
                           </p>
 
                           <!-- OTP Display Box -->
@@ -122,18 +131,22 @@ public static class CustomerOtpEmailTemplate
     /// <summary>
     /// Builds a fallback plain-text email body.
     /// </summary>
-    public static string BuildPlainTextBody(string otp, DateTime expiresAt)
+    public static string BuildPlainTextBody(string otp, DateTime expiresAt) => BuildPlainTextBody(otp, expiresAt, "hợp đồng điện tử");
+
+    public static string BuildPlainTextBody(string otp, DateTime expiresAt, string itemLabel)
     {
         var vnTime = expiresAt.AddHours(7).ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
         var utcTime = expiresAt.ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var title = itemLabel == "hợp đồng điện tử" ? "HỢP ĐỒNG ĐIỆN TỬ" : itemLabel.ToUpperInvariant();
 
         return $"""
-            XÁC THỰC TRUY CẬP HỢP ĐỒNG ĐIỆN TỬ
+            XÁC THỰC TRUY CẬP {title}
             {ApplicationBranding.Name} — Hệ thống Quản lý & Số hóa Hợp đồng
 
             Xin chào Quý khách,
 
             Mã xác thực OTP của bạn là: {otp}
+            Dùng mã này để xác thực và xem {itemLabel}.
 
             Mã có hiệu lực trong vòng 5 phút (hết hạn lúc {vnTime} GMT+7 / {utcTime} UTC).
 

@@ -84,7 +84,7 @@ public sealed record CustomerLoginInput(string? Phone, string? Password);
 public sealed record CustomerChangePasswordInput(string? CurrentPassword, string? NewPassword);
 public sealed record CustomerRespondInput(string? Decision, string? Note, string? DocumentHash, string? RowVersion);
 public sealed record ReviewLinkInput(string? Token, string? Phone = null, string? Otp = null);
-public sealed record ReviewLinkAccess(long LinkId, long ReviewId, long CustomerId, string Phone, DateTime ExpiresAt);
+public sealed record ReviewLinkAccess(long LinkId, long ReviewId, long CustomerId, string Phone, DateTime ExpiresAt, bool IsQuotation = false);
 
 public interface ICustomerPortalRepository
 {

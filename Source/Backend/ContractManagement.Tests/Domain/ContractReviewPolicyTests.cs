@@ -103,6 +103,34 @@ public class ContractReviewPolicyTests
     [Fact]
     public void MasksPhone() => Assert.Equal("090****484", PhoneNumber.Mask("0901234484"));
 
+    [Theory]
+    [InlineData("sales@example.com", true)]
+    [InlineData("not-an-email", false)]
+    [InlineData(" sales@example.com ", true)]
+    [InlineData(null, false)]
+    public void ValidatesCustomerEmailForQuotationDelivery(string? email, bool expected) =>
+        Assert.Equal(expected, ReviewLink.IsValidEmailAddress(email));
+
+    [Fact]
+    public void QuotationReviewLinkExpiryIsCappedAtThirtyDays()
+    {
+        var now = new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+
+        QuotationReviewLinkPolicy.ValidateExpiry(now.AddDays(30), now);
+
+        Assert.Throws<ArgumentException>(() => QuotationReviewLinkPolicy.ValidateExpiry(now.AddDays(30).AddSeconds(1), now));
+    }
+
+    [Theory]
+    [InlineData(S.Sent, true, true, true)]
+    [InlineData(S.Viewed, true, true, true)]
+    [InlineData(S.Approved, true, true, false)]
+    [InlineData(S.Sent, false, true, false)]
+    [InlineData(S.Sent, true, false, false)]
+    public void QuotationLinkCanOnlyBeResentForTheOpenLatestVersion(
+        string status, bool isLatestReview, bool isCurrentVersion, bool allowed) =>
+        Assert.Equal(allowed, QuotationReviewLinkPolicy.CanResend(status, isLatestReview, isCurrentVersion) is null);
+
     [Fact]
     public void TemporaryPasswordsAreUnambiguousMixedAndRandom()
     {

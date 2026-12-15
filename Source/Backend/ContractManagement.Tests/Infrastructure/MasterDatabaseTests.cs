@@ -19,7 +19,8 @@ public class MasterDatabaseTests
         Assert.Equal(81, entities.Count); // +2: CUSTOMER_ENCRYPTION_KEY, CUSTOMER_FILE_KEY (017), +1 DOCUMENT_CATEGORY (020), +1 CONTRACT_FORMAT_SETTING (021), +2 CUSTOMER_VAULT_FILE, CUSTOMER_VAULT_KEYWORD (022), +2 SCAN_LABEL, SCAN_LABEL_FILE (024)
         Assert.Equal(901, entities.Sum(entity => entity.GetProperties().Count())); // +1 (016), +14 (017), +1 (019), +17 (020), +4 (021), +13 (022), +6 (023), +1 (023 template print format), +9 (024 scan labels), +2 (026 number_code, counter document_type)
         Assert.All(entities, entity => Assert.NotNull(entity.FindPrimaryKey()));
-        Assert.Empty(entities.SelectMany(entity => entity.GetForeignKeys()));
+        var foreignKeys = entities.SelectMany(entity => entity.GetForeignKeys()).ToArray();
+        Assert.Empty(foreignKeys);
         Assert.Equal(new[] { "EmployeeId", "DepartmentId" },
             db.Model.FindEntityType(typeof(EmployeeDepartment))!.FindPrimaryKey()!
                 .Properties.Select(property => property.Name));

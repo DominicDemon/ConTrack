@@ -8,7 +8,6 @@ export const RBAC_PERMISSIONS = {
   catalogManage: "catalog.manage",
   customerLookup: "customer.lookup",
   customerManage: "customer.manage",
-  quotationManage: "quotation.manage",
   contractCreate: "contract.create",
   contractReadOwn: "contract.read.own",
   contractReadTenant: "contract.read.tenant",

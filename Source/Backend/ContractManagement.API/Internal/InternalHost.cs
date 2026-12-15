@@ -51,6 +51,7 @@ public static class InternalHost
         builder.Services.AddScoped<IInternalRepository>(services => services.GetRequiredService<InternalRepository>());
         builder.Services.AddScoped<InternalDraftService>();
         builder.Services.AddScoped<IInternalTemplateImport, InternalTemplateImport>();
+        builder.Services.AddScoped<OnlyOfficeConverter>();
         builder.Services.AddScoped<InternalWordDocument>();
         builder.Services.AddScoped<InternalWordTemplates>();
         builder.Services.AddScoped<InternalApprovalService>();
@@ -174,6 +175,12 @@ public static class InternalHost
         app.UseWhen(IsCustomer, b => b.UseSession(customerSession));
         app.UseWhen(c => !IsCustomer(c), b => b.UseSession());
         app.UseRateLimiter();
+        app.MapGet("/health/onlyoffice", async (IConfiguration settings, IHttpClientFactory http, CancellationToken ct) =>
+        {
+            try { if ((await http.CreateClient(OnlyOfficeConverter.Client).GetStringAsync(OnlyOfficeConverter.ServerUrl(settings) + "/healthcheck", ct)).Trim() == "true") return Results.Ok(new { status = "Ready" }); }
+            catch (Exception e) when (e is HttpRequestException or InternalAppException) { }
+            return Results.Json(new { status = "Unavailable" }, statusCode: 503);
+        });
         app.MapGet("/health/master", async (MasterDbContext db, CancellationToken ct) =>
         {
             await db.ContractDocuments.AsNoTracking().Take(1).ToListAsync(ct);

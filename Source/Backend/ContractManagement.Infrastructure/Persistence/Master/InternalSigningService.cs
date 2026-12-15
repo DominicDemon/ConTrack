@@ -278,17 +278,31 @@ public sealed class InternalSigningService(
 
     private static IEnumerable<(TextBounds Bounds, int Start, int End)> AllSequences(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, string[] expected)
     {
-        if (expected.Length == 0) yield break;
-        for (var start = 0; start + expected.Length <= words.Count; start++)
+        for (var start = 0; start < words.Count; start++)
+            if (MatchEnd(words, start, expected) is { } end) yield return (Bounds(words, start, end), start, end);
+    }
+
+    // Where the expected text starting at this word ends (exclusive), or null. The letters are compared, not the split into words:
+    // a PDF made by OnlyOffice has no space characters, so two words printed close together may be read as one.
+    private static int? MatchEnd(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, int start, string[] expected)
+    {
+        var text = string.Concat(expected);
+        var matched = 0;
+        for (var index = start; index < words.Count; index++)
         {
-            var matches = true;
-            for (var offset = 0; offset < expected.Length && matches; offset++)
-                matches = NormalizeToken(words[start + offset].Text) == expected[offset];
-            if (!matches) continue;
-            var selected = words.Skip(start).Take(expected.Length).ToList();
-            yield return (new(selected.Min(w => w.BoundingBox.Left), selected.Min(w => w.BoundingBox.Bottom),
-                selected.Max(w => w.BoundingBox.Right), selected.Max(w => w.BoundingBox.Top)), start, start + expected.Length);
+            var token = NormalizeToken(words[index].Text);
+            if (token.Length == 0 || string.CompareOrdinal(text, matched, token, 0, token.Length) != 0) return null;
+            matched += token.Length;
+            if (matched == text.Length) return index + 1;
         }
+        return null;
+    }
+
+    private static TextBounds Bounds(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, int start, int end)
+    {
+        var selected = words.Skip(start).Take(end - start).ToList();
+        return new(selected.Min(w => w.BoundingBox.Left), selected.Min(w => w.BoundingBox.Bottom),
+            selected.Max(w => w.BoundingBox.Right), selected.Max(w => w.BoundingBox.Top));
     }
 
     // Under the label: a line or two ("(Ký, ghi rõ họ tên)"), the space left to sign, then the signer's name. The signature goes
@@ -329,19 +343,8 @@ public sealed class InternalSigningService(
 
     private static TextBounds? FindSequence(IReadOnlyList<UglyToad.PdfPig.Content.Word> words, string[] expected)
     {
-        if (expected.Length == 0) return null;
-        for (var start = words.Count - expected.Length; start >= 0; start--)
-        {
-            var matches = true;
-            for (var offset = 0; offset < expected.Length; offset++)
-            {
-                if (NormalizeToken(words[start + offset].Text) != expected[offset]) { matches = false; break; }
-            }
-            if (!matches) continue;
-            var selected = words.Skip(start).Take(expected.Length).ToList();
-            return new(selected.Min(w => w.BoundingBox.Left), selected.Min(w => w.BoundingBox.Bottom),
-                selected.Max(w => w.BoundingBox.Right), selected.Max(w => w.BoundingBox.Top));
-        }
+        for (var start = words.Count - 1; start >= 0; start--)
+            if (MatchEnd(words, start, expected) is { } end) return Bounds(words, start, end);
         return null;
     }
 

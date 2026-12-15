@@ -1,8 +1,6 @@
-using System.Buffers.Text;
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using ContractManagement.Application.Features.Internal;
+using ContractManagement.Infrastructure.Persistence.Master;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace ContractManagement.API.Internal;
@@ -19,7 +17,7 @@ public static class OnlyOfficeEndpoints
     private const int MaxBytes = 20 * 1024 * 1024;
 
     public static void Register(IServiceCollection services) =>
-        services.AddHttpClient("OnlyOffice", h => h.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(OnlyOfficeConverter.Client, h => h.Timeout = TimeSpan.FromSeconds(90));
 
     /// <param name="api">Anonymous group the Document Server calls.</param>
     /// <param name="editors">Group already limited to who writes templates or contract drafts.</param>
@@ -31,7 +29,7 @@ public static class OnlyOfficeEndpoints
 
         // shortcut: files live in this process's memory, so one backend instance only; move to shared storage when scaled out.
         api.MapGet("/onlyoffice/files/{key}", (string key, IMemoryCache cache) =>
-            cache.TryGetValue("onlyoffice:" + key, out byte[]? bytes) && bytes is not null
+            cache.TryGetValue(OnlyOfficeConverter.CachePrefix + key, out byte[]? bytes) && bytes is not null
                 ? Results.File(bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                 : Results.NotFound());
         // Edits are read back with downloadAs, so the save callback only has to acknowledge.
@@ -44,7 +42,7 @@ public static class OnlyOfficeEndpoints
             try { bytes = Convert.FromBase64String(input.Base64 ?? ""); } catch (FormatException) { throw new ArgumentException("File Word không hợp lệ."); }
             if (bytes.Length is 0 or > MaxBytes) throw new ArgumentException("File Word trống hoặc quá 20 MB.");
             var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-            cache.Set("onlyoffice:" + key, bytes, TimeSpan.FromHours(8));
+            cache.Set(OnlyOfficeConverter.CachePrefix + key, bytes, TimeSpan.FromHours(8));
             var user = (InternalUser)c.Items[InternalHost.UserKey]!;
             var title = Path.GetFileNameWithoutExtension(input.FileName ?? "") is { Length: > 0 } name ? name + ".docx" : "mau-van-ban.docx";
             var config = new
@@ -69,7 +67,7 @@ public static class OnlyOfficeEndpoints
             // Only the Document Server's own links: anything else would let a caller make this server fetch arbitrary URLs.
             if (!Uri.TryCreate(input.Url, UriKind.Absolute, out var url) || !url.AbsoluteUri.StartsWith(publicUrl + "/", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Liên kết tải file không hợp lệ.");
-            using var response = await http.CreateClient("OnlyOffice").GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.CreateClient(OnlyOfficeConverter.Client).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode) throw new InternalAppException(502, "Không lấy được file từ OnlyOffice.");
             if (response.Content.Headers.ContentLength > MaxBytes) throw new ArgumentException("File Word quá 20 MB.");
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -84,12 +82,5 @@ public static class OnlyOfficeEndpoints
         });
     }
 
-    /// <summary>HS256 JWT the Document Server requires for its editor config.</summary>
-    public static string Sign(object payload, string secret)
-    {
-        var head = Base64Url.EncodeToString("""{"alg":"HS256","typ":"JWT"}"""u8);
-        var body = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web));
-        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(head + "." + body));
-        return head + "." + body + "." + Base64Url.EncodeToString(signature);
-    }
+    public static string Sign(object payload, string secret) => OnlyOfficeConverter.Sign(payload, secret);
 }

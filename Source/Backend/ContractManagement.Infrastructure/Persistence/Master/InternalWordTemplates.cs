@@ -493,7 +493,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var filled = InternalWordDocument.Fill(bytes, values, preserveUnknown: template.ManualWordContent);
         if (!pdf) return FormatWord(filled, template, content.UseTimesNewRoman);
         // The print depends only on the placeholders the file uses: an edit to anything else reuses the last PDF of this
-        // template instead of starting LibreOffice (~2-3 s). One entry per template keeps memory bounded while typing.
+        // template instead of converting again. One entry per template keeps memory bounded while typing.
         var used = cache.GetOrCreate("word-placeholders:" + template.WordSha256, entry =>
         {
             entry.SlidingExpiration = TimeSpan.FromHours(1);

@@ -27,7 +27,7 @@ public class InternalWordSampleTests
         using var file = new FileStream(Path.Combine(root, "20140407-HDKT-DTC-BASAO.doc"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var data = new MemoryStream();
         await file.CopyToAsync(data);
-        var word = new InternalWordDocument(new ConfigurationBuilder().Build());
+        var word = new InternalWordDocument(LiveOnlyOffice.Converter());
         var source = await word.Normalize(new("BASAO.doc", Convert.ToBase64String(data.ToArray())), default);
         var blocks = InternalWordDocument.Blocks(source);
         var label = blocks.First(b => b.Text.Trim() == "Điện thoại");
@@ -53,7 +53,7 @@ public class InternalWordSampleTests
         var root = Environment.GetEnvironmentVariable("CONTRACK_WORD_SAMPLE_ROOT")!;
         await using var source = new FileStream(Path.Combine(root, "20140407-HDKT-DTC-BASAO.doc"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var data = new MemoryStream(); await source.CopyToAsync(data);
-        var word = new InternalWordDocument(new ConfigurationBuilder().Build());
+        var word = new InternalWordDocument(LiveOnlyOffice.Converter());
         var normalized = await word.Normalize(new("sample.doc", Convert.ToBase64String(data.ToArray())), default);
         var blocks = InternalWordDocument.Blocks(normalized);
         var details = InternalWordDetails.Extract(normalized, "BASAO");
@@ -95,7 +95,7 @@ public class InternalWordSampleTests
         await using var db = new MasterDbContext(options);
         var actor = await db.Employees.Where(e => e.EmployeeUsername == "sale.local").Select(e => e.EmployeeId).SingleAsync();
         var storage = new InternalTemplateStorage(Path.Combine(outputRoot, "storage"));
-        var word = new InternalWordDocument(new ConfigurationBuilder().Build());
+        var word = new InternalWordDocument(LiveOnlyOffice.Converter());
         var service = new InternalWordTemplates(db, storage, word, new EphemeralDataProtectionProvider(),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
         var files = Directory.GetFiles(sampleRoot, "20*.doc*").OrderBy(p => p).ToList();

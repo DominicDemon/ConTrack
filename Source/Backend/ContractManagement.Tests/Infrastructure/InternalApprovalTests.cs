@@ -38,7 +38,7 @@ public class InternalApprovalTests
         await using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseSqlServer(connection).Options);
         var storage = new InternalTemplateStorage(Path.Combine(Path.GetTempPath(), "contrack-approval-tests"));
         var repository = new InternalRepository(db, storage);
-        var word = new InternalWordTemplates(db, storage, new InternalWordDocument(new ConfigurationBuilder().Build()), new EphemeralDataProtectionProvider());
+        var word = new InternalWordTemplates(db, storage, new InternalWordDocument(LiveOnlyOffice.Converter()), new EphemeralDataProtectionProvider());
         var approvals = new InternalApprovalService(db, word);
         var progress = new ContractProgressService(db);
         var employee = await db.Employees.Where(e => e.EmployeeStatus == "ACTIVE").Select(e => e.EmployeeId).FirstAsync();
@@ -76,10 +76,10 @@ public class InternalApprovalTests
         }
         DraftValidation.Prepare(content, template);
         var draft = await repository.Save(null, new(content, null, null), sale, default);
-        if (useBusinessRule) Assert.Matches("^" + prefix + @"-KD-\d{6}-000001$", draft.Code);
+        if (useBusinessRule) Assert.Matches("^" + prefix + @"-KD-\d{6}-01$", draft.Code);
         else if (await new ContractNumberRules(db).Read(0, default) is { } provider)
             Assert.Matches("^" + provider.CompanyCode + "-" + provider.TypeCode + (provider.IncludeDay ? @"-\d{8}" : @"-\d{6}") + @"-\d{6,}$", draft.Code);
-        else Assert.Matches(@"^HD-\d{8}-\d{6,}$", draft.Code);
+        else Assert.Matches(@"^DTC-[A-Z]+-\d{8}-\d{2,}$", draft.Code);
         Assert.Equal(draft.Code, draft.Content.ContractNumber);
         Assert.True(draft.Content.UseTimesNewRoman);
         async Task<ApprovalAction> Input(string? note = null)
@@ -107,7 +107,7 @@ public class InternalApprovalTests
         async Task<int> ConcurrentApprove()
         {
             await using var otherDb = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseSqlServer(connection).Options);
-            var otherWord = new InternalWordTemplates(otherDb, storage, new InternalWordDocument(new ConfigurationBuilder().Build()), new EphemeralDataProtectionProvider());
+            var otherWord = new InternalWordTemplates(otherDb, storage, new InternalWordDocument(LiveOnlyOffice.Converter()), new EphemeralDataProtectionProvider());
             try { await new InternalApprovalService(otherDb, otherWord).Act(draft.Id, "approve", request, office, default); return 200; }
             catch (InternalAppException e) { return e.Status; }
         }

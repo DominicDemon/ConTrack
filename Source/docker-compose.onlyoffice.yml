@@ -1,4 +1,5 @@
-# OnlyOffice Document Server for the Word template editor (SystemAdmin → Quản lý văn bản).
+# OnlyOffice Document Server for the Word template editor (SystemAdmin → Quản lý văn bản). It also converts .doc uploads
+# and makes every PDF of the Internal mode (preview, print, signing): without it those answer 503.
 #   docker compose -f docker-compose.onlyoffice.yml up -d
 # JWT_SECRET comes from Source/.env (gitignored): ONLYOFFICE_JWT_SECRET=... ; it must equal OnlyOffice:JwtSecret in the backend's
 # appsettings.Development.json (or the env var OnlyOffice__JwtSecret on a server).

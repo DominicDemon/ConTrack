@@ -31,7 +31,7 @@ public class DirectorRenewalTests
         var connection = Environment.GetEnvironmentVariable("CONTRACK_MASTER_TEST_CONNECTION")!;
         await using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseSqlServer(connection).Options);
         var storage = new InternalTemplateStorage(Path.Combine(Path.GetTempPath(), "contrack-renewal-tests"));
-        var word = new InternalWordTemplates(db, storage, new InternalWordDocument(new ConfigurationBuilder().Build()), new EphemeralDataProtectionProvider());
+        var word = new InternalWordTemplates(db, storage, new InternalWordDocument(LiveOnlyOffice.Converter()), new EphemeralDataProtectionProvider());
         var repository = new InternalRepository(db, storage, word);
         var drafts = new InternalDraftService(repository);
         var approvals = new InternalApprovalService(db, word);

@@ -10,6 +10,7 @@ import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import { dateTime, internalApi, money } from "@/services/internal-api";
 import { useInternalUser } from "@/components/internal/internal-shell";
+import { dayText, HandoverForm, PaymentStateBadge } from "@/components/internal/payment-state";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
 
 type Entry = {
@@ -19,7 +20,8 @@ type Entry = {
   payment: { total: number; paid: number; paidInstallment: number | null };
 };
 type Page = { items: Entry[]; hasMore: boolean; total: number };
-type Installment = { id: string; title: string; amount: number; dueDate: string | null; paid: boolean; paidAt: string | null };
+type Installment = { id: string; title: string; amount: number; dueDate: string | null; paid: boolean; paidAt: string | null;
+  state: string; daysOverdue: number; fromHandover: boolean; handoverDate: string | null };
 
 function paymentLabel(payment: Entry["payment"]) {
   const { total, paid, paidInstallment } = payment;
@@ -55,8 +57,10 @@ function PaymentDialog({ entry, close, onSaved }: { entry: Entry; close: () => v
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  const needsHandover = !!items?.some(row => row.fromHandover);
+  const handoverDate = items?.find(row => row.handoverDate)?.handoverDate ?? null;
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-    <DialogContent>
+    <DialogContent className="max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>Kiểm tra thanh toán</DialogTitle>
         <DialogDescription>{entry.code} · Phiên bản {entry.versionNo}</DialogDescription>
       </DialogHeader>
@@ -69,12 +73,15 @@ function PaymentDialog({ entry, close, onSaved }: { entry: Entry; close: () => v
         {items.map((row, index) => <label key={row.id} className={ui.card}>
           <input type="radio" name="payment-installment" disabled={row.paid}
             checked={selected === row.id} onChange={() => setSelected(row.id)}/> <strong>{row.title || `Đợt ${index + 1}`}</strong>
-          <p>{money(row.amount)} ₫ · Hạn {row.dueDate ? row.dueDate.split("-").reverse().join("/") : "chưa xác định"}</p>
-          <p>{row.paid ? `Đã thanh toán${row.paidAt ? ` · ${dateTime(row.paidAt)}` : ""}` : "Chưa thanh toán"}</p>
+          <p>{money(row.amount)} ₫ · Hạn {row.dueDate ? dayText(row.dueDate) : "chưa xác định"}</p>
+          <p><PaymentStateBadge state={row.state} daysOverdue={row.daysOverdue}/>{row.paid && row.paidAt && ` ${dateTime(row.paidAt)}`}</p>
         </label>)}
       </fieldset>}
       {!!items?.some(row => !row.paid) && <button type="button" disabled={!selected || busy} className={ui.primaryButton}
         onClick={() => void confirm()}>{busy ? "Đang xác nhận…" : "Xác nhận và báo Sale"}</button>}
+      {needsHandover && <div className="grid gap-2 border-t border-border pt-3"><p>Ngày bàn giao/nghiệm thu: <strong>{handoverDate ? dayText(handoverDate) : "chưa ghi nhận"}</strong></p>
+        <HandoverForm documentId={entry.documentId} versionId={entry.versionId} current={handoverDate} onSaved={async () => {
+          setNotice(""); setItems(await internalApi<Installment[]>(path)); setNotice("Đã lưu ngày bàn giao và tính lại hạn thanh toán."); }}/></div>}
     </DialogContent>
   </Dialog>;
 }

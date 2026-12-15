@@ -11,7 +11,15 @@ public sealed record SignedContractEntry(long DocumentId, long VersionId, string
     public bool PaperSigned { get; init; }
 }
 public sealed record SignedPaymentSummary(int Total, int Paid, int? PaidInstallment);
-public sealed record SignedPaymentInstallment(long Id, string Title, decimal Amount, DateOnly? DueDate, bool Paid, DateTime? PaidAt);
+public sealed record SignedPaymentInstallment(long Id, string Title, decimal Amount, DateOnly? DueDate, bool Paid, DateTime? PaidAt)
+{
+    /// <summary>PAID, OVERDUE, DUE_SOON, WAITING_HANDOVER, NOT_DUE or NO_DATE, as of today in Vietnam.</summary>
+    public string State { get; init; } = "";
+    public int DaysOverdue { get; init; }
+    /// <summary>Counted from the handover date; <see cref="HandoverDate"/> is that date once recorded.</summary>
+    public bool FromHandover { get; init; }
+    public DateOnly? HandoverDate { get; init; }
+}
 public sealed record SignedContractPage(List<SignedContractEntry> Items, bool HasMore, int Total = 0);
 
 public interface ICustomerSigningService

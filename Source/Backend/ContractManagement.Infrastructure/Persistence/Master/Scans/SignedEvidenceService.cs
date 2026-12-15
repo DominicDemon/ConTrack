@@ -394,6 +394,7 @@ public sealed class SignedEvidenceService(
                 var version = await db.ContractVersions.SingleAsync(
                     candidate => candidate.ContractVersionId == row.VersionId, cancellationToken);
                 version.ContractVersionSigndate = row.Evidence.ContractSignedEvidenceSigndate.ToDateTime(TimeOnly.MinValue);
+                await PaymentDueDates.OnSigned(db, row.DocumentId, row.VersionId, version.ContractVersionSigndate.Value, now, cancellationToken);
                 if (!version.ContractVersionIslocked)
                 {
                     version.ContractVersionIslocked = true;

@@ -195,10 +195,18 @@ public sealed class CustomerSigningService(
     public async Task<List<SignedPaymentInstallment>> SignedPayments(InternalUser user, long documentId, long versionId, CancellationToken ct)
     {
         await RequireSignedVersion(user, documentId, versionId, ct);
-        return await PaymentSchedule(documentId, versionId).AsNoTracking().OrderBy(m => m.ContractPaymentMilestoneDisplayorder)
-            .ThenBy(m => m.ContractPaymentMilestoneId).Select(m => new SignedPaymentInstallment(m.ContractPaymentMilestoneId,
-                m.ContractPaymentMilestoneTitlevi, m.ContractPaymentMilestoneAmount, m.ContractPaymentMilestoneDuedate,
-                m.ContractPaymentMilestonePaymentstatus == Paid, m.ContractPaymentMilestonePaidat)).ToListAsync(ct);
+        var today = PaymentDueDates.VietnamDay(DateTime.UtcNow);
+        return (await PaymentSchedule(documentId, versionId).AsNoTracking().OrderBy(m => m.ContractPaymentMilestoneDisplayorder)
+            .ThenBy(m => m.ContractPaymentMilestoneId).ToListAsync(ct)).Select(m =>
+            {
+                var paid = m.ContractPaymentMilestonePaymentstatus == Paid;
+                var fromHandover = m.ContractPaymentMilestoneDueanchor == PaymentDueDates.Handover;
+                var state = PaymentDueDates.State(paid, m.ContractPaymentMilestoneDueanchor, m.ContractPaymentMilestoneDuedate, today);
+                return new SignedPaymentInstallment(m.ContractPaymentMilestoneId, m.ContractPaymentMilestoneTitlevi, m.ContractPaymentMilestoneAmount,
+                    m.ContractPaymentMilestoneDuedate, paid, m.ContractPaymentMilestonePaidat)
+                { State = state, DaysOverdue = PaymentDueDates.DaysOverdue(state, m.ContractPaymentMilestoneDuedate, today),
+                    FromHandover = fromHandover, HandoverDate = fromHandover ? m.ContractPaymentMilestoneAnchordate : null };
+            }).ToList();
     }
 
     public async Task ConfirmSignedPayment(InternalUser user, long documentId, long versionId, long installmentId, CancellationToken ct)
@@ -271,6 +279,7 @@ public sealed class CustomerSigningService(
                 document.ContractDocumentStatus = ContractDocumentStatus.Signed;
                 document.UpdatedDate = now;
                 version.ContractVersionSigndate = now;
+                await PaymentDueDates.OnSigned(db, document.ContractDocumentId, version.ContractVersionId, now, now, ct);
                 link.RevokedAt = now;
                 link.ContractAccessLinkRevocationReason = "CUSTOMER_SIGNED";
                 ReviewData.Audit(db, "CUSTOMER_SIGNED_PDF", "CONTRACT_DOCUMENTS", document.ContractDocumentId, "CUSTOMER", customerId, now);

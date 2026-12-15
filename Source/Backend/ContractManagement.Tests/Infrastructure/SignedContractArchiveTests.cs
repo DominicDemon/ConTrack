@@ -217,6 +217,24 @@ public sealed class SignedContractArchiveTests
             var notices = db.Notifications.Where(n => n.NotificationSubjectid == id && n.NotificationEventcode == "SIGNED_PAYMENT_CONFIRMED");
             Assert.Equal(3, await notices.CountAsync());
             Assert.Equal(3, await db.NotificationRecipients.CountAsync(r => r.EmployeeId == seller && notices.Any(n => n.NotificationId == r.NotificationId)));
+
+            // Theo dõi sau ký on the same contract: the last signed version, its handover date and due dates.
+            var accepted = Assert.Single(await Plan(empty, 1));
+            await db.ContractPaymentMilestones.Where(m => m.ContractPaymentMilestoneId == accepted).ExecuteUpdateAsync(u => u
+                .SetProperty(m => m.ContractPaymentMilestoneDueanchor, 2).SetProperty(m => m.ContractPaymentMilestoneDueoffsetdays, 3));
+            var now = DateTime.UtcNow; var today = PaymentDueDates.VietnamDay(now);
+            async Task<AfterSigningRow> Row()
+            {
+                await using var session = new MasterDbContext(options);
+                return Assert.Single((await new ContractAfterSigningService(session).List(new(code, OwnerId: seller), sale, today, default)).Items);
+            }
+            var waiting = await Row();
+            Assert.Equal((empty, "WAITING_HANDOVER", today), (waiting.VersionId, waiting.State, waiting.SignedOn));
+            await new ContractAfterSigningService(db).RecordHandover(office, id, empty, new(today, "Biên bản"), now, default);
+            var delivered = await Row();
+            Assert.Equal(("DUE_SOON", today, today.AddDays(3)), (delivered.State, delivered.HandoverOn, delivered.Next!.DueDate));
+            Assert.Equal("Biên bản", Assert.Single(delivered.HandoverChanges).Note);
+            Assert.Equal(today, Assert.Single(await service.SignedPayments(sale, id, empty, default)).HandoverDate);
         }
         finally
         {
@@ -229,6 +247,8 @@ public sealed class SignedContractArchiveTests
             await milestones.ExecuteDeleteAsync();
             await db.ContractTerms.Where(t => t.ContractDocumentId == id).ExecuteDeleteAsync();
             await db.ContractElectronicSignatures.Where(s => s.ContractDocumentId == id).ExecuteDeleteAsync();
+            var versionKeys = (await db.ContractVersions.Where(v => v.ContractDocumentId == id).Select(v => v.ContractVersionId).ToListAsync()).Select(v => v.ToString()).ToList();
+            await db.AuditLogs.Where(a => a.EntityName == "CONTRACT_VERSION" && versionKeys.Contains(a.EntityId)).ExecuteDeleteAsync();
             await db.ContractVersions.Where(v => v.ContractDocumentId == id).ExecuteDeleteAsync();
             await db.ContractDocuments.Where(d => d.ContractDocumentId == id).ExecuteDeleteAsync();
         }

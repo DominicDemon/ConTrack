@@ -10,7 +10,7 @@ namespace ContractManagement.Tests.Infrastructure;
 public sealed class SigningSlotsTests
 {
     // A contract with its appendix 1 in the same file: page 1 ends the contract, page 2 the appendix, each with a signature block.
-    private static byte[] ContractWithAppendix(bool appendixBlock = true)
+    private static byte[] ContractWithAppendix(bool appendixBlock = true, string customerLabel = "ĐẠI DIỆN BÊN A")
     {
         RuntimeHelpers.RunClassConstructor(typeof(InternalSigningService).TypeHandle);
         using var document = new PdfDocument();
@@ -19,7 +19,7 @@ public sealed class SigningSlotsTests
         void Text(XGraphics g, string text, double x, double y, XFont f) => g.DrawString(text, f, XBrushes.Black, x, y);
         void Block(XGraphics g)
         {
-            Text(g, "ĐẠI DIỆN BÊN A", 70, 600, bold); Text(g, "ĐẠI DIỆN BÊN B", 370, 600, bold);
+            Text(g, customerLabel, 70, 600, bold); Text(g, "ĐẠI DIỆN BÊN B", 370, 600, bold);
             Text(g, "(Ký, ghi rõ họ tên)", 75, 616, font); Text(g, "(Ký, ghi rõ họ tên)", 375, 616, font);
             Text(g, "Trần Thị Bình", 80, 700, bold); Text(g, "Nguyễn Văn An", 380, 700, bold);
         }
@@ -68,6 +68,17 @@ public sealed class SigningSlotsTests
 
         Assert.Equal(2, customer.Count);
         Assert.InRange(customer[1].X + customer[1].Width / 2, 80, 200);
+    }
+
+    [Fact]
+    public void A_label_read_without_its_spaces_is_still_found()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        // OnlyOffice writes no space characters, so the words of a label may be read as one.
+        var customer = InternalSigningService.SigningSlots(ContractWithAppendix(customerLabel: "ĐẠIDIỆN BÊN A"), InternalSigningService.CustomerLabel, Stored with { X = 40 });
+
+        Assert.Equal([2, 1], customer.Select(s => s.PageNumber));
     }
 
     [Fact]

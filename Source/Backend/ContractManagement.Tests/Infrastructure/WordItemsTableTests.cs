@@ -249,7 +249,7 @@ public class WordItemsTableTests
     public async Task An_uploaded_docx_comes_back_byte_for_byte_so_a_stored_template_keeps_its_hash()
     {
         var docx = LibreOfficeParagraph("LibreOffice/26.8.2.2$Windows_X86_64");
-        var normalized = await new InternalWordDocument(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build())
+        var normalized = await new InternalWordDocument(null!)
             .Normalize(new("mau.docx", Convert.ToBase64String(docx)), default);
 
         Assert.Equal(docx, normalized);

@@ -86,7 +86,7 @@ export default function ProgressList() {
       <div className={s.tableWrap}><table aria-label="Danh sách hợp đồng theo thời hạn" className={s.table}>
         <thead><tr><th>Hợp đồng</th><th>Phụ trách</th><th>Ngày hết hạn</th><th>Thời hạn</th>{expiryOnly && <th className="text-right">Thao tác</th>}</tr></thead>
         <tbody>{items.slice((current - 1) * 10, current * 10).map(c => <tr key={`${c.kind}-${c.id}`}>
-          <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/signed?documentId=${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
+          <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/after-signing?documentId=${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
           <td>{c.employeeName || "—"}</td>
           <td className="whitespace-nowrap tabular-nums">{c.expireDate.split("-").reverse().join("/")}</td>
           <td><span className={`${s.badge} ${c.daysLeft < 0 ? "bg-destructive/10 !text-destructive" : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>

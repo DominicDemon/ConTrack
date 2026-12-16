@@ -9,12 +9,12 @@ import type {
   ScanSearchQuery,
   ScanSearchResponse,
   SignedEvidenceApi,
+  PaperCopies,
   PaperStep,
   SignedEvidenceOverview,
   UploadSignedEvidenceInput,
   ScanEmailInput,
   ScanEmailJob,
-  ScanEmailHistoryItem,
 } from "./types";
 
 const fileNameFromDisposition = (header: unknown): string | null => {
@@ -48,6 +48,11 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
 
   async setPaperStep(documentId: string, step: PaperStep, done: boolean) {
     const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-steps`, { step, done });
+    return data;
+  },
+
+  async setPaperCopies(documentId: string, copies: PaperCopies) {
+    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-copies`, copies);
     return data;
   },
 
@@ -110,11 +115,6 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
     const { data } = await scanApi.post<ScanEmailJob>(`/signed-evidence/${evidenceId}/email`, input, {
       headers: keyHeader(fileKey),
     });
-    return data;
-  },
-
-  async emailHistory(): Promise<ScanEmailHistoryItem[]> {
-    const { data } = await scanApi.get<ScanEmailHistoryItem[]>("/scan-emails");
     return data;
   },
 

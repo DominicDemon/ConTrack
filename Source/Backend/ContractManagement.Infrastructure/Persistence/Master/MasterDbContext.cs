@@ -335,6 +335,13 @@ public partial class MasterDbContext : DbContext
 
             entity.HasIndex(e => e.ContractTemplateId, "IX_ContractDocuments_TemplateId");
 
+            entity.Property(e => e.PrintedCopies).HasColumnName("contract_printed_copies");
+            entity.Property(e => e.ExpectedReturnCopies).HasColumnName("contract_expected_return_copies");
+            entity.Property(e => e.SentCopies).HasColumnName("contract_sent_copies");
+            entity.Property(e => e.SentDate).HasColumnName("contract_sent_date");
+            entity.Property(e => e.ReturnedCopies).HasColumnName("contract_returned_copies");
+            entity.Property(e => e.ReturnedDate).HasColumnName("contract_returned_date");
+
             entity.Property(e => e.ContractDocumentId).HasColumnName("contract_document_id");
             entity.Property(e => e.ContractDocumentCode)
                 .HasMaxLength(50)

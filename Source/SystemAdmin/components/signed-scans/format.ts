@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { parseApiDate } from "@/lib/format-date-time";
 import type {
   ContractStatusKey,
+  PaperCopies,
   PersonRef,
   ScanKeywordJobStatus,
   ScanKeywordType,
@@ -45,6 +46,14 @@ export const EVIDENCE_STATUS_LABELS: Record<SignedEvidenceStatus, string> = {
   Rejected: "Không hợp lệ",
   Superseded: "Đã bị thay",
 };
+
+/** Computed from the totals, never stored. */
+export const paperCopyStatus = (copies: PaperCopies | null): StatusLabel =>
+  !copies ? { label: "Chưa theo dõi", tone: "neutral" }
+    : copies.sent === 0 ? { label: "Chưa gửi", tone: "neutral" }
+    : copies.returned >= copies.expectedReturn ? { label: "Hoàn tất", tone: "success" }
+    : copies.returned === 0 ? { label: "Chờ khách gửi lại", tone: "pending" }
+    : { label: "Nhận thiếu", tone: "danger" };
 
 export const KEYWORD_JOB_STATUS: Record<ScanKeywordJobStatus, StatusLabel> = {
   Pending: { label: "Chờ đọc", tone: "info" },

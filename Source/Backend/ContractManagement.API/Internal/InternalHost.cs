@@ -51,10 +51,12 @@ public static class InternalHost
         builder.Services.AddScoped<IInternalRepository>(services => services.GetRequiredService<InternalRepository>());
         builder.Services.AddScoped<InternalDraftService>();
         builder.Services.AddScoped<IInternalTemplateImport, InternalTemplateImport>();
+        builder.Services.AddScoped<OnlyOfficeConverter>();
         builder.Services.AddScoped<InternalWordDocument>();
         builder.Services.AddScoped<InternalWordTemplates>();
         builder.Services.AddScoped<InternalApprovalService>();
         builder.Services.AddScoped<ContractProgressService>();
+        builder.Services.AddScoped<ContractAfterSigningService>();
         builder.Services.AddScoped<IEmployeeAdmin, EmployeeAdminRepository>();
         builder.Services.AddScoped<EmployeeProfileService>();
         builder.Services.AddSingleton<EmailChangeCodes>();
@@ -173,6 +175,12 @@ public static class InternalHost
         app.UseWhen(IsCustomer, b => b.UseSession(customerSession));
         app.UseWhen(c => !IsCustomer(c), b => b.UseSession());
         app.UseRateLimiter();
+        app.MapGet("/health/onlyoffice", async (IConfiguration settings, IHttpClientFactory http, CancellationToken ct) =>
+        {
+            try { if ((await http.CreateClient(OnlyOfficeConverter.Client).GetStringAsync(OnlyOfficeConverter.ServerUrl(settings) + "/healthcheck", ct)).Trim() == "true") return Results.Ok(new { status = "Ready" }); }
+            catch (Exception e) when (e is HttpRequestException or InternalAppException) { }
+            return Results.Json(new { status = "Unavailable" }, statusCode: 503);
+        });
         app.MapGet("/health/master", async (MasterDbContext db, CancellationToken ct) =>
         {
             await db.ContractDocuments.AsNoTracking().Take(1).ToListAsync(ct);
@@ -605,6 +613,12 @@ public static class InternalHost
         });
         secured.MapGet("/signed-contracts", async (string? search, int? page, long? documentId, string? sort, bool? desc, string? method, HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
             Results.Ok(await signing.SignedContracts(Current(c), search, page ?? 1, ct, documentId, sort, desc ?? true, method is "PAPER" or "ELECTRONIC" ? method : null)));
+        // Theo dõi sau ký: handover, payments due and received, expiry of signed contracts.
+        secured.MapGet("/contract-after-signing", async ([AsParameters] AfterSigningFilter filter, HttpContext c, ContractAfterSigningService service, CancellationToken ct) =>
+            Results.Ok(await service.List(filter, Current(c), PaymentDueDates.VietnamDay(DateTime.UtcNow), ct)));
+        secured.MapPut("/signed-contracts/{documentId:long}/versions/{versionId:long}/handover", async (long documentId, long versionId, HandoverInput input,
+            HttpContext c, ContractAfterSigningService service, CancellationToken ct) =>
+        { await service.RecordHandover(Current(c), documentId, versionId, input, DateTime.UtcNow, ct); return Results.NoContent(); });
         var signedPayments = secured.MapGroup("/signed-contracts/{documentId:long}/versions/{versionId:long}/payments");
         signedPayments.MapGet("", async (long documentId, long versionId, HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
             Results.Ok(await signing.SignedPayments(Current(c), documentId, versionId, ct)));

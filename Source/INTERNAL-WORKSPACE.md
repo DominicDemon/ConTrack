@@ -30,7 +30,7 @@ tại `Source/Frontend` (http://localhost:3000, khách hàng).
 
 Tài khoản nhân viên và khách hàng được tạo sẵn trong database. Mật khẩu lưu dạng hash ASP.NET Identity (`PasswordHasher`).
 Mẫu minh họa `INTERNAL_DEMO_V1` (sale tự nhập điều khoản) có sẵn sau khi chạy `010-demo-template.sql`.
-Mẫu Word tải lên bằng nút “Tải mẫu Word” ở màn tạo nháp (cần LibreOffice, `TemplatePdfRendering:ExecutablePath`).
+Mẫu Word tải lên bằng nút “Tải mẫu Word” ở màn tạo nháp (cần OnlyOffice đang chạy: `docker compose -f docker-compose.onlyoffice.yml up -d`).
 Swagger (Development): http://localhost:5005/swagger.
 API được proxy cùng origin qua Next; đổi đích bằng `INTERNAL_API_ORIGIN` nếu cần.
 
@@ -197,7 +197,7 @@ xóa ciphertext khi rời hàng đợi. Callback `GET /api/sms/esms/callback` ch
 
 ### Tải mẫu Word tại màn tạo nháp
 
-- Nút **Tải mẫu Word** nhận DOC/DOCX tối đa 10 MB. Cài LibreOffice hoặc cấu hình `TemplatePdfRendering:ExecutablePath` trên máy API.
+- Nút **Tải mẫu Word** nhận DOC/DOCX tối đa 10 MB. Chuyển DOC và tạo PDF (xem trước, in, ký) đều do OnlyOffice; chế độ Internal không cần LibreOffice. Cấu hình `OnlyOffice:PublicUrl`, `BackendUrl`, `JwtSecret` (và `InternalUrl` nếu backend gọi OnlyOffice bằng địa chỉ khác trình duyệt); `AllowedHosts` của API phải có tên máy trong `BackendUrl`. Kiểm tra: `GET /health/onlyoffice`.
 - Sửa tay nội dung văn bản và ô bảng; giao diện không có chọn/quản lý trường dữ liệu. Mẫu mới dùng `ManualContent`, giữ nguyên chữ trong DOCX/PDF. Mẫu cũ tiếp tục xử lý theo cấu hình đã lưu.
 - Chọn đoạn gốc rồi chèn đoạn văn, điều khoản (tiêu đề + nội dung), bảng hoặc ảnh PNG/JPEG. Điều khoản không tự đánh lại số của các điều cũ.
 - Ảnh mới tối đa 5 MB/ảnh và 10 MB tổng; chỉnh rộng 1–16 cm, giữ tỷ lệ và căn trái/giữa/phải. PNG/JPEG có sẵn trong Word được hiển thị ở khung chỉnh sửa; PDF là bản đối chiếu bố cục.

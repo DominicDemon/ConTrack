@@ -29,5 +29,19 @@ public partial class ContractDocument
 
     public DateTime? UpdatedDate { get; set; }
 
+    /// <summary>Paper copies printed; null = not tracked (028-paper-copies.sql).</summary>
+    public int? PrintedCopies { get; set; }
+
+    /// <summary>Copies the customer must send back.</summary>
+    public int? ExpectedReturnCopies { get; set; }
+
+    public int SentCopies { get; set; }
+
+    public DateOnly? SentDate { get; set; }
+
+    public int ReturnedCopies { get; set; }
+
+    public DateOnly? ReturnedDate { get; set; }
+
     public byte[] RowVersion { get; set; } = null!;
 }

@@ -19,7 +19,9 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     private readonly IDataProtector protector = protection.CreateProtector("InternalWordTemplates.Preview.v1");
     private sealed record Receipt(long Actor, string Fingerprint, string SourceHash, string DocumentHash, DateTime Expires);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-    private static string Fingerprint(WordTemplateInput input) => Hash(JsonSerializer.SerializeToUtf8Bytes(input));
+    // No list and an empty list are the same edit: a preview sent without rows/layouts (OnlyOffice) and the save sending [] must match.
+    internal static string Fingerprint(WordTemplateInput input) => Hash(JsonSerializer.SerializeToUtf8Bytes(input with {
+        Tables = input.Tables ?? [], Additions = input.Additions ?? [], Rows = input.Rows ?? [], Layouts = input.Layouts ?? [] }));
     private static DraftField[] CoreFields => DraftCompletionPolicy.PartyFields.Concat(
         DraftCompletionPolicy.ComputedKeys.Select(key => new DraftField(key, key))).ToArray();
 
@@ -491,7 +493,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var filled = InternalWordDocument.Fill(bytes, values, preserveUnknown: template.ManualWordContent);
         if (!pdf) return FormatWord(filled, template, content.UseTimesNewRoman);
         // The print depends only on the placeholders the file uses: an edit to anything else reuses the last PDF of this
-        // template instead of starting LibreOffice (~2-3 s). One entry per template keeps memory bounded while typing.
+        // template instead of converting again. One entry per template keeps memory bounded while typing.
         var used = cache.GetOrCreate("word-placeholders:" + template.WordSha256, entry =>
         {
             entry.SlidingExpiration = TimeSpan.FromHours(1);

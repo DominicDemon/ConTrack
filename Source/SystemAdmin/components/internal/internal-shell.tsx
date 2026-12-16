@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, ChevronDown, Clock, Menu, FileText, ListFilter, LogOut, ShieldCheck, UserPlus, UserRound } from "lucide-react";
 import { screensFor, type NavItem } from "./internal-nav";
-import { signingLinks } from "./contract-tabs";
+import { isPaperSigning, signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, InternalApiError, type InternalUser } from "@/services/internal-api";
 import { InternalTheme, internalStyles as ui } from "./internal-theme";
@@ -29,8 +29,19 @@ export default function InternalShell({ children }: { children: ReactNode }) {
 
   const hideSidebar = !menuOpen;
   useEffect(() => { setMenuOpen(false); }, [path]);
+  // The open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]')) setMenuOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [menuOpen]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
-  useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts")); }, [path]);
+  useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path)); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets");
   const ticketDetailMatch = path.match(/^\/workspace\/support-tickets\/(\d+)/);
   const currentTicketId = ticketDetailMatch ? ticketDetailMatch[1] : null;
@@ -53,7 +64,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   }, []);
 
   const nav = (item: NavItem) =>
-    (item.href === "/workspace" ? path === item.href : path.startsWith(item.href) && !(item.exclude && path.startsWith(item.exclude)))
+    (item.href === "/workspace" ? path === item.href : path.startsWith(item.href) || item.href === "/workspace/contracts" && isPaperSigning(path))
       ? s.navActive
       : s.navLink;
 
@@ -165,7 +176,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                         </button>
                       </div>
                       {contractMenuOpen && <div className={s.contractSubmenu}>{links.map(link => {
-                        const current = path === link.href || path.startsWith(link.href + "/");
+                        const current = link.href === "/workspace/signed-contracts" ? isPaperSigning(path) : path === link.href || path.startsWith(link.href + "/");
                         return <Link key={link.href} href={link.href} aria-current={current ? "page" : undefined} className={current ? s.navActive : s.navLink}>{link.label}</Link>;
                       })}</div>}
                     </div>;

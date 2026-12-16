@@ -26,7 +26,11 @@ public sealed record ContractListItemDto(
     decimal TotalAmount,
     long? VersionNo,
     bool SignedOnline,
-    string? PaperEvidenceStatus);
+    string? PaperEvidenceStatus,
+    PaperCopiesDto? PaperCopies = null);
+
+/// <summary>Paper copies of a contract; null on the contract = not tracked. Also the body of POST paper-copies (totals so far).</summary>
+public sealed record PaperCopiesDto(int Printed, int ExpectedReturn, int Sent, DateOnly? SentDate, int Returned, DateOnly? ReturnedDate);
 
 public sealed record SignedVersionDto(long VersionId, long VersionNo, bool IsLocked, string? SignDate);
 
@@ -80,7 +84,8 @@ public sealed record SignedEvidenceOverviewDto(
     IReadOnlyList<SignedEvidenceDto> Evidences,
     IReadOnlyList<SignedEvidenceEventDto> History,
     /** Paper-signing steps done for the current version: TAX_CHECKED, PRINTED, SIGNED_ON_PAPER. */
-    IReadOnlyList<string>? PaperSteps = null);
+    IReadOnlyList<string>? PaperSteps = null,
+    PaperCopiesDto? PaperCopies = null);
 
 /// <summary>POST /api/contract-documents/{documentId}/paper-steps: ticks or unticks one paper-signing step.</summary>
 public sealed record PaperStepRequest(string Step, bool Done);

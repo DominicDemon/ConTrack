@@ -15,7 +15,7 @@ import { signedEvidenceApi, type ContractListItem } from "@/services/scans/signe
 import { ListPager } from "../scanned-contracts/list-pager";
 import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { Input } from "@/components/ui/input";
-import { formatMoney, type StatusTone } from "./format";
+import { formatMoney, paperCopyStatus, type StatusTone } from "./format";
 import { StatusBadge } from "./status-badge";
 
 export const contractHref = (documentId: string) => `/workspace/signed-contracts/${documentId}`;
@@ -42,15 +42,30 @@ const stepOf = (item: ContractListItem): Step => {
   return "other";
 };
 
-type Filter = "todo" | "review" | "upload" | "accepted" | "all";
+type Filter = "todo" | "review" | "upload" | "accepted" | "copies" | "all";
 const FILTERS: { value: Filter; label: string; steps: Step[] }[] = [
   { value: "todo", label: "Cần xử lý", steps: ["review", "resend", "upload"] },
   { value: "review", label: "Chờ kiểm tra", steps: ["review"] },
   { value: "upload", label: "Chờ nộp bản ký", steps: ["upload", "resend"] },
   { value: "accepted", label: "Đã xác nhận", steps: ["accepted"] },
+  { value: "copies", label: "Chưa nhận đủ bản giấy", steps: ["review", "resend", "upload", "accepted", "other"] },
   { value: "all", label: "Tất cả", steps: ["review", "resend", "upload", "accepted", "other"] },
 ];
 
+const inFilter = (filter: Filter, item: ContractListItem) =>
+  FILTERS.find((f) => f.value === filter)!.steps.includes(stepOf(item)) &&
+  (filter !== "copies" || (!!item.paperCopies && item.paperCopies.sent > 0 && item.paperCopies.returned < item.paperCopies.expectedReturn));
+
+/** Copies returned out of those the customer must return, with the status in words. */
+function CopiesCell({ item }: { item: ContractListItem }) {
+  const status = paperCopyStatus(item.paperCopies);
+  return (
+    <span className="inline-flex items-center gap-2">
+      {item.paperCopies && <span className="tabular-nums">{item.paperCopies.returned}/{item.paperCopies.expectedReturn}</span>}
+      <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+    </span>
+  );
+}
 
 function StepBadge({ item }: { item: ContractListItem }) {
   const step = STEPS[stepOf(item)];
@@ -90,12 +105,12 @@ export function ContractList() {
   );
   const counts = useMemo(() => {
     const result = {} as Record<Filter, number>;
-    for (const f of FILTERS) result[f.value] = sorted.filter((item) => f.steps.includes(stepOf(item))).length;
+    for (const f of FILTERS) result[f.value] = sorted.filter((item) => inFilter(f.value, item)).length;
     return result;
   }, [sorted]);
 
   const list = useListView(sorted, { search, fields: item => [item.documentCode, item.documentName, item.customerName], filterKey: filter,
-    filter: item => FILTERS.find(f => f.value === filter)!.steps.includes(stepOf(item)),
+    filter: item => inFilter(filter, item),
     sorts: { step: item => STEPS[stepOf(item)].order, code: item => item.documentCode, name: item => item.documentName, customer: item => item.customerName, amount: item => item.totalAmount },
     initial: { key: "step", dir: "asc" } });
 
@@ -145,6 +160,7 @@ export function ContractList() {
           <p className="py-12 text-center text-sm text-muted-foreground">
             {search ? "Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa." : filter === "todo"
               ? "Không có hợp đồng nào cần nộp hay kiểm tra bản ký giấy."
+              : filter === "copies" ? "Không có hợp đồng nào còn thiếu bản giấy khách gửi lại."
               : "Không có hợp đồng nào ở bước này."}
           </p>
         ) : (
@@ -158,6 +174,7 @@ export function ContractList() {
                     <SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
                     <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-right" firstDir="desc"/>
                     <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-center"/>
+                    <TableHead>Bản giấy đã nhận lại</TableHead>
                     <TableHead className="pr-4 text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -171,6 +188,7 @@ export function ContractList() {
                       <TableCell className="text-center">
                         <StepBadge item={item} />
                       </TableCell>
+                      <TableCell><CopiesCell item={item} /></TableCell>
                       <TableCell className="text-right">
                         <Button asChild variant="outline" size="sm" onClick={(event) => event.stopPropagation()}>
                           <Link href={contractHref(item.documentId)}>
@@ -205,6 +223,10 @@ export function ContractList() {
                       <div>
                         <p className="text-xs text-muted-foreground">Giá trị</p>
                         <p className="truncate font-semibold text-primary">{formatMoney(item.totalAmount)}</p>
+                      </div>
+                      <div className="col-span-2">
+                        <p className="text-xs text-muted-foreground">Bản giấy đã nhận lại</p>
+                        <CopiesCell item={item} />
                       </div>
                     </div>
                   </Link>

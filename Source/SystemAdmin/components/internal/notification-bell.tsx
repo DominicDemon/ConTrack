@@ -64,7 +64,7 @@ export function AdminNotificationBell({ tickets = true }: { tickets?: boolean })
     else if (entry.contract) {
       const id = encodeURIComponent(entry.contract.documentId);
       openNotificationTarget(entry.contract.eventCode === "SIGNED_PAYMENT_CONFIRMED"
-        ? `/workspace/contracts/signed?documentId=${id}` : `/workspace/contracts/drafts/${id}`, router.push);
+        ? `/workspace/contracts/after-signing?documentId=${id}` : `/workspace/contracts/drafts/${id}`, router.push);
     }
   }, [router]);
 

@@ -11,14 +11,14 @@ import s from "@/components/internal/workspace.module.css";
 
 const overviewGroups = {
   office: [
-    { title: "Hợp đồng", paths: ["contracts", "signed-contracts", "scanned-contracts", "signed-contracts/search"] },
-    { title: "Văn bản & hỗ trợ", paths: ["templates", "scan-emails", "support-tickets"] },
+    { title: "Hợp đồng", paths: ["contracts", "scanned-contracts", "signed-contracts/search"] },
+    { title: "Văn bản & hỗ trợ", paths: ["templates", "support-tickets"] },
     { title: "Khóa", paths: ["my-key", "encryption-keys"] },
   ],
   director: [
     { title: "Hợp đồng & khách hàng", paths: ["contracts", "customers"] },
     { title: "Nhân sự", paths: ["admin/employees", "admin/departments"] },
-    { title: "Hệ thống", paths: ["scan-emails", "encryption-keys"] },
+    { title: "Hệ thống", paths: ["encryption-keys"] },
   ],
 };
 /** Tổng quan: the screens this employee's department and position open, until a real dashboard moves to MASTER. */
@@ -69,7 +69,7 @@ function SalesOverview({ userId, name, department, permissions }: { userId: stri
   }, [userId]);
 
   const screens = screensFor(permissions);
-  const destinations = ["/workspace/contracts", "/workspace/customers", "/workspace/support-tickets", "/workspace/catalog"];
+  const destinations = ["/workspace/contracts", "/workspace/customers", "/workspace/support-tickets"];
   return <div className={s.page}>
     <div className={s.titleRow}><div><span className={s.eyebrow}>{department ?? "Phòng Kinh doanh"}</span><h1>Xin chào, {name}</h1></div></div>
     <nav className={s.salesShortcuts} aria-label="Lối tắt Tổng quan">

@@ -232,26 +232,19 @@ public class InternalWordDocumentTests
         Assert.Null(body.Descendants<TableCell>().Single().Descendants<Paragraph>().Single().ParagraphProperties?.Indentation);
     }
 
-    [LibreOfficeContractFontFact]
-    public async Task LibreOfficeRendersMixedTemplateTextInTimesNewRoman()
+    [OnlyOfficeFact]
+    public async Task OnlyOfficeRendersMixedTemplateTextInTimesNewRoman()
     {
-        var converter = new InternalWordDocument(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        var converter = new InternalWordDocument(LiveOnlyOffice.Converter());
         var pdfBytes = await converter.Pdf(InternalWordDocument.StandardizeContractFont(MixedFonts()), default);
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(pdfBytes);
         var letters = pdf.GetPages().SelectMany(p => p.Letters).Where(l => l.Value.Any(char.IsLetter)).ToArray();
         Assert.NotEmpty(letters);
         Assert.All(letters, letter => Assert.Contains("TimesNewRoman", letter.FontName?.Replace(" ", "") ?? "", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains("Hợp đồng thử font", pdf.GetPage(1).Text);
+        // OnlyOffice writes no space characters, so only the letters are compared.
+        Assert.Contains("Hợpđồngthửfont", pdf.GetPage(1).Text.Replace(" ", ""));
     }
 
-    private sealed class LibreOfficeContractFontFactAttribute : FactAttribute
-    {
-        public LibreOfficeContractFontFactAttribute()
-        {
-            if (!OperatingSystem.IsWindows() || ContractManagement.Domains.Services.ContractTemplate.LibreOfficeContractTemplatePdfRenderer.ResolveExecutablePath(null) is null)
-                Skip = "Requires a Windows host with LibreOffice and Times New Roman installed.";
-        }
-    }
     private static byte[] Document()
     {
         using var stream = new MemoryStream();

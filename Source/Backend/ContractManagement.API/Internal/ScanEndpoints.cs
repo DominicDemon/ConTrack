@@ -106,6 +106,9 @@ public static class ScanEndpoints
         routes.MapPost("/contract-documents/{documentId:long}/paper-steps", async (long documentId, PaperStepRequest request, SignedEvidenceService service, CancellationToken ct) =>
             Results.Ok(await service.SetPaperStepAsync(documentId, request, ct))).Need(SigningPermissions.View, SigningPermissions.Upload);
 
+        routes.MapPost("/contract-documents/{documentId:long}/paper-copies", async (long documentId, PaperCopiesDto request, SignedEvidenceService service, CancellationToken ct) =>
+            Results.Ok(await service.SetPaperCopiesAsync(documentId, request, ct))).Need(SigningPermissions.View, SigningPermissions.Upload);
+
         routes.MapPost("/contract-documents/{documentId:long}/signed-evidence", async (
                 long documentId, IFormFile? file, [FromForm] string? versionId, [FromForm] string? signDate, SignedEvidenceService service, CancellationToken ct) =>
             {
@@ -135,10 +138,6 @@ public static class ScanEndpoints
         routes.MapPost("/signed-evidence/{evidenceId:long}/email", async (long evidenceId, EmailRequest request, HttpContext context, ScanEmailService service, CancellationToken ct) =>
             Results.Accepted(value: await service.SendEvidenceAsync(evidenceId, request.Recipients, request.Note, FileKey(context), ct)))
             .Need(SigningPermissions.View);
-
-        // Staff who send scans see their own sendings; the director (audit.security) and the head of legal (keys) see everyone's.
-        routes.MapGet("/scan-emails", async (ScanEmailService service, CancellationToken ct) => Results.Ok(await service.HistoryAsync(ct)))
-            .NeedAny(SigningPermissions.View, ScannedContractPermissions.View, ScanEmailService.AuditPermission, EncryptionKeyPermissions.Manage);
 
         // Progress of a sending the caller started (emails go out in the background).
         routes.MapGet("/scan-emails/{jobId}", (string jobId, ScanEmailService service) =>

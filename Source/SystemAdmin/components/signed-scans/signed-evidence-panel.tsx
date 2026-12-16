@@ -20,6 +20,7 @@ import { ScanKeywordsSection } from "./scan-keywords-section";
 import { SIGNING_PERMISSIONS } from "@/services/scans/auth";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
+import { PaperCopiesCard } from "./paper-copies-card";
 import { SignedEvidenceCard } from "./signed-evidence-card";
 import { SupersedeEvidenceForm, UploadEvidenceForm } from "./signed-evidence-forms";
 import { ContractStatusBadge } from "./status-badge";
@@ -330,6 +331,18 @@ export function SignedEvidencePanel({
           </div>
         </CardContent>
       </Card>
+
+      {!data.signedOnline && ["PendingSignature", "Signed", "Completed"].includes(data.contractStatus) && (
+        // A new key refills the form with what the server saved; a background refresh leaves what is being typed.
+        <PaperCopiesCard
+          key={JSON.stringify(data.paperCopies)}
+          copies={data.paperCopies}
+          canEdit={can(SIGNING_PERMISSIONS.upload)}
+          onSubmit={(copies) =>
+            act(() => signedEvidenceApi.setPaperCopies(documentId, copies), "Đã lưu số bản giấy.", "Không lưu được số bản giấy.")
+          }
+        />
+      )}
 
       {canUploadScan && data.currentVersion && (
         <Card>

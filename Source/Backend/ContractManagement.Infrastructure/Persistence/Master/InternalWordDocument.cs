@@ -1,11 +1,9 @@
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Internal;
-using ContractManagement.Domains.Services.ContractTemplate;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -15,7 +13,7 @@ using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
-public sealed class InternalWordDocument(IConfiguration configuration)
+public sealed class InternalWordDocument(OnlyOfficeConverter converter)
 {
     public const string Mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     public static byte[] Decode(string encoded)
@@ -53,7 +51,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
                 if ((flags & 0x8100) != 0) throw new ArgumentException("Không hỗ trợ DOC được mã hóa hoặc đặt mật khẩu.");
                 break;
             }
-            bytes = await Convert(bytes, ".doc", "docx:Office Open XML Text", ".docx", ct);
+            bytes = await converter.Convert(bytes, "doc", "docx", ct);
             Validate(bytes);
             return RestoreParagraphLook(bytes);
         }
@@ -64,7 +62,7 @@ public sealed class InternalWordDocument(IConfiguration configuration)
     }
 
     /// <summary>
-    /// A .doc converted on upload (by LibreOffice) may keep a paragraph's font,
+    /// A .doc converted by LibreOffice (templates stored before OnlyOffice did it, or files saved there) may keep a paragraph's font,
     /// bold, size… on the paragraph alone and leave a run of it without any of its own: LibreOffice shows that run with the
     /// paragraph's look, Word and OnlyOffice with the document default ("CÔNG TY TN" in Times bold, "HH CÔNG NGHỆ…" in Calibri).
     /// Such a run is given the paragraph's look, so the file prints as it was written. Files from elsewhere are left alone.
@@ -1275,72 +1273,5 @@ public sealed class InternalWordDocument(IConfiguration configuration)
         return false;
     }
 
-    public Task<byte[]> Pdf(byte[] bytes, CancellationToken ct) => Convert(bytes, ".docx", "pdf:writer_pdf_Export", ".pdf", ct);
-
-    // A fresh LibreOffice profile costs ~3-4 s per conversion, so conversions reuse a small pool of profiles.
-    // One profile serves one process at a time; the pool size also caps concurrent LibreOffice processes.
-    private static readonly SemaphoreSlim ProfileSlots = new(2, 2);
-    private static readonly System.Collections.Concurrent.ConcurrentBag<int> FreeProfiles = [0, 1];
-
-    private async Task<byte[]> Convert(byte[] bytes, string extension, string format, string outputExtension, CancellationToken ct)
-    {
-        var executable = LibreOfficeContractTemplatePdfRenderer.ResolveExecutablePath(configuration["TemplatePdfRendering:ExecutablePath"])
-            ?? throw new ArgumentException("Không tìm thấy LibreOffice. Cấu hình TemplatePdfRendering:ExecutablePath trên máy chủ.");
-        await ProfileSlots.WaitAsync(ct);
-        FreeProfiles.TryTake(out var slot);
-        // Per process: two API instances on one machine must not share a profile.
-        var profile = Path.Combine(Path.GetTempPath(), $"contrack-word-profile-{Environment.ProcessId}-{slot}");
-        var succeeded = false;
-        try
-        {
-            var result = await Convert(executable, profile, bytes, extension, format, outputExtension, ct);
-            succeeded = true;
-            return result;
-        }
-        finally
-        {
-            // A failed or killed run may leave the profile locked or damaged; the next run recreates it.
-            if (!succeeded) { try { Directory.Delete(profile, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
-            FreeProfiles.Add(slot);
-            ProfileSlots.Release();
-        }
-    }
-
-    private static async Task<byte[]> Convert(string executable, string profile, byte[] bytes, string extension, string format, string outputExtension, CancellationToken ct)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "contrack-word-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var output = Path.Combine(root, "output");
-        Directory.CreateDirectory(output);
-        try
-        {
-            var input = Path.Combine(root, "document" + extension);
-            await File.WriteAllBytesAsync(input, bytes, ct);
-            var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var arg in new[] { "--headless", "--nologo", "--nodefault", "--norestore",
-                "-env:UserInstallation=" + new Uri(profile).AbsoluteUri, "--convert-to", format, "--outdir", output, input })
-                start.ArgumentList.Add(arg);
-            using var process = Process.Start(start) ?? throw new ArgumentException("Không khởi động được LibreOffice.");
-            var stdout = process.StandardOutput.ReadToEndAsync(ct);
-            var stderr = process.StandardError.ReadToEndAsync(ct);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            try { await process.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException)
-            {
-                if (!process.HasExited) process.Kill(true);
-                await process.WaitForExitAsync(CancellationToken.None);
-                if (ct.IsCancellationRequested) throw;
-                throw new ArgumentException("Chuyển đổi Word vượt quá 60 giây. Kiểm tra file và thử lại.");
-            }
-            await Task.WhenAll(stdout, stderr);
-            var target = Path.Combine(output, "document" + outputExtension);
-            if (process.ExitCode != 0 || !File.Exists(target) || new FileInfo(target).Length is 0 or > 25_000_000)
-                throw new ArgumentException("Không chuyển đổi được Word. File có thể bị lỗi hoặc đặt mật khẩu.");
-            var result = await File.ReadAllBytesAsync(target, ct);
-            if (outputExtension == ".pdf" && !result.AsSpan().StartsWith("%PDF-"u8)) throw new ArgumentException("PDF xem trước không hợp lệ.");
-            return result;
-        }
-        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
-    }
+    public Task<byte[]> Pdf(byte[] bytes, CancellationToken ct) => converter.Convert(bytes, "docx", "pdf", ct);
 }

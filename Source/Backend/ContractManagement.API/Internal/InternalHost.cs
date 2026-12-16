@@ -193,37 +193,6 @@ public static class InternalHost
             return Results.Ok(new { status = "Ready", mode = "Internal" });
         });
         var api = app.MapGroup("/api/internal");
-        var ticketNotifications = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
-        {
-            var context = invocation.HttpContext;
-            var user = await User(context, context.RequestServices.GetRequiredService<IInternalRepository>(), context.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!user.Permissions.Any(permission => permission.StartsWith("ticket.", StringComparison.OrdinalIgnoreCase)))
-                throw new InternalAppException(403, "Bạn không có quyền xem thông báo hỗ trợ.");
-            context.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(context.Request.Method))
-                await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context);
-            return await next(invocation);
-        });
-        ticketNotifications.MapGet("/notifications", async (string? status, int? limit, HttpContext context,
-            ISupportTicketService service, CancellationToken ct) =>
-        {
-            var (items, unreadCount) = await service.GetAdminNotificationsAsync(
-                TicketActor(context).Id, status, Math.Clamp(limit ?? 20, 1, 100), ct);
-            return Results.Ok(new { items, unreadCount });
-        });
-        ticketNotifications.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext context,
-            ISupportTicketService service, CancellationToken ct) =>
-        {
-            var found = await service.MarkAdminNotificationReadAsync(TicketActor(context).Id, id, ct);
-            return found ? Results.NoContent() : Results.NotFound();
-        });
-        ticketNotifications.MapPost("/notifications/mark-all-read", async (HttpContext context,
-            ISupportTicketService service, CancellationToken ct) =>
-        {
-            var changed = await service.MarkAllAdminNotificationsReadAsync(TicketActor(context).Id, ct);
-            return Results.Ok(new { changed });
-        });
         api.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) => Results.Ok(new { token = csrf.GetAndStoreTokens(context).RequestToken }));
         api.MapPost("/auth/login", async (LoginInput input, HttpContext context, IAntiforgery csrf, IInternalRepository repository, CancellationToken ct) =>
         {
@@ -320,6 +289,13 @@ public static class InternalHost
             if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
             return Results.Ok(await catalog.CustomerRow(created.Id, ct));
         });
+        crm.MapPost("/customers/{id:long}/invite", async (long id, HttpContext c, MasterDbContext db, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
+        {
+            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
+            return Results.Ok(new { sentTo = await welcome.SendAsync(id, ct) });
+        });
+        crm.MapPost("/customers/{id:long}/businesses", async (long id, BusinessInput input, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
+        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await r.CreateBusiness(id, input, Current(c).Id, ct)); });
         crm.MapGet("/customers/{id:long}/businesses", async (long id, HttpContext c, MasterDbContext db,
             IInternalRepository repository, CancellationToken ct) =>
         {
@@ -413,6 +389,46 @@ public static class InternalHost
         });
         quotations.MapGet("/{id:long}/reviews", async (long id, HttpContext c, IContractReviewRepository reviews, CancellationToken ct) =>
             Results.Ok(await reviews.Reviews(id, Current(c), ct)));
+        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 2 phòng ban (Kỹ thuật, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
+        var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
+        {
+            var c = invocation.HttpContext;
+            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
+            RequirePasswordChanged(user);
+            if (!user.Permissions.Contains("ticket.handle") && !user.Permissions.Contains("ticket.manage.all"))
+                throw new InternalAppException(403, "Bạn không có quyền xử lý yêu cầu hỗ trợ.");
+            c.Items[UserKey] = user;
+            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
+            return await next(invocation);
+        });
+        tickets.MapGet("", async (string? status, string? priority, string? department, string? keyword, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Results.Ok(await s.GetAllForAdminAsync(TicketActor(c).Id, status, priority, department, keyword, ct)));
+        tickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            await s.GetByIdAsync(id, TicketActor(c).Id, ct) is { } t ? Results.Ok(t) : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền truy cập."));
+        tickets.MapGet("/{id:int}/staff", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetDepartmentStaffAsync(id, TicketActor(c).Id, ct)));
+        tickets.MapPost("/{id:int}/assign", async (int id, AssignTicketToStaffRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.AssignToStaffAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
+        tickets.MapPost("/{id:int}/staff-complete", async (int id, StaffCompleteTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Resolution)) throw new ArgumentException("Vui lòng nhập phương án/kết quả xử lý.");
+            return Found(await s.StaffCompleteAsync(id, TicketActor(c).Id, TicketActor(c).Name, input, ct));
+        });
+        tickets.MapPost("/{id:int}/resolve", async (int id, HeadResolveTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.HeadResolveAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
+        tickets.MapPatch("/{id:int}/status", async (int id, UpdateTicketStatusRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.UpdateTicketStatusAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
+        // Ticket notifications of main's AdminNotificationsController: the service already scopes them to the head / assigned staff.
+        tickets.MapGet("/notifications", async (string? status, int? limit, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+        {
+            var (items, unreadCount) = await s.GetAdminNotificationsAsync(TicketActor(c).Id, status ?? "all", Math.Clamp(limit ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, unreadCount });
+        });
+        tickets.MapGet("/notifications/unread-count", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Results.Ok(new { count = await s.GetAdminUnreadNotificationCountAsync(TicketActor(c).Id, ct) }));
+        tickets.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            await s.MarkAdminNotificationReadAsync(TicketActor(c).Id, id, ct) ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy thông báo."));
+        tickets.MapPost("/notifications/mark-all-read", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Results.Ok(new { changed = await s.MarkAllAdminNotificationsReadAsync(TicketActor(c).Id, ct) }));
         var secured = api.MapGroup("").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;

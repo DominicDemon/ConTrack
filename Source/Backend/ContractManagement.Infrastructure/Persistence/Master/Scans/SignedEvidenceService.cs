@@ -62,6 +62,7 @@ public sealed class SignedEvidenceService(
         public string CustomerName { get; init; } = "";
         public string? TaxCode { get; init; }
         public string? Phone { get; init; }
+        public PaperCopiesDto? PaperCopies { get; init; }
     }
 
     private sealed record EvidenceRow(
@@ -126,7 +127,8 @@ public sealed class SignedEvidenceService(
                 version?.ContractVersionTotalamount ?? 0,
                 version?.ContractVersionVersionNo,
                 version is not null && online.Contains(version.ContractVersionId),
-                latest.GetValueOrDefault(row.DocumentId));
+                latest.GetValueOrDefault(row.DocumentId),
+                row.PaperCopies);
         }).ToList();
     }
 
@@ -205,7 +207,8 @@ public sealed class SignedEvidenceService(
             blocked,
             evidences.OrderByDescending(item => item.EvidenceId).ToList(),
             await HistoryAsync(rows, cancellationToken),
-            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken));
+            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken),
+            contract.PaperCopies);
     }
 
     /// <summary>The steps whose last record for this version says done.</summary>
@@ -236,6 +239,34 @@ public sealed class SignedEvidenceService(
         var versionId = contract.CurrentVersionId ?? throw new InvalidOperationException("Hợp đồng chưa có phiên bản.");
         db.AuditLogs.Add(Audit(PaperStepAction, VersionEntity, versionId, null, new { step = request.Step, done = request.Done }));
         await db.SaveChangesAsync(cancellationToken);
+        return await GetOverviewAsync(documentId, cancellationToken);
+    }
+
+    /// <summary>Saves the paper copies printed, sent to and returned by the customer (totals so far).</summary>
+    public async Task<SignedEvidenceOverviewDto> SetPaperCopiesAsync(long documentId, PaperCopiesDto request, CancellationToken cancellationToken)
+    {
+        if (request is null) throw new ArgumentException("Thiếu số bản giấy.");
+        var sentDate = request.Sent > 0 ? request.SentDate : null;
+        var returnedDate = request.Returned > 0 ? request.ReturnedDate : null;
+        if (ContractManagement.Domain.Internal.PaperCopyPolicy.Problem(request.Printed, request.ExpectedReturn, request.Sent, sentDate,
+                request.Returned, returnedDate, DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7))) is { } problem)
+            throw new ArgumentException(problem);
+
+        var contract = await GetContractAsync(documentId, cancellationToken);
+        if (contract.Status is not ((int)ContractDocumentStatus.PendingSignature or (int)ContractDocumentStatus.Signed or (int)ContractDocumentStatus.Completed))
+            throw new InternalAppException(409, "Chỉ ghi nhận gửi, nhận bản giấy khi hợp đồng đang chờ ký hoặc đã ký.");
+        if (contract.CurrentVersionId is { } versionId && (await SignedOnlineVersionsAsync([versionId], cancellationToken)).Count > 0)
+            throw new InternalAppException(409, "Hợp đồng đang hoặc đã ký online nên không theo dõi bản giấy.");
+
+        var document = await db.ContractDocuments.SingleAsync(row => row.ContractDocumentId == documentId, cancellationToken);
+        document.PrintedCopies = request.Printed;
+        document.ExpectedReturnCopies = request.ExpectedReturn;
+        document.SentCopies = request.Sent;
+        document.SentDate = sentDate;
+        document.ReturnedCopies = request.Returned;
+        document.ReturnedDate = returnedDate;
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException) { throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang."); }
         return await GetOverviewAsync(documentId, cancellationToken);
     }
 
@@ -953,7 +984,7 @@ public sealed class SignedEvidenceService(
         return chosen is null ? row : new ContractRow
         {
             DocumentId = row.DocumentId, Code = row.Code, Name = row.Name, Status = row.Status, CurrentVersionId = row.CurrentVersionId,
-            OwnerId = row.OwnerId, Phone = row.Phone,
+            OwnerId = row.OwnerId, Phone = row.Phone, PaperCopies = row.PaperCopies,
             CustomerName = chosen.CustomerBusinessLegalName, TaxCode = chosen.CustomerBusinessCompanyTaxIdentifier,
         };
     }
@@ -1043,6 +1074,8 @@ public sealed class SignedEvidenceService(
                 ? business.CustomerBusinessCompanyTaxIdentifier
                 : customer != null ? customer.CustomerPersonalTaxIdentifier : null,
             Phone = customer != null ? customer.CustomerPersonalPhone : null,
+            PaperCopies = document.PrintedCopies == null ? null : new PaperCopiesDto(document.PrintedCopies.Value, document.ExpectedReturnCopies ?? 0,
+                document.SentCopies, document.SentDate, document.ReturnedCopies, document.ReturnedDate),
         };
     }
 

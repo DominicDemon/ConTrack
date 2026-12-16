@@ -66,6 +66,32 @@ public sealed class SignedEvidenceContractsTests
     }
 
     [Fact]
+    public async Task PaperCopies_AreSavedAndShownInTheListAndTheOverview()
+    {
+        // A chosen legal entity makes the overview rebuild its row: the copies must survive that.
+        await using var db = Seed(snapshot: """{"customerId":"1","customerBusinessId":4,"partyType":"BUSINESS"}""");
+        var service = Service(db);
+        Assert.Null((await service.GetOverviewAsync(1, default)).PaperCopies);
+
+        var copies = new PaperCopiesDto(2, 1, 2, new DateOnly(2026, 1, 5), 1, new DateOnly(2026, 1, 9));
+        var overview = await service.SetPaperCopiesAsync(1, copies, default);
+
+        Assert.Equal(copies, overview.PaperCopies);
+        Assert.Equal(copies, Assert.Single(await service.ListContractsAsync(default)).PaperCopies);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetPaperCopiesAsync(1, copies with { Returned = 3 }, default));
+    }
+
+    [Fact]
+    public async Task PaperCopies_AreRefusedBeforeTheContractWaitsForSigning()
+    {
+        await using var db = Seed(snapshot: null);
+        db.ContractDocuments.Single().ContractDocumentStatus = 1;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<ContractManagement.Application.Features.Internal.InternalAppException>(
+            () => Service(db).SetPaperCopiesAsync(1, new PaperCopiesDto(2, 1, 0, null, 0, null), default));
+    }
+
+    [Fact]
     public async Task Overview_ComparesWithTheLegalEntityChosenInTheContract()
     {
         await using var db = Seed(snapshot: """{"customerId":"1","customerBusinessId":4,"partyType":"BUSINESS"}""");

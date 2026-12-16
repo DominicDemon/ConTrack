@@ -16,7 +16,7 @@ No SQL password is needed for this local connection.
 ## Source files
 
 `MasterDB-Optimize_v1.sql` is the base schema (the final supplied version). A new database is
-`MasterDB-Optimize_v1.sql` followed by every numbered script `001`…`024` in order; that set
+`MasterDB-Optimize_v1.sql` followed by every numbered script `001`…`028` in order; that set
 produces exactly the schema of the current MasterDB.
 The application connection name remains `ConnectionStrings:MasterDatabase`.
 
@@ -139,3 +139,4 @@ Run the numbered scripts with `sqlcmd ... -f 65001 -i <file>`: without `-f 65001
 `025-remove-accounting.sql` removes the accounting department (KTTC), its two roles (INTERNAL_FINANCE, INTERNAL_FINANCE_MANAGER), the permissions only they had (finance.manage, payment.approve) and the accounting accounts; their support tickets move to Hành chính - Pháp chế. Payment tracking is not part of it and stays. Run last; safe to run again.
 `026-document-number-code.sql` adds `DOCUMENT_CATEGORY.number_code` (KD, PL, BB, BL, DN, CV) and `CONTRACT_NUMBER_COUNTER.document_type` (key: year + type; old rows stay as type 0); company contract numbers become `DTC-{type}-{yyyyMMdd}-{nn}`, counted per type and year; company and customer numbers both have at least two digits (01, 02… 10, 100). Run after 018 and 020; the backend needs the column. Safe to run again.
 `027-payment-due-backfill.sql` fills the due date of payments counted from the signing date, for contracts signed by both sides before the backend calculated it (screen Theo dõi sau ký). Only updates rows without an anchor date; no new table or column. Run after 026. Safe to run again.
+`028-paper-copies.sql` adds six columns to `CONTRACT_DOCUMENTS` for contracts signed on paper: copies printed, copies the customer must return, copies sent and returned with their dates (totals only, no history). The backend needs the columns. Run after 027. Safe to run again.

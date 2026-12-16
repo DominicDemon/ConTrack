@@ -747,7 +747,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             d.UpdatedDate ?? d.CreatedDate, content, d.ContractDocumentStatus, v.ContractVersionVersionNo, v.ContractVersionIslocked,
             ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked), customer.CustomerDisplayName,
             PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried,
-            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode);
+            await ReviewData.HasAccount(db, d.CustomerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode,
+            d.PrintedCopies, d.ExpectedReturnCopies);
     }
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct)
     {
@@ -894,6 +895,13 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                     FileStorageFilesize = edited!.Length, FileStorageFilename = "hop-dong.docx", FileStorageFilepath = wordKey, FileStorageFiletype = "DOCX",
                     FileStorageUploadedbyemployeeid = actor.Id, FileStorageUploadeddate = now });
                 document.ContractDocumentName = content.Name;
+                // Only a business signs on paper. A client that does not send the numbers keeps the saved ones.
+                var business = content.PartyType == InternalDraftPolicy.Business;
+                document.PrintedCopies = business ? request.PrintedCopies ?? document.PrintedCopies : null;
+                document.ExpectedReturnCopies = business ? request.ExpectedReturnCopies ?? document.ExpectedReturnCopies : null;
+                if ((document.PrintedCopies ?? document.ExpectedReturnCopies) is not null
+                    && PaperCopyPolicy.Problem(document.PrintedCopies, document.ExpectedReturnCopies) is { } copiesProblem)
+                    throw new ArgumentException(copiesProblem);
                 if (!id.HasValue) content.ContractNumber = document.ContractDocumentCode;
                 serialized = JsonSerializer.Serialize(content, Json);
                 document.UpdatedDate = now;

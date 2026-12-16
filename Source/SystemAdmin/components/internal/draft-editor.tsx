@@ -5,6 +5,7 @@ import { ruleFor } from "../../../Shared/document-rules";
 import { onNotificationRefresh } from "../../../Shared/notification-navigation";
 import { PartyEditor, PaymentEditor } from "./draft-details";
 import { keepInView } from "./word-clause-form";
+import { NumberInput } from "./number-input";
 import NumberRule from "./number-rule";
 import { customerCreateReady } from "./customer-create-fields";
 
@@ -42,6 +43,10 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false); const [numberFormKey, setNumberFormKey] = useState(0); const [customerBusy, setCustomerBusy] = useState(false);
   const [customerSearch, setCustomerSearch] = useState(""); const [searching, setSearching] = useState(false); const [lookupError, setLookupError] = useState(""); const [loadAttempt, setLoadAttempt] = useState(0);
   const [wordInfo, setWordInfo] = useState("");
+  /** Paper copies typed here and not saved yet; null = as saved, or 2 printed / 1 returned for a new contract. */
+  const [copiesEdit, setCopiesEdit] = useState<{ printed: number; expected: number } | null>(null);
+  const copies = copiesEdit ?? (record ? { printed: record.printedCopies, expected: record.expectedReturnCopies } : { printed: 2, expected: 1 });
+  const editCopies = (printed: number, expected: number) => { setCopiesEdit({ printed, expected }); setDirty(true); dirtyRef.current = true; setSuccess(""); };
   /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
   /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
@@ -87,7 +92,7 @@ export default function DraftEditor({ id }: { id?: string }) {
           fields: party });
       } else
       setContent(draft?.content ? { ...draft.content, fields: { ...withTemplateDefaults(draft.content.templateSnapshot), ...draft.content.fields } } : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []) });
-      receipt.current = undefined; setDirty(false); dirtyRef.current = false;
+      receipt.current = undefined; setCopiesEdit(null); setDirty(false); dirtyRef.current = false;
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; };
   }, [id, loadAttempt]);
   const recordId = record?.id;
@@ -331,10 +336,10 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function save() { if (!form.current?.reportValidity()) return;
     if (!content.customerId) { setError("Tìm và chọn khách hàng trước khi lưu nháp."); focusIssue("partyType"); return; } setBusy(true); setError(""); setSuccess(""); setConflict(false);
     try { if (receipt.current === null) throw new Error("Cập nhật bản xem trước Word trước khi lưu nháp.");
-      const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null });
+      const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected });
       receipt.current = undefined;
       refilled.current = `${saved.id}:${saved.versionNo}`;
-      setRecord(saved);
+      setRecord(saved); setCopiesEdit(null);
       setContent({ ...saved.content, fields: { ...DEFAULT_PROVIDER_FIELDS, ...saved.content.fields } });
       setDirty(false); dirtyRef.current = false; setSuccess("Đã lưu bản nháp thành công."); if (!id) router.replace(`/workspace/contracts/drafts/${saved.id}`);
     } catch (e) { setError((e as Error).message); if(e instanceof InternalApiError && e.issues.length) focusIssue(e.issues[0].path); setConflict(e instanceof InternalApiError && e.status === 409); } finally { setBusy(false); }
@@ -378,6 +383,10 @@ export default function DraftEditor({ id }: { id?: string }) {
         <option value="VI">Tiếng Việt</option><option value="VI_EN">Song ngữ Anh – Việt (tiếng Anh trước, tiếng Việt in nghiêng)</option></select></Field>
       <Field label="Tên hợp đồng" required><input required maxLength={1000} className={ui.field} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm…" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
       <Field label="Số hợp đồng"><p>{content.contractNumber || record?.code || "Cấp khi lưu hợp đồng mới"}</p>{template.wordStorageKey && <span className={s.muted} style={{ fontWeight: 400 }}>Hệ thống tự sinh và tự điền vào dòng “Số: …” đầu văn bản; không cần nhập tay.</span>}</Field>
+      {content.partyType === "BUSINESS" && <div className={s.columns}>
+        <Field label="Số bản in giấy"><NumberInput className={ui.field} min={1} value={copies.printed} onValueChange={n => editCopies(n ?? 1, copies.expected ?? 1)}/></Field>
+        <Field label="Số bản khách gửi lại"><NumberInput className={ui.field} min={0} max={copies.printed ?? undefined} disabled={copies.printed == null} value={copies.expected} onValueChange={n => editCopies(copies.printed ?? 1, n ?? 0)}/></Field>
+      </div>}
       <Field label="Phương thức thanh toán"><select className={ui.field} value={content.paymentMethod ?? ""} onChange={e => change(c => ({ ...c, paymentMethod: (e.target.value || null) as DraftContent["paymentMethod"] }))}>
         <option value="">Chọn phương thức</option>
         <option value="BANK_TRANSFER">Chuyển khoản</option>

@@ -84,12 +84,6 @@ const navItems: NavItem[] = [
     requiredPermissions: [RBAC_PERMISSIONS.templateManage],
   },
   {
-    label: "Báo giá",
-    icon: FileSignature,
-    href: "/quotations",
-    requiredPermissions: [RBAC_PERMISSIONS.quotationManage],
-  },
-  {
     label: "Khách hàng",
     icon: Users,
     href: "/customers",

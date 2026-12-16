@@ -185,7 +185,7 @@ const mapProductToCatalogItem = (product: ProductResponse): CatalogItem => ({
   discountPercent: 0,
   fixedDiscountAmount: 0,
   isTaxable: true,
-  vatPercent: 10,
+  vatPercent: 0,
 });
 
 const mapServiceToCatalogItem = (service: ServiceResponse): CatalogItem => ({
@@ -202,7 +202,7 @@ const mapServiceToCatalogItem = (service: ServiceResponse): CatalogItem => ({
   discountPercent: 0,
   fixedDiscountAmount: 0,
   isTaxable: true,
-  vatPercent: 10,
+  vatPercent: 0,
 });
 
 const formatCustomerOption = (customer: CustomerOption) =>
@@ -2324,7 +2324,7 @@ export default function CreateContractPage() {
                                         updateCatalogItem(item.id, {
                                           isTaxable: checked,
                                           vatPercent: checked
-                                            ? item.vatPercent || 10
+                                            ? item.vatPercent
                                             : 0,
                                         })
                                       }

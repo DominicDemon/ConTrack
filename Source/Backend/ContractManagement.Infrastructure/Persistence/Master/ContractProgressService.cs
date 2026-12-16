@@ -25,8 +25,9 @@ public sealed class ContractProgressService(MasterDbContext db)
         var query = from doc in db.ContractDocuments.AsNoTracking()
                     join version in db.ContractVersions on doc.ContractDocumentCurrentVersionId equals version.ContractVersionId
                     join employee in db.Employees on doc.EmployeeId equals employee.EmployeeId
-                    join customer in db.Customers on doc.CustomerId equals customer.CustomerId
-                    where doc.TenantId == null && (actor.CanManageContractWorkflow || doc.EmployeeId == actor.Id)
+                    join customer in db.Customers on doc.CustomerId equals (long?)customer.CustomerId
+                    where doc.TenantId == null && doc.ContractDocumentType != QuotationDocumentService.DocumentType
+                    && (actor.CanManageContractWorkflow || doc.EmployeeId == actor.Id)
                     && db.ContractDynamicValues.Any(v => v.ContractDocumentId == doc.ContractDocumentId && v.ContractVersionId == doc.ContractDocumentCurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
                     select new { doc, version, employee.EmployeeDisplayName, customer.CustomerDisplayName, customer.CustomerPersonalPhone, customer.CustomerEmail };
         if (filter.OwnerId.HasValue) query = query.Where(x => x.doc.EmployeeId == filter.OwnerId);

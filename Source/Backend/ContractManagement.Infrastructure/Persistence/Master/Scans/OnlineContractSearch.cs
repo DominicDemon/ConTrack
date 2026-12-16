@@ -68,7 +68,7 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
 
         if (Wants(ScanKeywordType.CustomerName))
         {
-            hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals c.CustomerId
+            hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                                  where EF.Functions.Collate(c.CustomerDisplayName, LooseCollation).Contains(name)
                                  select new Hit(d.ContractDocumentId, nameof(ScanKeywordType.CustomerName), c.CustomerDisplayName, CustomerSource))
                 .Take(PerQuery).ToListAsync(ct));
@@ -82,7 +82,7 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
         {
             if (Wants(ScanKeywordType.PhoneNumber))
             {
-                hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals c.CustomerId
+                hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                                      where c.CustomerPersonalPhone.Contains(term)
                                      select new Hit(d.ContractDocumentId, nameof(ScanKeywordType.PhoneNumber), c.CustomerPersonalPhone, CustomerSource))
                     .Take(PerQuery).ToListAsync(ct));
@@ -94,11 +94,11 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
 
             if (Wants(ScanKeywordType.TaxCode))
             {
-                hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals c.CustomerId
+                hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                                      where c.CustomerPersonalTaxIdentifier != null && c.CustomerPersonalTaxIdentifier.Contains(term)
                                      select new Hit(d.ContractDocumentId, nameof(ScanKeywordType.TaxCode), c.CustomerPersonalTaxIdentifier!, CustomerSource))
                     .Take(PerQuery).ToListAsync(ct));
-                hits.AddRange(await (from d in documents join b in db.CustomerBusinesses on d.CustomerId equals b.CustomerId
+                hits.AddRange(await (from d in documents join b in db.CustomerBusinesses on d.CustomerId equals (long?)b.CustomerId
                                      where b.CustomerBusinessCompanyTaxIdentifier.Contains(term)
                                      select new Hit(d.ContractDocumentId, nameof(ScanKeywordType.TaxCode), b.CustomerBusinessCompanyTaxIdentifier, CustomerSource))
                     .Take(PerQuery).ToListAsync(ct));
@@ -111,7 +111,7 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
 
         if (Wants(ScanKeywordType.Email) && email.Length >= 3)
         {
-            hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals c.CustomerId
+            hits.AddRange(await (from d in documents join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                                  where c.CustomerEmail != null && c.CustomerEmail.Contains(email)
                                  select new Hit(d.ContractDocumentId, nameof(ScanKeywordType.Email), c.CustomerEmail!, CustomerSource))
                 .Take(PerQuery).ToListAsync(ct));
@@ -123,7 +123,7 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
         if (hits.Count == 0) return [];
         var ids = hits.Select(h => h.DocumentId).Distinct().ToList();
         var rows = await (from d in db.ContractDocuments.AsNoTracking()
-                          join c in db.Customers on d.CustomerId equals c.CustomerId
+                          join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                           join v in db.ContractVersions on d.ContractDocumentCurrentVersionId equals (long?)v.ContractVersionId into versions
                           from v in versions.DefaultIfEmpty()
                           where ids.Contains(d.ContractDocumentId)

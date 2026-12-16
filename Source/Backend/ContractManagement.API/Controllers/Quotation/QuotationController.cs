@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ContractManagement.Domains.Controllers.Quotation
 {
-    [Route("api/[controller]")]
+    [NonController]
     [ApiController]
     [SessionAuthorize(RbacPermissions.QuotationManage)]
     public class QuotationController : ControllerBase

@@ -98,7 +98,8 @@ public static class CustomerScans
                 join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
                 join document in db.ContractDocuments on file.ContractDocumentId equals document.ContractDocumentId
                 where file.FileStorageFileid == fileId && evidence.ContractSignedEvidenceStatus == ValidEvidence
-                select document.CustomerId)
+                    && document.CustomerId != null
+                select document.CustomerId.GetValueOrDefault())
             .ToListAsync(cancellationToken);
 
         var isScan = await db.OcrJobs.AnyAsync(job => job.FileStorageFileid == fileId && job.ContractDocumentId == null && job.OcrJobProcessingStatus == "SUCCESS", cancellationToken);

@@ -19,7 +19,7 @@ const nextConfig = {
     const customerApi = process.env.CUSTOMER_API_ORIGIN || api;
     return [{ source: "/api/internal/:path*", destination: `${api}/api/internal/:path*` },
       { source: "/api/customer/:path*", destination: `${customerApi}/api/customer/:path*` },
-      { source: "/api/public/:path*", destination: `${api}/:path*` }];
+      { source: "/api/public/:path*", destination: `${api}/api/public/:path*` }];
   },
   // Port 3000 is the customer portal only; internal screens live in SystemAdmin (3001). Static files (with a dot) pass through.
   async redirects() {

@@ -67,8 +67,11 @@ export default function DraftEditor({ id }: { id?: string }) {
   useEffect(() => { const mq = window.matchMedia("(max-width: 850px)"); const update = () => setMobile(mq.matches); update(); mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }, []);
   useEffect(() => { let active = true;
     const query = id ? null : new URLSearchParams(window.location.search); const parentId = query?.get("parent") ?? null;
+    const prefillCustomerId = !parentId && !query?.get("renew") ? query?.get("customerId") : null;
     void Promise.all([internalApi<TemplateDefinition[]>("/contract-templates"), internalApi<ProductOption[]>("/products"), id ? internalApi<DraftRecord>(`/contract-drafts/${id}`) : Promise.resolve(null),
-      parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null)]).then(([ts, ps, draft, attached, source]) => {
+      parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null),
+      prefillCustomerId ? internalApi<CustomerLookupResult>(`/customers/${encodeURIComponent(prefillCustomerId)}/profile`) : Promise.resolve(null),
+      ]).then(([ts, ps, draft, attached, source, customerProfile]) => {
       if (!active) return; ts = ts.map(completePartyFields); setTemplates(ts); setProducts(ps); setRecord(draft);
       setRenewal(source);
       if (source) {
@@ -90,8 +93,23 @@ export default function DraftEditor({ id }: { id?: string }) {
         setContent({ ...blank(), templateId: String(chosen.id), templateSnapshot: chosen, terms: structuredClone(chosen.terms), name: chosen.name,
           customerId: contract.content.customerId, partyType: contract.content.partyType, customerBusinessId: contract.content.customerBusinessId,
           fields: party });
-      } else
-      setContent(draft?.content ? { ...draft.content, fields: { ...withTemplateDefaults(draft.content.templateSnapshot), ...draft.content.fields } } : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []) });
+      } else if (customerProfile) {
+        const template = ts.find(candidate => candidate.documentType === 1) ?? null;
+        const customerFields = Object.fromEntries(Object.entries(customerProfile.customer.fields)
+          .filter(([key]) => template?.fields.some(field => field.key === key)));
+        setContent({
+          ...blank(),
+          templateId: template?.id ?? "",
+          templateSnapshot: template,
+          terms: structuredClone(template?.terms ?? []),
+          customerId: customerProfile.customer.id,
+          partyType: customerProfile.businessId ? "BUSINESS" : "PERSON",
+          customerBusinessId: customerProfile.businessId,
+          fields: { ...withTemplateDefaults(template), ...customerFields },
+        });
+      } else setContent(draft?.content
+        ? { ...draft.content, fields: { ...withTemplateDefaults(draft.content.templateSnapshot), ...draft.content.fields } }
+        : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []) });
       receipt.current = undefined; setCopiesEdit(null); setDirty(false); dirtyRef.current = false;
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; };
   }, [id, loadAttempt]);
@@ -336,7 +354,8 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function save() { if (!form.current?.reportValidity()) return;
     if (!content.customerId) { setError("Tìm và chọn khách hàng trước khi lưu nháp."); focusIssue("partyType"); return; } setBusy(true); setError(""); setSuccess(""); setConflict(false);
     try { if (receipt.current === null) throw new Error("Cập nhật bản xem trước Word trước khi lưu nháp.");
-      const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected });
+      const payload = { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null };
+      const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", payload);
       receipt.current = undefined;
       refilled.current = `${saved.id}:${saved.versionNo}`;
       setRecord(saved); setCopiesEdit(null);

@@ -98,13 +98,35 @@ public static class ReviewLink
     public static string? ContactPhone(IReadOnlyDictionary<string, string> fields, string? customerPhone) =>
         PhoneNumber.Normalize(fields.GetValueOrDefault(PhoneField)) ?? PhoneNumber.Normalize(customerPhone);
     public static string? ContactEmail(IReadOnlyDictionary<string, string> fields, string? customerEmail) =>
-        new[] { fields.GetValueOrDefault(EmailField)?.Trim(), customerEmail?.Trim() }.FirstOrDefault(IsEmail);
-    private static bool IsEmail(string? value) => System.Net.Mail.MailAddress.TryCreate(value, out var address) && address.Address == value;
+        new[] { fields.GetValueOrDefault(EmailField)?.Trim(), customerEmail?.Trim() }.FirstOrDefault(IsValidEmailAddress);
+    public static bool IsValidEmailAddress(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && System.Net.Mail.MailAddress.TryCreate(value.Trim(), out var address)
+        && address.Address == value.Trim();
     /// <summary>"an***@gmail.com": enough for staff to recognise the address without showing it in full.</summary>
     public static string MaskEmail(string email)
     {
         var at = email.IndexOf('@');
         return at <= 0 ? email : email[..Math.Min(2, at)] + "***" + email[at..];
+    }
+}
+
+public static class QuotationReviewLinkPolicy
+{
+    public const int MaximumLifetimeDays = 30;
+
+    public static string? CanResend(string reviewStatus, bool isLatestReview, bool isCurrentVersion)
+    {
+        if (!isLatestReview || !isCurrentVersion) return "Chỉ gửi lại link cho lần gửi và phiên bản báo giá mới nhất.";
+        return reviewStatus is ContractReviewStatus.Sent or ContractReviewStatus.Viewed
+            ? null
+            : "Chỉ gửi lại link khi báo giá đang chờ khách xem.";
+    }
+
+    public static void ValidateExpiry(DateTime expiresAtUtc, DateTime nowUtc)
+    {
+        if (expiresAtUtc > nowUtc.AddDays(MaximumLifetimeDays))
+            throw new ArgumentException("Link xem báo giá không được có thời hạn quá 30 ngày.");
     }
 }
 

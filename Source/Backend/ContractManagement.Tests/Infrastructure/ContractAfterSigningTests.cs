@@ -135,6 +135,31 @@ public sealed class ContractAfterSigningTests
             .Single(m => m.ContractDocumentId == id && m.ContractPaymentMilestoneDisplayorder == order).ContractPaymentMilestoneDuedate = day;
     }
 
+    [Fact]
+    public async Task ListTellsHowAContractWasSignedAndWhoMayOpenIt()
+    {
+        await using var db = Database();
+        Contract(db, 1, 1); Contract(db, 2, 2);
+        // Contract 2 is signed on paper: an accepted scan and no electronic signature.
+        foreach (var s in db.ContractElectronicSignatures.Local.Where(s => s.ContractDocumentId == 2).ToList()) db.ContractElectronicSignatures.Remove(s);
+        db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentFileId = 7, ContractDocumentId = 2, ContractVersionId = 2, ContractDocumentFileRole = 5, FileStorageFileid = 1 });
+        db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractDocumentFileId = 7, ContractSignedEvidenceStatus = 2, Rowversion = [1] });
+        await db.SaveChangesAsync();
+        var service = new ContractAfterSigningService(db);
+        async Task<List<long>> Ids(AfterSigningFilter filter) => (await service.List(filter, Office, Today, default)).Items.Select(r => r.DocumentId).Order().ToList();
+
+        Assert.Equal([1L, 2], await Ids(new()));
+        Assert.Equal([2L], await Ids(new(Method: "PAPER")));
+        Assert.Equal([1L], await Ids(new(Method: "ELECTRONIC")));
+        Assert.Equal([2L], await Ids(new(DocumentId: 2)));
+        await Assert.ThrowsAsync<ArgumentException>(() => Ids(new(Method: "X")));
+        Assert.True(Assert.Single((await service.List(new(DocumentId: 2), Office, Today, default)).Items).PaperSigned);
+
+        // A Sale manager sees every contract but opens only their own signed PDF, as the PDF endpoint allows.
+        var manager = new InternalUser(1, "Trưởng phòng", "tp", ["draft.write", "draft.manage.all"]);
+        Assert.Equal([(1L, true), (2L, false)], (await service.List(new(), manager, Today, default)).Items.OrderBy(r => r.DocumentId).Select(r => (r.DocumentId, r.CanOpenSigned)));
+    }
+
     private static MasterDbContext Database()
     {
         var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())

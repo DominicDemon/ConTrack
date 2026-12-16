@@ -125,7 +125,7 @@ public sealed class CustomerSigningService(
             || paper.Any(f => f.ContractDocumentId == v.ContractDocumentId && f.ContractVersionId == v.ContractVersionId));
     }
 
-    private static IQueryable<ContractDocumentFile> AcceptedPaperFiles(MasterDbContext db) =>
+    internal static IQueryable<ContractDocumentFile> AcceptedPaperFiles(MasterDbContext db) =>
         from file in db.ContractDocumentFiles.AsNoTracking()
         join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
         where file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper

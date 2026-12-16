@@ -11,7 +11,7 @@ import s from "@/components/internal/workspace.module.css";
 
 const overviewGroups = {
   office: [
-    { title: "Hợp đồng", paths: ["contracts", "signed-contracts", "scanned-contracts", "signed-contracts/search"] },
+    { title: "Hợp đồng", paths: ["contracts", "scanned-contracts", "signed-contracts/search"] },
     { title: "Văn bản & hỗ trợ", paths: ["templates", "support-tickets"] },
     { title: "Khóa", paths: ["my-key", "encryption-keys"] },
   ],

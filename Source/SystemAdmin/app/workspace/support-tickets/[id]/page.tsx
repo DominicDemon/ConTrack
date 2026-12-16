@@ -48,6 +48,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useTicketUser } from "@/components/internal/ticket-user";
 import StaffPicker from "@/components/internal/staff-picker";
+import TicketTransfer from "@/components/internal/ticket-transfer";
 import { cn } from "@/lib/utils";
 import {
   DepartmentStaffDto,
@@ -957,6 +958,15 @@ export default function AdminSupportTicketDetailPage() {
                       )}
                     </CardContent>
                   </Card>
+
+                  {!isTicketResolved && (
+                    <TicketTransfer
+                      ticket={ticket}
+                      onTransferred={() =>
+                        router.push("/workspace/support-tickets")
+                      }
+                    />
+                  )}
                 </div>
               )}
 
@@ -1576,6 +1586,11 @@ export default function AdminSupportTicketDetailPage() {
                               badgeClass =
                                 "border-indigo-200 bg-indigo-50 text-indigo-700";
                               dotClass = "bg-indigo-600 ring-indigo-100";
+                            } else if (type === "TRANSFER") {
+                              badgeLabel = "Chuyển phòng ban";
+                              badgeClass =
+                                "border-amber-200 bg-amber-50 text-amber-700";
+                              dotClass = "bg-amber-600 ring-amber-100";
                             } else if (type === "STAFF_REPORT") {
                               badgeLabel =
                                 "Báo cáo chưa xử lý được • Đề xuất chuyển người";

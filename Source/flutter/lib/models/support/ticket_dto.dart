@@ -134,3 +134,15 @@ class DepartmentStaff {
         isManager = j['isManager'] == true,
         activeTickets = readInt(j['activeTicketCount']) ?? 0;
 }
+
+/// A department a wrongly addressed ticket can go to; without a head it cannot receive tickets.
+class TransferTarget {
+  final int departmentId;
+  final String name;
+  final String? headName;
+
+  TransferTarget.fromJson(Map<String, dynamic> j)
+      : departmentId = readInt(j['departmentId']) ?? 0,
+        name = _str(j['departmentName']) ?? '',
+        headName = _str(j['headName']);
+}

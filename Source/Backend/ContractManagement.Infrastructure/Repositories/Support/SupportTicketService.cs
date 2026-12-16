@@ -62,6 +62,20 @@ public interface ISupportTicketService
         AssignTicketToStaffRequestDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The other departments a ticket sent to the wrong one can go to, with the head who would receive it.</summary>
+    Task<IReadOnlyList<TicketTransferTargetDto>?> GetTransferTargetsAsync(
+        int ticketId,
+        int currentEmployeeId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>The head of the department holding the ticket passes it on; the new head and the customer are both told.</summary>
+    Task<SupportTicketDto?> TransferToDepartmentAsync(
+        int ticketId,
+        int currentEmployeeId,
+        string currentEmployeeName,
+        TransferTicketDepartmentRequestDto request,
+        CancellationToken cancellationToken = default);
+
     Task<SupportTicketDto?> StaffCompleteAsync(
         int ticketId,
         int currentEmployeeId,
@@ -727,6 +741,7 @@ public sealed class SupportTicketService : ISupportTicketService
             {
                 throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng, không thể phân công tiếp.");
             }
+            EnsureStillInDepartment(existingStateTicket, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId);
 
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetService<MasterDbContext>();
@@ -1007,6 +1022,213 @@ public sealed class SupportTicketService : ISupportTicketService
         return assignedTicket is null ? null : CloneTicketWithViewer(assignedTicket, roleForViewer, currentEmployeeId, deptForViewer);
     }
 
+    /// <summary>Departments that handle tickets (see CanEmployeeViewTicket): Kỹ thuật and Hành chính.</summary>
+    private static readonly long[] TicketDepartmentIds = [2, 5];
+
+    public async Task<IReadOnlyList<TicketTransferTargetDto>?> GetTransferTargetsAsync(
+        int ticketId,
+        int currentEmployeeId,
+        CancellationToken cancellationToken = default)
+    {
+        var ticket = await GetByIdAsync(ticketId, currentEmployeeId, cancellationToken);
+        if (ticket is null) return null;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+        var departments = await db.Departments.AsNoTracking()
+            .Where(d => TicketDepartmentIds.Contains(d.DepartmentId) && d.DepartmentId != ticket.DepartmentId)
+            .OrderBy(d => d.DepartmentId)
+            .ToListAsync(cancellationToken);
+
+        var targets = new List<TicketTransferTargetDto>();
+        foreach (var department in departments)
+        {
+            var head = await FindDepartmentHeadAsync(db, (int)department.DepartmentId, cancellationToken);
+            targets.Add(new TicketTransferTargetDto
+            {
+                DepartmentId = (int)department.DepartmentId,
+                DepartmentName = department.DepartmentName,
+                HeadName = head?.EmployeeDisplayName ?? head?.EmployeeUsername
+            });
+        }
+        return targets;
+    }
+
+    public async Task<SupportTicketDto?> TransferToDepartmentAsync(
+        int ticketId,
+        int currentEmployeeId,
+        string currentEmployeeName,
+        TransferTicketDepartmentRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var reason = (request.Reason ?? string.Empty).Trim();
+        if (reason.Length is < 5 or > 500) throw new ArgumentException("Nhập lý do chuyển phòng ban (5–500 ký tự).");
+        if (!TicketDepartmentIds.Contains(request.DepartmentId)) throw new ArgumentException("Phòng ban này không xử lý yêu cầu hỗ trợ.");
+
+        SupportTicketDto transferred;
+        Employee newHead;
+        string fromDepartment;
+        (string Role, int? DepartmentId, string? DepartmentName) roleInfo;
+
+        await StoreLock.WaitAsync(cancellationToken);
+        try
+        {
+            roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
+            var state = await EnsureStateLoadedAsync(cancellationToken);
+            var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
+                ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
+            if (ticket is null || !CanEmployeeViewTicket(ticket, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId)) return null;
+            if (roleInfo.Role != "DEPARTMENT_HEAD") throw new ArgumentException("Chỉ Trưởng phòng mới được chuyển yêu cầu sang phòng ban khác.");
+
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+            var entity = await db.TicketSupports.FirstOrDefaultAsync(t => t.TicketSupportId == ticketId, cancellationToken);
+            if (entity is null) return null;
+            if (NormalizeStatus(entity.TicketStatus) == "Resolved") throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng, không thể chuyển phòng ban.");
+            if (request.DepartmentId == (ticket.DepartmentId ?? ResolveDepartmentIdFromInput(null, ticket.Department)))
+                throw new ArgumentException("Yêu cầu đang ở phòng ban này rồi.");
+
+            var department = await db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.DepartmentId == request.DepartmentId, cancellationToken);
+            var toDepartment = !string.IsNullOrWhiteSpace(department?.DepartmentName) ? department.DepartmentName : GetDepartmentDisplayName(request.DepartmentId, null);
+            // Without a head nobody would be told and the ticket would be stuck again.
+            newHead = await FindDepartmentHeadAsync(db, request.DepartmentId, cancellationToken)
+                ?? throw new ArgumentException($"{toDepartment} chưa có Trưởng phòng đang hoạt động để tiếp nhận yêu cầu.");
+
+            fromDepartment = ticket.Department;
+            var now = DateTime.UtcNow;
+            var newHeadName = newHead.EmployeeDisplayName ?? newHead.EmployeeUsername ?? "Trưởng phòng";
+            var content = $"Yêu cầu được chuyển từ {fromDepartment} sang {toDepartment} (Trưởng phòng {newHeadName} tiếp nhận).\nLý do: {reason}";
+            var oldStatus = entity.TicketStatus;
+
+            // Department, status, who holds it and the message are saved together.
+            entity.DepartmentId = request.DepartmentId;
+            entity.TicketStatus = "Open";
+            entity.TicketResolution = null;
+            entity.TicketResolvedAt = null;
+            entity.UpdatedAt = now;
+            var activeRows = await db.TicketSupportEmployees
+                .Where(a => a.TicketSupportId == ticketId && a.TicketSupportEmployeeUnassignedAt == null)
+                .ToListAsync(cancellationToken);
+            foreach (var row in activeRows) row.TicketSupportEmployeeUnassignedAt = now;
+            db.TicketSupportEmployees.Add(new TicketSupportEmployee
+            {
+                TicketSupportId = ticketId,
+                EmployeeId = newHead.EmployeeId,
+                TicketSupportEmployeeAssignmentRole = "DEPARTMENT_HEAD",
+                TicketSupportEmployeeAssignedAt = now,
+                TicketSupportEmployeeAssignedByEmployeeId = currentEmployeeId
+            });
+            db.TicketMessages.Add(new TicketMessage
+            {
+                TicketSupportId = ticketId,
+                TicketMessageSenderEmployeeId = currentEmployeeId,
+                TicketMessageContent = content,
+                TicketMessageType = "TRANSFER",
+                CreatedAt = now
+            });
+            await db.SaveChangesAsync(cancellationToken);
+            await TryInsertTicketHistoryAsync(db, ticketId, currentEmployeeId, (int)newHead.EmployeeId, currentEmployeeId,
+                oldStatus, "Open", $"{currentEmployeeName}: {content}", cancellationToken);
+
+            var previousAssignees = ticket.Assignments
+                .Where(a => a.AssignmentRole == "ASSIGNEE" && a.UnassignedAt == null && a.EmployeeId != currentEmployeeId)
+                .Select(a => a.EmployeeId).Distinct().ToList();
+            foreach (var assignment in ticket.Assignments.Where(a => a.UnassignedAt == null)) assignment.UnassignedAt = now;
+            ticket.Assignments.Add(new TicketEmployeeAssignmentDto
+            {
+                TicketSupportEmployeeId = ticket.Assignments.Count + 1,
+                TicketSupportId = ticketId,
+                EmployeeId = (int)newHead.EmployeeId,
+                EmployeeName = newHeadName,
+                EmployeeCode = newHead.EmployeeCode,
+                EmployeeEmail = newHead.EmployeeEmail,
+                AssignmentRole = "DEPARTMENT_HEAD",
+                AssignedAt = now,
+                AssignedByEmployeeId = currentEmployeeId,
+                AssignedByName = currentEmployeeName
+            });
+            var fromDepartmentId = ticket.DepartmentId;
+            ticket.DepartmentId = request.DepartmentId;
+            ticket.Department = toDepartment;
+            ticket.DepartmentHeadEmployeeId = (int)newHead.EmployeeId;
+            ticket.DepartmentHeadName = newHeadName;
+            ticket.AssignedEmployeeId = null;
+            ticket.AssignedEmployeeIds = [];
+            ticket.AssignedEmployeeName = null;
+            ticket.AssignedAt = null;
+            ticket.TicketStatus = "Open";
+            ticket.TicketResolution = null;
+            ticket.TicketResolvedAt = null;
+            ticket.UpdatedAt = now;
+            ticket.Messages.Add(new SupportTicketMessageDto
+            {
+                TicketMessageId = state.NextMessageId++,
+                TicketSupportId = ticketId,
+                SenderEmployeeId = currentEmployeeId,
+                SenderName = currentEmployeeName,
+                IsFromEmployee = true,
+                TicketMessageContent = content,
+                TicketMessageType = "TRANSFER",
+                CreatedAt = now
+            });
+            state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
+            state.Tickets.Insert(0, ticket);
+
+            // Earlier employee notifications point to a ticket the old department can no longer open.
+            state.AdminNotifications.RemoveAll(n => n.SubjectId == ticketId);
+            foreach (var employeeId in previousAssignees)
+            {
+                state.AdminNotifications.Insert(0, TransferNotification(employeeId, fromDepartmentId, fromDepartment, MovedAwayActionKey,
+                    $"Ticket [{ticket.TicketCode}] đã chuyển sang {toDepartment}", "Bạn không cần xử lý yêu cầu này nữa."));
+            }
+            state.AdminNotifications.Insert(0, TransferNotification((int)newHead.EmployeeId, request.DepartmentId, toDepartment, "transferred-ticket",
+                $"Yêu cầu được chuyển tới phòng bạn: [{ticket.TicketCode}]",
+                $"{currentEmployeeName} ({fromDepartment}) chuyển: {ticket.TicketSubject}. Lý do: {TruncatePreview(reason, 160)}"));
+            AddCustomerNotification(state, ticket, $"Yêu cầu [{ticket.TicketCode}] đã chuyển sang {toDepartment}",
+                $"Bạn đã gửi tới {fromDepartment}, nhưng nội dung này do {toDepartment} phụ trách. Trưởng phòng {newHeadName} sẽ tiếp nhận, bạn không cần gửi lại. "
+                + $"Lần sau với nội dung tương tự, hãy chọn {toDepartment}.", "ticket-transferred");
+
+            await SaveStateAsync(state, cancellationToken);
+            transferred = CloneTicket(ticket);
+
+            AdminNotificationDto TransferNotification(int employeeId, int? departmentId, string departmentName, string actionKey, string title, string body) => new()
+            {
+                NotificationId = state.NextNotificationId++,
+                Title = title,
+                Body = body,
+                SubjectType = "SupportTicket",
+                SubjectId = ticketId,
+                TicketCode = ticket.TicketCode,
+                TenantName = ticket.TenantName,
+                TenantCode = ticket.TenantCode,
+                Priority = ticket.TicketPriority,
+                DepartmentId = departmentId,
+                Department = departmentName,
+                TargetEmployeeId = employeeId,
+                ActionKey = actionKey,
+                CreatedAtUtc = now
+            };
+        }
+        finally
+        {
+            StoreLock.Release();
+        }
+
+        await Task.WhenAll(
+            SendTransferNoticeToHeadAsync(transferred, newHead, fromDepartment, currentEmployeeName, reason),
+            SendTransferNoticeToCustomerAsync(transferred, fromDepartment, reason));
+        return CloneTicketWithViewer(transferred, roleInfo.Role, currentEmployeeId, roleInfo.DepartmentId);
+    }
+
+    private const string MovedAwayActionKey = "ticket-moved-away";
+
+    /// <summary>A page left open after the ticket went to another department must not act on it any more.</summary>
+    private static void EnsureStillInDepartment(SupportTicketDto? ticket, int employeeId, string role, int? departmentId)
+    {
+        if (ticket is not null && role == "DEPARTMENT_HEAD" && !CanEmployeeViewTicket(ticket, employeeId, role, departmentId))
+            throw new ArgumentException("Yêu cầu này không còn thuộc phòng ban của bạn.");
+    }
+
     public async Task<SupportTicketDto?> StaffCompleteAsync(
         int ticketId,
         int currentEmployeeId,
@@ -1186,6 +1408,7 @@ public sealed class SupportTicketService : ISupportTicketService
             {
                 throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng trước đó.");
             }
+            EnsureStillInDepartment(existingTicket, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId);
 
             var roleLabel = "Trưởng phòng";
             var targetStatus = request.CloseTicket ? "Resolved" : "In_Progress";
@@ -2134,7 +2357,7 @@ public sealed class SupportTicketService : ISupportTicketService
             return notifications.Where(n =>
             {
                 // Nếu thông báo chỉ định đích danh nhân viên khác (ví dụ thông báo giao việc cho nhân viên) thì không hiện cho Trưởng phòng
-                if (n.TargetEmployeeId.HasValue && n.TargetEmployeeId.Value != employeeId && n.ActionKey == "assigned-ticket")
+                if (n.TargetEmployeeId.HasValue && n.TargetEmployeeId.Value != employeeId && n.ActionKey is "assigned-ticket" or MovedAwayActionKey)
                 {
                     return false;
                 }
@@ -2203,8 +2426,11 @@ public sealed class SupportTicketService : ISupportTicketService
         if (role == "STAFF")
         {
             if (t.AssignedEmployeeId == employeeId || t.AssignedEmployeeIds.Contains(employeeId)) return true;
+            // Somebody taken off the ticket still reads its history, unless it went to another department.
+            var inDepartment = (t.DepartmentId ?? ResolveDepartmentIdFromInput(null, t.Department)) == employeeDeptId.Value;
             return t.Assignments.Any(a =>
                 a.EmployeeId == employeeId
+                && (inDepartment || a.UnassignedAt == null)
                 && string.Equals(a.AssignmentRole, "ASSIGNEE", StringComparison.OrdinalIgnoreCase));
         }
 
@@ -2306,18 +2532,14 @@ public sealed class SupportTicketService : ISupportTicketService
         var map = new Dictionary<int, (int DepartmentId, bool IsHead)>();
         try
         {
-            await WithConnectionAsync(db, async conn =>
+            var rows = await db.EmployeeDepartments.AsNoTracking()
+                .Join(db.Departments.AsNoTracking(), ed => ed.DepartmentId, d => d.DepartmentId,
+                    (ed, d) => new { ed.EmployeeId, ed.DepartmentId, IsHead = d.DepartmentManagerEmployeeId == ed.EmployeeId })
+                .ToListAsync(ct);
+            foreach (var row in rows)
             {
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = "SELECT CAST(ed.[employee_id] AS INT), CAST(ed.[department_id] AS INT), "
-                    + "CAST(CASE WHEN d.[department_manager_employee_id] = ed.[employee_id] THEN 1 ELSE 0 END AS BIT) "
-                    + "FROM [EMPLOYEE_DEPARTMENT] ed JOIN [DEPARTMENT] d ON d.[department_id] = ed.[department_id]";
-                using var reader = await cmd.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                {
-                    map[reader.GetInt32(0)] = (reader.GetInt32(1), reader.GetBoolean(2));
-                }
-            }, ct);
+                map[(int)row.EmployeeId] = ((int)row.DepartmentId, row.IsHead);
+            }
         }
         catch
         {
@@ -2348,17 +2570,11 @@ public sealed class SupportTicketService : ISupportTicketService
         if (ticketIds.Count == 0) return map;
         try
         {
-            await WithConnectionAsync(db, async conn =>
-            {
-                using var cmd = conn.CreateCommand();
-                var idList = string.Join(",", ticketIds);
-                cmd.CommandText = $"IF COL_LENGTH('dbo.TICKET_SUPPORT', 'department_id') IS NOT NULL SELECT [ticket_support_id], CAST([department_id] AS INT) FROM [TICKET_SUPPORT] WHERE [department_id] IS NOT NULL AND [ticket_support_id] IN ({idList})";
-                using var reader = await cmd.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                {
-                    map[reader.GetInt64(0)] = reader.GetInt32(1);
-                }
-            }, ct);
+            var rows = await db.TicketSupports.AsNoTracking()
+                .Where(t => ticketIds.Contains(t.TicketSupportId) && t.DepartmentId != null)
+                .Select(t => new { t.TicketSupportId, DepartmentId = t.DepartmentId!.Value })
+                .ToListAsync(ct);
+            foreach (var row in rows) map[row.TicketSupportId] = (int)row.DepartmentId;
         }
         catch { }
         return map;
@@ -2623,6 +2839,9 @@ public sealed class SupportTicketService : ISupportTicketService
         }).ToList();
     }
 
+    /// <summary>Ticket times are stored in UTC, but SQL datetime loses that: without it the screens show them 7 hours early.</summary>
+    private static DateTime? Utc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
+
     private static SupportTicketDto MapEntityToDto(
         TicketSupport e,
         int? departmentId,
@@ -2701,10 +2920,10 @@ public sealed class SupportTicketService : ISupportTicketService
             TicketPriority = NormalizePriority(e.TicketPriority),
             TicketStatus = NormalizeStatus(e.TicketStatus),
             TicketResolution = e.TicketResolution,
-            TicketResolvedAt = e.TicketResolvedAt,
-            TicketClosedAt = e.TicketClosedAt,
-            CreatedAt = e.CreatedAt,
-            UpdatedAt = e.UpdatedAt,
+            TicketResolvedAt = Utc(e.TicketResolvedAt),
+            TicketClosedAt = Utc(e.TicketClosedAt),
+            CreatedAt = DateTime.SpecifyKind(e.CreatedAt, DateTimeKind.Utc),
+            UpdatedAt = Utc(e.UpdatedAt),
             DepartmentHeadEmployeeId = headEmp != null ? (int)headEmp.EmployeeId : (int?)headAssignment?.EmployeeId,
             DepartmentHeadName = headEmp != null ? (headEmp.EmployeeDisplayName ?? headEmp.EmployeeUsername) : null,
             AssignedEmployeeId = activeStaffIds.Count > 0 ? activeStaffIds[0] : (staffEmp != null ? (int)staffEmp.EmployeeId : (int?)staffAssignment?.EmployeeId),
@@ -2712,7 +2931,7 @@ public sealed class SupportTicketService : ISupportTicketService
             AssignedEmployeeName = activeStaffNames.Count > 0
                 ? string.Join(", ", activeStaffNames)
                 : (staffEmp != null ? (staffEmp.EmployeeDisplayName ?? staffEmp.EmployeeUsername) : null),
-            AssignedAt = staffAssignment?.TicketSupportEmployeeAssignedAt,
+            AssignedAt = Utc(staffAssignment?.TicketSupportEmployeeAssignedAt),
             Assignments = assignments.Select(a =>
             {
                 var emp = a.EmployeeId.HasValue ? employees.GetValueOrDefault(a.EmployeeId.Value) : null;
@@ -2727,8 +2946,8 @@ public sealed class SupportTicketService : ISupportTicketService
                     EmployeeCode = emp?.EmployeeCode,
                     EmployeeEmail = emp?.EmployeeEmail,
                     AssignmentRole = a.TicketSupportEmployeeAssignmentRole ?? string.Empty,
-                    AssignedAt = a.TicketSupportEmployeeAssignedAt,
-                    UnassignedAt = a.TicketSupportEmployeeUnassignedAt,
+                    AssignedAt = Utc(a.TicketSupportEmployeeAssignedAt),
+                    UnassignedAt = Utc(a.TicketSupportEmployeeUnassignedAt),
                     AssignedByEmployeeId = (int?)a.TicketSupportEmployeeAssignedByEmployeeId,
                     AssignedByName = assigner?.EmployeeDisplayName ?? assigner?.EmployeeUsername
                 };
@@ -2754,7 +2973,7 @@ public sealed class SupportTicketService : ISupportTicketService
                     TicketMessageType = m.TicketMessageType ?? "TEXT",
                     TicketMessageAttachmentUrl = firstAtt?.FileName1,
                     TicketMessageAttachmentName = firstAtt?.FileName2,
-                    CreatedAt = m.CreatedAt ?? DateTime.UtcNow
+                    CreatedAt = Utc(m.CreatedAt) ?? DateTime.UtcNow
                 };
             }).ToList()
         };
@@ -3162,38 +3381,52 @@ public sealed class SupportTicketService : ISupportTicketService
         }
     }
 
-    private async Task SendResolutionNoticeToCustomerAsync(SupportTicketDto ticket, string resolutionNotice, string senderName, bool isClosed)
+    private async Task SendTransferNoticeToHeadAsync(SupportTicketDto ticket, Employee head, string fromDepartment, string fromHeadName, string reason)
     {
         try
         {
-            string? customerEmail = null;
-            var targetCustomerId = ticket.CustomerId ?? ticket.CreatedByEmployeeId;
-            if (targetCustomerId is { } customerId && customerId > 0)
+            var recipient = SmtpEmailOptions.IsEmailAddress(head.EmployeeEmail) ? head.EmployeeEmail : _configuration["SupportTicket:HandlerEmail"];
+            if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                using var scope = _scopeFactory.CreateScope();
-                var db = scope.ServiceProvider.GetService<MasterDbContext>();
-                if (db != null)
-                {
-                    customerEmail = await db.Customers.AsNoTracking()
-                        .Where(c => c.CustomerId == customerId)
-                        .Select(c => c.CustomerEmail)
-                        .FirstOrDefaultAsync();
-                }
+                _logger.LogWarning("Bỏ qua email chuyển phòng ban ticket {Code}: Trưởng phòng #{HeadId} chưa có email hợp lệ.", ticket.TicketCode, head.EmployeeId);
+                return;
             }
 
-            var fallbackEmail = _configuration["SupportTicket:CustomerNotificationEmail"]
-                ?? _configuration["SupportTicket:HandlerEmail"];
+            await _emailTransport.SendAsync(SupportTicketEmailTemplate.BuildTransferToHeadEmail(
+                recipient!, ticket, fromDepartment, fromHeadName, reason, BuildSystemAdminTicketUrl(ticket.TicketSupportId)), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Không thể gửi email chuyển phòng ban ticket {Code} tới Trưởng phòng mới.", ticket.TicketCode);
+        }
+    }
 
-            var recipient = customerEmail;
-            if (string.IsNullOrWhiteSpace(recipient)
-                || !SmtpEmailOptions.IsEmailAddress(recipient)
-                || recipient.EndsWith("@abc-corp.vn", StringComparison.OrdinalIgnoreCase)
-                || recipient.EndsWith("@minhphat-group.vn", StringComparison.OrdinalIgnoreCase)
-                || recipient.EndsWith("@vietstar.vn", StringComparison.OrdinalIgnoreCase)
-                || recipient.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase))
+    private async Task SendTransferNoticeToCustomerAsync(SupportTicketDto ticket, string fromDepartment, string reason)
+    {
+        try
+        {
+            var recipient = await ResolveCustomerRecipientAsync(ticket);
+            if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                recipient = fallbackEmail ?? recipient;
+                _logger.LogWarning("Bỏ qua email chuyển phòng ban ticket {Code} cho khách hàng: chưa có email hợp lệ.", ticket.TicketCode);
+                return;
             }
+
+            await _emailTransport.SendAsync(SupportTicketEmailTemplate.BuildTransferToCustomerEmail(
+                recipient!, ticket, fromDepartment, reason, BuildCustomerPortalTicketUrl(ticket.TicketSupportId)), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Không thể gửi email chuyển phòng ban ticket {Code} cho khách hàng.", ticket.TicketCode);
+        }
+    }
+
+    private async Task SendResolutionNoticeToCustomerAsync(SupportTicketDto ticket, string resolutionNotice, string senderName, bool isClosed)
+    {
+        var targetCustomerId = ticket.CustomerId ?? ticket.CreatedByEmployeeId;
+        try
+        {
+            var recipient = await ResolveCustomerRecipientAsync(ticket);
 
             if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
@@ -3216,6 +3449,40 @@ public sealed class SupportTicketService : ISupportTicketService
         {
             _logger.LogWarning(ex, "Không thể gửi email thông báo kết quả ticket {Code} cho khách hàng.", ticket.TicketCode);
         }
+    }
+
+    /// <summary>The customer's own address; sample addresses and customers without one fall back to the configured mailbox.</summary>
+    private async Task<string?> ResolveCustomerRecipientAsync(SupportTicketDto ticket)
+    {
+        string? customerEmail = null;
+        var targetCustomerId = ticket.CustomerId ?? ticket.CreatedByEmployeeId;
+        if (targetCustomerId is { } customerId && customerId > 0)
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetService<MasterDbContext>();
+            if (db != null)
+            {
+                customerEmail = await db.Customers.AsNoTracking()
+                    .Where(c => c.CustomerId == customerId)
+                    .Select(c => c.CustomerEmail)
+                    .FirstOrDefaultAsync();
+            }
+        }
+
+        var fallbackEmail = _configuration["SupportTicket:CustomerNotificationEmail"]
+            ?? _configuration["SupportTicket:HandlerEmail"];
+
+        var recipient = customerEmail;
+        if (string.IsNullOrWhiteSpace(recipient)
+            || !SmtpEmailOptions.IsEmailAddress(recipient)
+            || recipient.EndsWith("@abc-corp.vn", StringComparison.OrdinalIgnoreCase)
+            || recipient.EndsWith("@minhphat-group.vn", StringComparison.OrdinalIgnoreCase)
+            || recipient.EndsWith("@vietstar.vn", StringComparison.OrdinalIgnoreCase)
+            || recipient.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase))
+        {
+            recipient = fallbackEmail ?? recipient;
+        }
+        return recipient;
     }
 
     private string BuildSystemAdminTicketUrl(int ticketSupportId)

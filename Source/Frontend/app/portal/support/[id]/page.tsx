@@ -5,6 +5,7 @@ import { onNotificationRefresh } from "../../../../../Shared/notification-naviga
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Building2,
   Calendar,
   CheckCircle2,
@@ -132,6 +133,10 @@ export default function CustomerSupportTicketDetailPage({
   }
 
   const isResolved = ticket.ticketStatus === TicketStatus.Resolved;
+  // Sent to the wrong department: the latest move says where it went, who has it and why.
+  const transfer = ticket.messages
+    ?.filter((m) => m.ticketMessageType === "TRANSFER")
+    .at(-1);
   const serviceLabel = ticket.serviceName || ticket.module || "Dịch vụ chung";
   const initialImages =
     ticket.attachmentUrls && ticket.attachmentUrls.length > 0
@@ -193,6 +198,27 @@ export default function CustomerSupportTicketDetailPage({
             </div>
 
           </div>
+
+          {transfer && (
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-amber-950 shadow-xs dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+              <ArrowRightLeft className="mt-0.5 size-5 shrink-0 text-amber-600" />
+              <div className="space-y-1 text-sm">
+                <p className="font-bold">
+                  Yêu cầu của bạn đã được chuyển sang {ticket.department}
+                </p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {transfer.ticketMessageContent}
+                </p>
+                <p className="leading-relaxed">
+                  Bạn không cần gửi lại. Lần sau với nội dung tương tự, hãy chọn{" "}
+                  <strong>{ticket.department}</strong>.
+                </p>
+                <p className="text-xs opacity-75">
+                  {formatZaloTime(transfer.createdAt)}
+                </p>
+              </div>
+            </div>
+          )}
 
           {ticket.ticketResolution && (
             <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950 shadow-xs dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:text-emerald-200">

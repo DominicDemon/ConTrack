@@ -8,6 +8,7 @@ import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/searchable_pdf.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
+import 'scan_file_viewer.dart';
 import 'scan_review_page.dart';
 import '../../utils/vault_search.dart';
 
@@ -222,14 +223,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
     try {
       final response = await _api.vaultOpen(item.id, key);
       if (!mounted) return;
-      if (item.contentType.startsWith('image/')) {
-        await showDialog<void>(context: context, builder: (context) => Dialog.fullscreen(child: Scaffold(
-          appBar: AppBar(title: Text(item.title), leading: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
-          body: InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(Uint8List.fromList(response.bodyBytes)))))));
-      } else {
-        final path = await FilePicker.saveFile(fileName: item.fileName, bytes: response.bodyBytes, mimeType: item.contentType);
-        if (mounted && path != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã lưu tệp về thiết bị.')));
-      }
+      await ScanFileViewerPage.open(context, bytes: response.bodyBytes, fileName: item.fileName, contentType: item.contentType);
     } on CustomerScanException catch (e) { _failed(e); }
     finally { if (mounted) setState(() => _busy = null); }
   }

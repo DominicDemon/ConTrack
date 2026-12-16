@@ -1,8 +1,7 @@
-import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
+import 'scan_file_viewer.dart';
 import 'signed_contract_detail_page.dart';
 import '../../widgets/app_ui.dart';
 
@@ -55,17 +54,8 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
     try {
       final response = await CustomerScanApi.instance.open(scan.fileId, _key.text.trim());
       if (!mounted) return;
-      final contentType = response.headers['content-type'] ?? 'application/octet-stream';
-      if (!contentType.startsWith('image/')) {
-        await FilePicker.saveFile(fileName: scan.fileName, bytes: response.bodyBytes);
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã tải bản scan về thiết bị.')));
-        return;
-      }
-      await showDialog<void>(context: context, builder: (context) => AlertDialog(
-        title: Text(scan.fileName, maxLines: 2, overflow: TextOverflow.ellipsis),
-        content: SizedBox(width: 520, child: InteractiveViewer(child: Image.memory(Uint8List.fromList(response.bodyBytes), fit: BoxFit.contain))),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đóng'))],
-      ));
+      await ScanFileViewerPage.open(context,
+          bytes: response.bodyBytes, fileName: scan.fileName, contentType: response.headers['content-type'] ?? 'application/octet-stream');
     } on CustomerScanException catch (e) { if (mounted) setState(() => _error = e.message); }
   }
 

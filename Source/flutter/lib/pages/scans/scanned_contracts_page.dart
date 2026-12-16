@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/searchable_pdf.dart';
@@ -13,6 +12,7 @@ import '../../services/session.dart';
 import '../../utils/app_toast.dart';
 import '../../utils/scan_pdf_builder.dart';
 import '../../widgets/app_ui.dart';
+import 'scan_file_viewer.dart';
 import 'scan_review_page.dart';
 import 'staff_scan_page.dart';
 
@@ -289,9 +289,6 @@ Color _labelColor(String hex) {
   return value == null || hex.replaceFirst('#', '').length != 6 ? const Color(0xFF475569) : Color(0xFF000000 | value);
 }
 
-/// The employee's file key, asked once while the app is open, to open encrypted scans.
-String? _fileKey;
-
 /// One scan: what OCR read from it, its keywords, the contract made from it, and the file itself.
 class ScannedJobPage extends StatefulWidget {
   final int jobId;
@@ -341,55 +338,12 @@ class _ScannedJobPageState extends State<ScannedJobPage> {
     }
   }
 
-  Future<String?> _askKey(String? message) {
-    final controller = TextEditingController();
-    return showDialog<String>(context: context, builder: (dialog) => AlertDialog(
-      title: const Text('Key mở tệp'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(message ?? 'Bản scan được mã hóa. Nhập key của bạn để mở.'),
-        const SizedBox(height: 10),
-        TextField(controller: controller, autofocus: true, obscureText: true, keyboardType: TextInputType.visiblePassword,
-            decoration: const InputDecoration(labelText: 'Key', border: OutlineInputBorder())),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Hủy')),
-        FilledButton(onPressed: () { if (controller.text.trim().isNotEmpty) Navigator.pop(dialog, controller.text.trim()); }, child: const Text('Mở')),
-      ],
-    ));
-  }
-
-  /// Opens the scan: an image on screen, a PDF saved to the phone. Asks for the key when the file is encrypted.
+  /// Shows the scan on screen; asks for the key when the file is encrypted.
   Future<void> _open() async {
     final job = _job!;
     setState(() => _busy = true);
     try {
-      http.Response? response;
-      String? message;
-      for (var attempt = 0; attempt < 3 && response == null; attempt++) {
-        try {
-          response = await ScannedContractApi.file(job.jobId, fileKey: _fileKey);
-        } on InternalApiException catch (e) {
-          final keyProblem = e.code == 'FileKeyRequired' || (e.statusCode == 400 && _fileKey != null && e.message.toLowerCase().contains('key'));
-          if (!keyProblem || !mounted) rethrow;
-          _fileKey = null;
-          final key = await _askKey(attempt == 0 ? message : e.message);
-          if (key == null) return;
-          _fileKey = key;
-          message = e.message;
-        }
-      }
-      if (response == null || !mounted) return;
-      if (job.contentType.startsWith('image/')) {
-        final bytes = response.bodyBytes;
-        await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(job.fileName)),
-          body: InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(bytes))),
-        )));
-      } else {
-        final path = await FilePicker.saveFile(fileName: job.fileName, bytes: response.bodyBytes, mimeType: job.contentType);
-        if (mounted && path != null) AppToast.success(context, 'Đã lưu tệp về điện thoại.');
-      }
+      await openStaffScan(context, fileName: job.fileName, download: (key) => ScannedContractApi.file(job.jobId, fileKey: key));
     } on InternalApiException catch (e) {
       if (mounted) AppToast.error(context, e.message);
     } finally {

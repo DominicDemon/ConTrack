@@ -7,6 +7,7 @@ import '../../services/scans/signed_scan_api.dart';
 import '../../services/session.dart';
 import '../../utils/app_toast.dart';
 import '../../widgets/app_ui.dart';
+import 'scan_file_viewer.dart';
 import 'scan_review_page.dart';
 
 Color _statusColor(String status) => switch (status) {
@@ -105,6 +106,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
   SignedContractOverview? _overview;
   String? _error;
   bool _busy = false;
+  String? _opening;
   bool get _scannerAvailable => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
@@ -146,6 +148,18 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
     }
   }
 
+  Future<void> _open(SignedEvidenceItem evidence) async {
+    if (_opening != null) return;
+    setState(() => _opening = evidence.evidenceId);
+    try {
+      await openStaffScan(context, fileName: evidence.fileName, download: (key) => SignedScanApi.file(evidence.evidenceId, fileKey: key));
+    } on InternalApiException catch (e) {
+      if (mounted) AppToast.error(context, e.message);
+    } finally {
+      if (mounted) setState(() => _opening = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -173,10 +187,13 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
           Text('Bản ký đã gửi', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           if (o.evidences.isEmpty) const EmptyState(icon: Icons.document_scanner_outlined, title: 'Chưa có bản ký nào', message: 'Quét bản giấy đã ký và đóng dấu để gửi kiểm tra.'),
-          ...o.evidences.map((e) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-            leading: const Icon(Icons.picture_as_pdf_outlined),
+          ...o.evidences.map((e) => Card(margin: const EdgeInsets.only(bottom: 10), clipBehavior: Clip.antiAlias, child: ListTile(
+            onTap: () => _open(e),
+            leading: _opening == e.evidenceId
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.picture_as_pdf_outlined),
             title: Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}'),
+            subtitle: Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}\nBấm để xem'),
             trailing: StatusPill(SignedScanLabels.evidenceStatus(e.status), _statusColor(e.status)),
           ))),
         ],

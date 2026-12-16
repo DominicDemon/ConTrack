@@ -312,7 +312,7 @@ export function ContractOverview({
       discountPercent: 0,
       fixedDiscountAmount: 0,
       isTaxable: true,
-      vatPercent: 10,
+      vatPercent: 0,
       displayOrder: contract.currentVersion.items.length + 1,
     };
 
@@ -901,7 +901,7 @@ export function ContractOverview({
                                     handleItemPatch(item.contractItemId, {
                                       isTaxable: checked,
                                       vatPercent: checked
-                                        ? item.vatPercent || 10
+                                        ? item.vatPercent
                                         : 0,
                                     })
                                   }

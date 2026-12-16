@@ -447,7 +447,6 @@ namespace ContractManagement.Domains.Services.Contract
                  */
                 await using var transaction =
                     await _dbContext.Database.BeginTransactionAsync();
-
                 try
                 {
                     await ValidateEmployeeAsync(createdEmployeeId);

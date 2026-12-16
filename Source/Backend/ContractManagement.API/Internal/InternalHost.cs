@@ -4,9 +4,11 @@ using System.Threading.RateLimiting;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.API.Domains.Support;
 using ContractManagement.Application.Features.Internal;
-using ContractManagement.Infrastructure.Persistence.Application;
 using ContractManagement.Application.Features.Contracts.Signing;
+using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Persistence.Master;
+using ContractManagement.Infrastructure.Persistence.Application;
+using ContractManagement.Infrastructure.Persistence.Application.Models;
 using ContractManagement.Infrastructure.Sms;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Antiforgery;
@@ -43,6 +45,7 @@ public static class InternalHost
         if (string.IsNullOrWhiteSpace(masterConn))
             throw new InvalidOperationException("Internal mode requires ConnectionStrings:MasterDatabase.");
         builder.Services.AddMasterDatabase(builder.Configuration);
+        builder.Services.AddScoped<QuotationDocumentService>();
         builder.Services.AddScoped<InternalRepository>();
         builder.Services.AddScoped<DocumentCategories>();
         builder.Services.AddScoped<ContractHardDelete>();
@@ -157,6 +160,8 @@ public static class InternalHost
             catch (ContractManagement.Domain.Internal.DraftValidationException e) { context.Response.StatusCode = 422; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = "draft_validation", issues = e.Issues }); }
             catch (InternalAppException e) { context.Response.StatusCode = e.Status; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = e.Code }); }
             catch (ArgumentException e) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
+            catch (KeyNotFoundException e) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
+            catch (InvalidOperationException e) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
             catch (BadHttpRequestException e) { app.Logger.LogWarning(e, "Bad HTTP request: {Message}", e.Message); context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
             catch (AntiforgeryValidationException) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = "Phiên bảo vệ đã hết hạn. Tải lại trang và thử lại." }); }
             catch (DbUpdateException e) { app.Logger.LogWarning(e, "Internal database write failed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = "Dữ liệu trùng hoặc đã thay đổi. Kiểm tra rồi thử lại." }); }
@@ -188,6 +193,37 @@ public static class InternalHost
             return Results.Ok(new { status = "Ready", mode = "Internal" });
         });
         var api = app.MapGroup("/api/internal");
+        var ticketNotifications = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
+        {
+            var context = invocation.HttpContext;
+            var user = await User(context, context.RequestServices.GetRequiredService<IInternalRepository>(), context.RequestAborted);
+            RequirePasswordChanged(user);
+            if (!user.Permissions.Any(permission => permission.StartsWith("ticket.", StringComparison.OrdinalIgnoreCase)))
+                throw new InternalAppException(403, "Bạn không có quyền xem thông báo hỗ trợ.");
+            context.Items[UserKey] = user;
+            if (!HttpMethods.IsGet(context.Request.Method))
+                await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context);
+            return await next(invocation);
+        });
+        ticketNotifications.MapGet("/notifications", async (string? status, int? limit, HttpContext context,
+            ISupportTicketService service, CancellationToken ct) =>
+        {
+            var (items, unreadCount) = await service.GetAdminNotificationsAsync(
+                TicketActor(context).Id, status, Math.Clamp(limit ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, unreadCount });
+        });
+        ticketNotifications.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext context,
+            ISupportTicketService service, CancellationToken ct) =>
+        {
+            var found = await service.MarkAdminNotificationReadAsync(TicketActor(context).Id, id, ct);
+            return found ? Results.NoContent() : Results.NotFound();
+        });
+        ticketNotifications.MapPost("/notifications/mark-all-read", async (HttpContext context,
+            ISupportTicketService service, CancellationToken ct) =>
+        {
+            var changed = await service.MarkAllAdminNotificationsReadAsync(TicketActor(context).Id, ct);
+            return Results.Ok(new { changed });
+        });
         api.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) => Results.Ok(new { token = csrf.GetAndStoreTokens(context).RequestToken }));
         api.MapPost("/auth/login", async (LoginInput input, HttpContext context, IAntiforgery csrf, IInternalRepository repository, CancellationToken ct) =>
         {
@@ -251,110 +287,132 @@ public static class InternalHost
             if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
             return await next(invocation);
         });
-        // Sale (customer.manage) sees and manages the customers they look after; Hành chính and Ban Giám Đốc
-        // (customer.manage.all) every customer, and they choose who looks after it (016-customer-owner.sql).
-        var crm = Screen("/crm", "Bạn không có quyền quản lý khách hàng.", CatalogRules.CustomerManage, CatalogRules.CustomerManageAll);
-        crm.MapGet("/customers", async (string? search, HttpContext c, ICatalogAdmin a, CancellationToken ct) =>
-            Results.Ok(await a.Customers(search, AllCustomers(Current(c)) ? null : Current(c).Id, ct)));
+        RouteGroupBuilder PermissionGroup(string prefix, Func<InternalUser, bool> allowed, string denied) =>
+            api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
+            {
+                var c = invocation.HttpContext;
+                var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
+                RequirePasswordChanged(user);
+                if (!allowed(user)) throw new InternalAppException(403, denied);
+                c.Items[UserKey] = user;
+                if (!HttpMethods.IsGet(c.Request.Method))
+                    await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
+                return await next(invocation);
+            });
+
+        var crm = PermissionGroup("/crm",
+            user => user.Permissions.Contains(CatalogRules.CustomerManage) || AllCustomers(user),
+            "Bạn không có quyền quản lý khách hàng.");
+        crm.MapGet("/customers", async (string? search, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
+        {
+            var user = Current(c);
+            return Results.Ok(await catalog.Customers(search, AllCustomers(user) ? null : user.Id, ct));
+        });
         crm.MapGet("/owners", async (HttpContext c, MasterDbContext db, CancellationToken ct) =>
         {
-            if (!AllCustomers(Current(c))) throw new InternalAppException(403, "Chỉ Phòng Hành Chính - Pháp Chế và Ban Giám Đốc chuyển được khách hàng.");
+            if (!AllCustomers(Current(c))) throw new InternalAppException(403, "Bạn không có quyền xem người phụ trách khách hàng.");
             return Results.Ok(await CustomerOwners(db, ct));
         });
-        crm.MapPut("/customers/{id:long}/owner", async (long id, CustomerOwnerInput input, HttpContext c, MasterDbContext db, ICatalogAdmin a, CancellationToken ct) =>
+        crm.MapPost("/customers", async (CustomerInput input, HttpContext c, IInternalRepository repository, ICatalogAdmin catalog,
+            ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
         {
-            var user = Current(c);
-            if (!AllCustomers(user)) throw new InternalAppException(403, "Chỉ Phòng Hành Chính - Pháp Chế và Ban Giám Đốc chuyển được khách hàng.");
-            var customer = await db.Customers.SingleOrDefaultAsync(x => x.CustomerId == id, ct) ?? throw new InternalAppException(404, "Không tìm thấy khách hàng.");
-            if (input.OwnerId is { } owner && !(await CustomerOwners(db, ct)).Any(o => o.Id == owner))
-                throw new ArgumentException("Người phụ trách phải là nhân viên Kinh doanh đang hoạt động.");
-            if (customer.CustomerOwnerEmployeeId != input.OwnerId)
-            {
-                var now = DateTime.UtcNow;
-                customer.CustomerOwnerEmployeeId = input.OwnerId; customer.UpdatedAt = now; customer.UpdatedBy = user.Id;
-                db.AuditLogs.Add(new ContractManagement.Domain.Entities.Master.AuditLog { ActionType = "TRANSFER_OWNER", EntityName = "CUSTOMER", EntityId = id.ToString(), ActorType = "EMPLOYEE", ActorId = user.Id,
-                    NewData = System.Text.Json.JsonSerializer.Serialize(new { ownerId = input.OwnerId }), CreatedAt = now });
-                await db.SaveChangesAsync(ct);
-            }
-            return Results.Ok(await a.CustomerRow(id, ct));
-        });
-        // A new customer with an email is told their portal account exists and how to set a password.
-        crm.MapPost("/customers", async (CustomerInput input, HttpContext c, IInternalRepository r, ICatalogAdmin a, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
-        {
-            var created = await r.CreateCustomer(input, Current(c).Id, ct);
+            var created = await repository.CreateCustomer(input, Current(c).Id, ct);
             if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
-            return Results.Ok(await a.CustomerRow(created.Id, ct));
+            return Results.Ok(await catalog.CustomerRow(created.Id, ct));
         });
-        crm.MapPost("/customers/{id:long}/invite", async (long id, HttpContext c, MasterDbContext db, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
+        crm.MapGet("/customers/{id:long}/businesses", async (long id, HttpContext c, MasterDbContext db,
+            IInternalRepository repository, CancellationToken ct) =>
         {
             await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
-            return Results.Ok(new { sentTo = await welcome.SendAsync(id, ct) });
+            return Results.Ok(await repository.Businesses(id, ct));
         });
-        crm.MapPost("/customers/{id:long}/credentials", async (long id, CustomerCredentialsInput input, HttpContext c, MasterDbContext db, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
+        crm.MapPut("/customers/{id:long}", async (long id, CustomerUpdateInput input, HttpContext c, MasterDbContext db,
+            ICatalogAdmin catalog, CancellationToken ct) =>
+        {
+            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
+            return Results.Ok(await catalog.UpdateCustomer(id, input, Current(c), ct));
+        });
+        crm.MapPut("/customers/{id:long}/status", async (long id, ActiveInput input, HttpContext c, MasterDbContext db,
+            ICatalogAdmin catalog, CancellationToken ct) =>
+        {
+            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
+            return Results.Ok(await catalog.SetCustomerStatus(id, input, Current(c), ct));
+        });
+        crm.MapPut("/customers/{id:long}/owner", async (long id, CustomerOwnerInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
+        {
+            if (!AllCustomers(Current(c))) throw new InternalAppException(403, "Bạn không có quyền chuyển người phụ trách khách hàng.");
+            return Results.Ok(await catalog.SetCustomerOwner(id, input.OwnerId, Current(c), ct));
+        });
+
+        var catalogRoutes = PermissionGroup("/catalog",
+            user => user.Permissions.Contains(CatalogRules.ProductRead) || user.Permissions.Contains(CatalogRules.ProductManage),
+            "Bạn không có quyền xem danh mục sản phẩm.");
+        catalogRoutes.MapGet("/products", async (string? search, ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.Products(search, ct)));
+        catalogRoutes.MapGet("/categories", async (ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.Categories(ct)));
+        catalogRoutes.MapGet("/services", async (ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.Services(ct)));
+        catalogRoutes.MapPost("/products", async (ProductInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.SaveProduct(null, input, RequireProductManage(c), ct)));
+        catalogRoutes.MapPut("/products/{id:long}", async (long id, ProductInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.SaveProduct(id, input, RequireProductManage(c), ct)));
+
+        var organization = PermissionGroup("/org",
+            user => user.Permissions.Contains(CatalogRules.DepartmentManage),
+            "Bạn không có quyền quản lý phòng ban.");
+        organization.MapGet("/departments", async (ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.Departments(ct)));
+        organization.MapPut("/departments/{id:long}", async (long id, DepartmentInput input, HttpContext c,
+            ICatalogAdmin catalog, CancellationToken ct) =>
+            Results.Ok(await catalog.UpdateDepartment(id, input, Current(c), ct)));
+
+        var quotations = Screen("/quotations", "Bạn không có quyền quản lý báo giá.", "draft.write");
+        quotations.MapGet("/customers", async (string? search, long? id, HttpContext c, MasterDbContext db, CancellationToken ct) =>
         {
             var user = Current(c);
-            if (!AllCustomers(user) && !user.CanManageAll && !user.CanCheck)
-                throw new InternalAppException(403, "Chỉ phòng Hành chính - Pháp chế và Ban Giám Đốc mới có quyền gửi thông tin tài khoản cho khách hàng.");
-            await RequireCustomer(db, user, id, true, ct);
-            return Results.Ok(new { sentTo = await welcome.SendCredentialsAsync(id, input.Password ?? "", input.Phone, user.Id, ct) });
+            var query = db.Customers.AsNoTracking().Where(x => x.CustomerStatus == 1
+                && (user.CanManageAll || user.Username == "sysadmin" || x.CustomerOwnerEmployeeId == user.Id));
+            if (id is { } customerId) query = query.Where(x => x.CustomerId == customerId);
+            if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.CustomerDisplayName.Contains(search)
+                || x.CustomerPersonalPhone.Contains(search) || (x.CustomerEmail != null && x.CustomerEmail.Contains(search)));
+            var customers = await query.OrderBy(x => x.CustomerDisplayName).Take(50)
+                .Select(x => new { id = x.CustomerId, name = x.CustomerDisplayName, rawPhone = x.CustomerPersonalPhone, rawEmail = x.CustomerEmail }).ToListAsync(ct);
+            return Results.Ok(customers.Select(customer => new
+            {
+                id = customer.id,
+                name = customer.name,
+                phone = PhoneNumber.Normalize(customer.rawPhone),
+                email = customer.rawEmail?.Trim(),
+                emailValid = ReviewLink.IsValidEmailAddress(customer.rawEmail)
+            }).ToList());
         });
-        crm.MapPut("/customers/{id:long}", async (long id, CustomerUpdateInput input, HttpContext c, MasterDbContext db, ICatalogAdmin a, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await a.UpdateCustomer(id, input, Current(c), ct)); });
-        crm.MapPut("/customers/{id:long}/status", async (long id, ActiveInput input, HttpContext c, MasterDbContext db, ICatalogAdmin a, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await a.SetCustomerStatus(id, input, Current(c), ct)); });
-        crm.MapGet("/customers/{id:long}/businesses", async (long id, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await r.Businesses(id, ct)); });
-        crm.MapPost("/customers/{id:long}/businesses", async (long id, BusinessInput input, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await r.CreateBusiness(id, input, Current(c).Id, ct)); });
-        var catalog = Screen("/catalog", "Bạn không có quyền xem sản phẩm và dịch vụ.", CatalogRules.ProductRead, CatalogRules.ProductManage);
-        catalog.MapGet("/products", async (string? search, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Products(search, ct)));
-        catalog.MapGet("/categories", async (ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Categories(ct)));
-        catalog.MapGet("/services", async (ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Services(ct)));
-        catalog.MapPost("/products", async (ProductInput input, HttpContext c, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.SaveProduct(null, input, RequireProductManage(c), ct)));
-        catalog.MapPut("/products/{id:long}", async (long id, ProductInput input, HttpContext c, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.SaveProduct(id, input, RequireProductManage(c), ct)));
-        var org = Screen("/org", "Bạn không có quyền quản lý phòng ban.", CatalogRules.DepartmentManage);
-        org.MapGet("/departments", async (ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.Departments(ct)));
-        org.MapPut("/departments/{id:long}", async (long id, DepartmentInput input, HttpContext c, ICatalogAdmin a, CancellationToken ct) => Results.Ok(await a.UpdateDepartment(id, input, Current(c), ct)));
-        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 2 phòng ban (Kỹ thuật, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
-        var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
+        quotations.MapGet("", async (HttpContext c, QuotationDocumentService service, CancellationToken ct) => Results.Ok(await service.List(Current(c), ct)));
+        quotations.MapPost("", async (QuotationDocumentService.CreateInput input, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
+            Results.Ok(await service.Create(input, Current(c), ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        quotations.MapPost("/{id:long}/duplicate", async (long id, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
+            Results.Ok(await service.Duplicate(id, Current(c), ct)));
+        quotations.MapPut("/{id:long}/customer", async (long id, QuotationDocumentService.CustomerInput input, HttpContext c,
+            QuotationDocumentService service, CancellationToken ct) =>
+            Results.Ok(await service.AssignCustomer(id, input, Current(c), ct)));
+        quotations.MapDelete("/{id:long}", async (long id, HttpContext c, ContractHardDelete service, CancellationToken ct) =>
         {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!user.Permissions.Contains("ticket.handle") && !user.Permissions.Contains("ticket.manage.all"))
-                throw new InternalAppException(403, "Bạn không có quyền xử lý yêu cầu hỗ trợ.");
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
+            await service.DeleteQuotationDraft(id, Current(c), ct);
+            return Results.NoContent();
         });
-        tickets.MapGet("", async (string? status, string? priority, string? department, string? keyword, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(await s.GetAllForAdminAsync(TicketActor(c).Id, status, priority, department, keyword, ct)));
-        tickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            await s.GetByIdAsync(id, TicketActor(c).Id, ct) is { } t ? Results.Ok(t) : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền truy cập."));
-        tickets.MapGet("/{id:int}/staff", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetDepartmentStaffAsync(id, TicketActor(c).Id, ct)));
-        tickets.MapPost("/{id:int}/assign", async (int id, AssignTicketToStaffRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.AssignToStaffAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        tickets.MapPost("/{id:int}/staff-complete", async (int id, StaffCompleteTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+        quotations.MapGet("/{id:long}/file", async (long id, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
+            Results.Ok(await service.Read(id, Current(c), ct)));
+        quotations.MapPut("/{id:long}/file", async (long id, QuotationDocumentService.EditorFile input, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
+            Results.Ok(await service.Save(id, input, Current(c), ct)));
+        quotations.MapPost("/{id:long}/send", async (long id, SendReviewRequest input, HttpContext c, QuotationDocumentService service,
+            IContractReviewRepository reviews, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(input.Resolution)) throw new ArgumentException("Vui lòng nhập phương án/kết quả xử lý.");
-            return Found(await s.StaffCompleteAsync(id, TicketActor(c).Id, TicketActor(c).Name, input, ct));
+            var state = await service.SendState(id, Current(c), ct);
+            return Results.Ok(await reviews.SendReview(id, input with { RowVersion = state.RowVersion, VersionRowVersion = state.VersionRowVersion }, Current(c), ct));
         });
-        tickets.MapPost("/{id:int}/resolve", async (int id, HeadResolveTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.HeadResolveAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        tickets.MapPatch("/{id:int}/status", async (int id, UpdateTicketStatusRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.UpdateTicketStatusAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        // Ticket notifications of main's AdminNotificationsController: the service already scopes them to the head / assigned staff.
-        tickets.MapGet("/notifications", async (string? status, int? limit, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-        {
-            var (items, unreadCount) = await s.GetAdminNotificationsAsync(TicketActor(c).Id, status ?? "all", Math.Clamp(limit ?? 20, 1, 50), ct);
-            return Results.Ok(new { items, unreadCount });
-        });
-        tickets.MapGet("/notifications/unread-count", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(new { count = await s.GetAdminUnreadNotificationCountAsync(TicketActor(c).Id, ct) }));
-        tickets.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            await s.MarkAdminNotificationReadAsync(TicketActor(c).Id, id, ct) ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy thông báo."));
-        tickets.MapPost("/notifications/mark-all-read", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(new { changed = await s.MarkAllAdminNotificationsReadAsync(TicketActor(c).Id, ct) }));
+        quotations.MapGet("/{id:long}/reviews", async (long id, HttpContext c, IContractReviewRepository reviews, CancellationToken ct) =>
+            Results.Ok(await reviews.Reviews(id, Current(c), ct)));
         var secured = api.MapGroup("").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
@@ -715,7 +773,7 @@ public static class InternalHost
             var user = Current(ctx.HttpContext);
             if (!user.CanManageTemplates && !user.CanWrite && !user.CanCheck && !user.CanApprove) return Results.StatusCode(403);
             return await next(ctx);
-        }), app.Configuration);
+        }), app.Configuration, app.Environment);
         CustomerPortalEndpoints.Map(app);
         await app.RunAsync();
     }

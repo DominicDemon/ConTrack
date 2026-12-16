@@ -58,6 +58,30 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
         return await CustomerRow(id, ct);
     }
 
+    public async Task<CustomerRow> SetCustomerOwner(long id, long? ownerId, InternalUser actor, CancellationToken ct)
+    {
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.CustomerId == id, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy khách hàng.");
+        if (ownerId is { } employeeId && !await (
+            from e in db.Employees
+            where e.EmployeeId == employeeId && e.EmployeeStatus == "ACTIVE"
+                && (from er in db.EmployeeRoles
+                    join rp in db.SystemRolePermissions on er.SystemRoleId equals rp.SystemRoleId
+                    join p in db.SystemPermissions on rp.SystemPermissionId equals p.SystemPermissionId
+                    where er.EmployeeId == e.EmployeeId && p.SystemPermissionCode == CatalogRules.CustomerManage
+                    select er).Any()
+            select e.EmployeeId).AnyAsync(ct))
+            throw new ArgumentException("Người phụ trách phải là nhân viên đang hoạt động có quyền quản lý khách hàng.");
+
+        var now = DateTime.UtcNow;
+        customer.CustomerOwnerEmployeeId = ownerId;
+        customer.UpdatedAt = now;
+        customer.UpdatedBy = actor.Id;
+        ReviewData.Audit(db, "TRANSFER", "CUSTOMER", id, "EMPLOYEE", actor.Id, now);
+        await db.SaveChangesAsync(ct);
+        return await CustomerRow(id, ct);
+    }
+
     public async Task<List<ProductRow>> Products(string? search, CancellationToken ct)
     {
         var term = search?.Trim();

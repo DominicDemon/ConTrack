@@ -1,0 +1,396 @@
+@layer components {
+  .page {
+    --review-gap: 1rem;
+    --review-panel-padding: 1.25rem;
+    --review-radius: 0.75rem;
+    --review-surface: var(--card);
+    --review-subtle: var(--secondary);
+    --review-ink: var(--foreground);
+    --review-muted: var(--muted-foreground);
+    --review-border: var(--border);
+    --review-primary: var(--primary);
+    --review-primary-ink: var(--primary-foreground);
+    --review-danger: var(--destructive);
+    --review-floating-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 12%);
+    --review-floating-layer: 20;
+    container-name: quotation-review;
+    container-type: inline-size;
+    width: min(100%, 100rem);
+    margin-inline: auto;
+    padding: clamp(1rem, 3vw, 2.5rem);
+    padding-block-end: 3rem;
+    color: var(--review-ink);
+  }
+
+  .heading {
+    display: grid;
+    gap: 0.75rem;
+    margin-block-end: 1.25rem;
+  }
+
+  .backLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    min-height: 2.75rem;
+    color: var(--review-muted);
+    font-size: 0.875rem;
+    text-decoration: none;
+  }
+
+  .backLink:hover {
+    color: var(--review-ink);
+  }
+
+  .backLink:focus-visible,
+  .textAction:focus-visible,
+  .responseButton:focus-visible,
+  .addComment:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .headingRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--review-gap);
+  }
+
+  .titleGroup {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .titleGroup h1 {
+    margin: 0;
+    font-size: clamp(1.25rem, 1.8cqi, 1.75rem);
+    font-weight: 650;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .titleGroup p,
+  .panelHeader p {
+    margin: 0;
+    color: var(--review-muted);
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .related {
+    margin-block-end: var(--review-gap);
+  }
+
+  .related h2 {
+    margin-block-end: 0.75rem;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .notice {
+    margin-block: 0 var(--review-gap);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(20rem, 0.9fr);
+    align-items: start;
+    gap: var(--review-gap);
+  }
+
+  .documentPanel,
+  .feedbackPanel {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--review-border);
+    border-radius: var(--review-radius);
+    background: var(--review-surface);
+  }
+
+  .panelHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: var(--review-panel-padding);
+    border-block-end: 1px solid var(--review-border);
+  }
+
+  .panelHeader > div {
+    display: grid;
+    min-width: 0;
+    gap: 0.25rem;
+  }
+
+  .panelHeader h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .panelHeader p {
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+  }
+
+  .panelHeader > svg {
+    flex: none;
+    color: var(--review-muted);
+  }
+
+  .readOnly {
+    flex: none;
+    padding: 0.3rem 0.55rem;
+    border-radius: 0.375rem;
+    background: var(--review-subtle);
+    color: var(--review-ink);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .documentViewer {
+    min-width: 0;
+    padding: 0.5rem;
+    background: var(--review-subtle);
+  }
+
+  .feedbackContent {
+    display: grid;
+    gap: 1rem;
+    padding: var(--review-panel-padding);
+  }
+
+  .commentList {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+  }
+
+  .commentGroup {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .commentGroup h3 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .comment {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid var(--review-border);
+  }
+
+  .reply {
+    margin-inline-start: 0.75rem;
+  }
+
+  .commentMeta {
+    margin: 0;
+    color: var(--review-muted);
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .commentText {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .inlineActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block-start: 0.2rem;
+  }
+
+  .textAction {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--review-muted);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .textAction:hover:not(:disabled) {
+    color: var(--review-ink);
+  }
+
+  .textAction:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  .emptyComments,
+  .approvedMessage,
+  .actionHint {
+    margin: 0;
+    color: var(--review-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .commentForm,
+  .editForm {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .fieldGroup,
+  .dialogNote {
+    display: grid;
+    gap: 0.45rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .addComment,
+  .responseButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--review-border);
+    border-radius: 0.5rem;
+    background: var(--review-surface);
+    color: var(--review-ink);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 550;
+    line-height: 1.25;
+    cursor: pointer;
+  }
+
+  .addComment:hover:not(:disabled),
+  .changeButton:hover:not(:disabled) {
+    background: var(--review-subtle);
+  }
+
+  .addComment:disabled,
+  .responseButton:disabled {
+    cursor: not-allowed;
+    opacity: 0.62;
+  }
+
+  .responseActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: var(--review-panel-padding);
+    border-block-start: 1px solid var(--review-border);
+  }
+
+  .responseButton {
+    flex: 1 1 auto;
+    min-height: 2.5rem;
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .approveButton {
+    border-color: var(--review-primary);
+    background: var(--review-primary);
+    color: var(--review-primary-ink);
+  }
+
+  .approveButton:hover:not(:disabled) {
+    filter: brightness(0.94);
+  }
+
+  .rejectButton {
+    color: var(--review-danger);
+  }
+
+  .rejectButton:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--review-danger) 8%, var(--review-surface));
+  }
+
+  .actionHint {
+    flex-basis: 100%;
+    font-size: 0.8125rem;
+  }
+
+  .dialogNote {
+    margin-block: 1rem;
+  }
+
+  @container quotation-review (max-width: 68rem) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .layout {
+      padding-block-end: 12rem;
+    }
+
+    .responseActions {
+      position: fixed;
+      z-index: var(--review-floating-layer);
+      inset-inline: 1rem;
+      inset-block-end: 0;
+      gap: 0.5rem;
+      padding: 0.75rem;
+      border: 1px solid var(--review-border);
+      border-block-end: 0;
+      border-start-start-radius: var(--review-radius);
+      border-start-end-radius: var(--review-radius);
+      background: var(--review-surface);
+      box-shadow: var(--review-floating-shadow);
+    }
+
+    .responseButton {
+      min-height: 2.75rem;
+      white-space: normal;
+    }
+
+    .rejectButton,
+    .actionHint {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container quotation-review (max-width: 42rem) {
+    .headingRow {
+      align-items: flex-start;
+    }
+
+    .titleGroup h1 {
+      font-size: 1.375rem;
+    }
+
+    .panelHeader,
+    .feedbackContent {
+      padding: 1rem;
+    }
+
+    .documentViewer {
+      padding: 0;
+    }
+
+    .responseActions {
+      inset-inline: 0;
+      gap: 0.375rem;
+      padding: 0.625rem 1rem max(0.625rem, env(safe-area-inset-bottom));
+      border-inline: 0;
+    }
+  }
+}

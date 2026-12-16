@@ -21,6 +21,7 @@ public interface ICatalogAdmin
     Task<List<CustomerRow>> Customers(string? search, long? owner, CancellationToken ct);
     Task<CustomerRow> UpdateCustomer(long id, CustomerUpdateInput input, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> SetCustomerStatus(long id, ActiveInput input, InternalUser actor, CancellationToken ct);
+    Task<CustomerRow> SetCustomerOwner(long id, long? ownerId, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> CustomerRow(long id, CancellationToken ct);
     Task<List<ProductRow>> Products(string? search, CancellationToken ct);
     Task<List<CategoryOption>> Categories(CancellationToken ct);

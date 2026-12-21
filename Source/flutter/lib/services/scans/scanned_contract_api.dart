@@ -150,7 +150,7 @@ class ScannedContractApi {
       ScannedJobDetail.fromJson(await _client.get('/scanned-contracts/jobs/$jobId') as Map<String, dynamic>);
 
   /// The scan itself; [fileKey] is the employee's own key when the file is encrypted.
-  static Future<http.Response> file(int jobId, {String? fileKey}) => _client.download('/scanned-contracts/jobs/$jobId/file', fileKey: fileKey);
+  static Future<http.Response> file(int jobId, {String? fileKey, bool download = false}) => _client.download('/scanned-contracts/jobs/$jobId/file${download ? '?download=true' : ''}', fileKey: fileKey);
 
   static Future<void> addKeyword(int jobId, String type, String value) =>
       _client.postJson('/scanned-contracts/jobs/$jobId/keywords', {'type': type, 'value': value});

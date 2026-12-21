@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'scan_file_actions.dart';
 
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
+import '../../services/scans/scan_draft.dart';
 import '../../services/scans/internal_api_client.dart';
 import '../../services/scans/scanned_contract_api.dart';
 import '../../services/session.dart';
@@ -138,11 +140,12 @@ class _ScannedContractsViewState extends State<ScannedContractsView> {
           subtitle: Text('PDF, JPG hoặc PNG, tối đa ${ScannedContractApi.maxFiles} tệp mỗi lượt'), onTap: () => Navigator.pop(sheet, 'files')),
     ])));
     if (choice == null || !mounted) return;
-    final files = choice == 'camera' ? await _fromCamera() : await _fromFiles();
+    DraftReceipt? receipt;
+    final files = choice == 'camera' ? await _fromCamera((value) => receipt = value) : await _fromFiles();
     if (files == null || files.isEmpty || !mounted) return;
     setState(() => _uploading = true);
     try {
-      await ScannedContractApi.upload(files);
+      await ScanDraftStore.upload(receipt, () => ScannedContractApi.upload(files));
       if (!mounted) return;
       AppToast.success(context, files.length == 1 ? 'Đã tải lên. Hệ thống đang đọc nội dung hợp đồng.' : 'Đã tải lên ${files.length} tệp. Hệ thống đang đọc nội dung.');
       setState(() { _filter = ScannedFilter.all; _jobs = null; });
@@ -155,20 +158,24 @@ class _ScannedContractsViewState extends State<ScannedContractsView> {
   }
 
   /// Scan the pages and review them (crop, filters, order, the document's name, the page size), then one PDF.
-  Future<List<ScanFile>?> _fromCamera() async {
+  Future<List<ScanFile>?> _fromCamera(ValueChanged<DraftReceipt?> prepared) async {
     try {
       final now = DateTime.now();
       String two(int v) => v.toString().padLeft(2, '0');
-      final document = await ScanReviewPage.scan(context, title: 'Hợp đồng scan',
+      final document = await ScanReviewPage.scan(context, title: 'Hợp đồng scan', draftKey: 'external',
           name: 'hop-dong-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}');
       if (document == null || !mounted) return null;
       final name = document.fileName;
       setState(() => _uploading = true);
-      final pdf = await compute(buildDocumentPdf, document);
-      if (pdf.length > ScanPdfBuilder.maxBytes) throw const FormatException('Bản scan vượt 20 MB. Hãy bớt trang rồi thử lại.');
-      return [ScanFile(bytes: pdf, fileName: '$name.pdf', contentType: 'application/pdf')];
+      final pdf = await SearchablePdf.build(document);
+      if (pdf.withoutTextBecause != null && mounted) AppToast.error(context, SearchablePdf.noTextNotice(pdf.withoutTextBecause!));
+      if (pdf.bytes.length > ScanPdfBuilder.maxBytes) throw const FormatException('Bản scan vượt 20 MB. Hãy bớt trang rồi thử lại.');
+      prepared(document.draftReceipt);
+      return [ScanFile(bytes: pdf.bytes, fileName: '$name.pdf', contentType: 'application/pdf')];
     } on FormatException catch (e) {
       if (mounted) { AppToast.error(context, e.message); setState(() => _uploading = false); }
+    } catch (e) {
+      if (mounted) { AppToast.error(context, e.toString()); setState(() => _uploading = false); }
     }
     return null;
   }
@@ -286,7 +293,7 @@ Color _labelColor(String hex) {
 }
 
 /// The employee's file key, asked once while the app is open, to open encrypted scans.
-String? _fileKey;
+
 
 /// One scan: what OCR read from it, its keywords, the contract made from it, and the file itself.
 class ScannedJobPage extends StatefulWidget {
@@ -337,57 +344,11 @@ class _ScannedJobPageState extends State<ScannedJobPage> {
     }
   }
 
-  Future<String?> _askKey(String? message) {
-    final controller = TextEditingController();
-    return showDialog<String>(context: context, builder: (dialog) => AlertDialog(
-      title: const Text('Key mở tệp'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(message ?? 'Bản scan được mã hóa. Nhập key của bạn để mở.'),
-        const SizedBox(height: 10),
-        TextField(controller: controller, autofocus: true, obscureText: true, keyboardType: TextInputType.visiblePassword,
-            decoration: const InputDecoration(labelText: 'Key', border: OutlineInputBorder())),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Hủy')),
-        FilledButton(onPressed: () { if (controller.text.trim().isNotEmpty) Navigator.pop(dialog, controller.text.trim()); }, child: const Text('Mở')),
-      ],
-    ));
-  }
-
-  /// Opens the scan: an image on screen, a PDF saved to the phone. Asks for the key when the file is encrypted.
-  Future<void> _open() async {
+  Future<void> _open(bool save) async {
     final job = _job!;
     setState(() => _busy = true);
     try {
-      http.Response? response;
-      String? message;
-      for (var attempt = 0; attempt < 3 && response == null; attempt++) {
-        try {
-          response = await ScannedContractApi.file(job.jobId, fileKey: _fileKey);
-        } on InternalApiException catch (e) {
-          final keyProblem = e.code == 'FileKeyRequired' || (e.statusCode == 400 && _fileKey != null && e.message.toLowerCase().contains('key'));
-          if (!keyProblem || !mounted) rethrow;
-          _fileKey = null;
-          final key = await _askKey(attempt == 0 ? message : e.message);
-          if (key == null) return;
-          _fileKey = key;
-          message = e.message;
-        }
-      }
-      if (response == null || !mounted) return;
-      if (job.contentType.startsWith('image/')) {
-        final bytes = response.bodyBytes;
-        await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(job.fileName)),
-          body: InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(bytes))),
-        )));
-      } else {
-        final path = await FilePicker.saveFile(fileName: job.fileName, bytes: response.bodyBytes, mimeType: job.contentType);
-        if (mounted && path != null) AppToast.success(context, 'Đã lưu tệp về điện thoại.');
-      }
-    } on InternalApiException catch (e) {
-      if (mounted) AppToast.error(context, e.message);
+      await staffFile(context, job.fileName, save, (key) => ScannedContractApi.file(job.jobId, fileKey: key, download: save));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -461,8 +422,7 @@ class _ScannedJobPageState extends State<ScannedJobPage> {
             ]),
             if (j.keywordError != null) Text(ScannedLabels.error(j.keywordError!), style: const TextStyle(color: _red)),
             const SizedBox(height: 10),
-            OutlinedButton.icon(onPressed: _busy ? null : _open, icon: const Icon(Icons.visibility_outlined),
-                label: Text(j.contentType.startsWith('image/') ? 'Xem ảnh scan' : 'Tải PDF về điện thoại')),
+            ScanFileActions(enabled: !_busy, open: _open),
           ]))),
           const SizedBox(height: 12),
           _Section(title: 'Hệ thống đọc được', children: [

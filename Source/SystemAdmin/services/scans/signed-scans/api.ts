@@ -78,8 +78,9 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
     return data;
   },
 
-  async downloadFile(evidenceId: string, fileKey?: string): Promise<DownloadedScanFile> {
+  async downloadFile(evidenceId: string, fileKey?: string, download?: boolean): Promise<DownloadedScanFile> {
     const response = await scanApi.get<Blob>(`/signed-evidence/${evidenceId}/file`, {
+      params: download ? { download: true } : undefined,
       responseType: "blob",
       headers: keyHeader(fileKey),
     });

@@ -3,6 +3,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dtc_digitizingcontract/utils/paper_detector.dart';
 
 void main() {
+  test('Detect faint edges on all four sides, ignore smooth lighting gradients', () {
+    final frame = GrayFrame(Uint8List(240*180),240,180);
+    for (var i = 0; i < frame.data.length; i++) {
+      final x = i % 240, y = i ~/ 240;
+      frame.data[i] = x >= 28 && x < 212 && y >= 20 && y < 160 ? 236 : 220;
+    }
+    final corners = detectPaper(frame)!;
+    expect(corners.first, closeTo(28 / 240, .02));
+    expect(corners[5], closeTo(160 / 180, .02));
+    for (var i = 0; i < frame.data.length; i++) {
+      frame.data[i] = 210 + (i % 240) ~/ 10;
+    }
+    expect(detectPaper(frame), isNull);
+  });
   // A white sheet tilted a little on a dark desk, with dark lines of "text" on it.
   GrayFrame desk({bool sheet = true}) {
     const w = 160, h = 120;

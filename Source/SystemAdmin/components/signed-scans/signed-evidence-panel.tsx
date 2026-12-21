@@ -1,4 +1,5 @@
 "use client";
+import { downloadBlob } from "./download-blob";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Printer, RefreshCw, ShieldCheck } from "lucide-react";
@@ -26,17 +27,6 @@ import { ContractStatusBadge } from "./status-badge";
 
 /** How often the panel asks again while OCR is still reading a file. */
 const POLL_MS = 2000;
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; overview: SignedEvidenceOverview };
 
@@ -83,6 +73,7 @@ export function SignedEvidencePanel({
   const { ensureKey, withFileKey } = useFileKey();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [missing, setMissing] = useState<string[]>([]);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
@@ -154,7 +145,7 @@ export function SignedEvidencePanel({
         await ensureKey();
         preview = window.open("about:blank", "_blank");
       }
-      const { blob, fileName } = await withFileKey((key) => signedEvidenceApi.downloadFile(evidence.evidenceId, key), {
+      const { blob, fileName } = await withFileKey((key) => signedEvidenceApi.downloadFile(evidence.evidenceId, key, download), {
         beforeAsk: () => preview?.close(),
         afterAsk: () => {
           if (wantsPreview) preview = window.open("about:blank", "_blank");
@@ -170,7 +161,13 @@ export function SignedEvidencePanel({
       }
     } catch (error) {
       preview?.close();
-      if (!(error instanceof FileKeyCancelled)) toast.error(await blobErrorMessage(error, "Không tải được tệp bản ký."));
+      if (!(error instanceof FileKeyCancelled)) {
+        const message = await blobErrorMessage(error, "Không tải được tệp bản ký.");
+        if (message.includes("Không tìm thấy tệp của bản ký")) {
+          setMissing(ids => [...ids, evidence.evidenceId]);
+        }
+        toast.error(message);
+      }
     } finally {
       setOpeningId(null);
     }
@@ -396,6 +393,7 @@ export function SignedEvidencePanel({
           <SignedEvidenceCard
             evidence={evidence}
             opening={openingId === evidence.evidenceId}
+            missing={missing.includes(evidence.evidenceId)}
             canReview={can(SIGNING_PERMISSIONS.review)}
             onOpen={(item, download) => void open(item, download)}
             onAccept={(item, input) =>

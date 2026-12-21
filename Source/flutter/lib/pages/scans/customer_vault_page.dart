@@ -1,10 +1,12 @@
+import 'scan_file_actions.dart';
 import 'dart:async';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/scans/signed_scan_dto.dart';
+import '../../services/scans/searchable_pdf.dart';
+import '../../services/scans/scan_draft.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
 import 'scan_review_page.dart';
@@ -118,17 +120,21 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
     final files = <ScanFile>[];
     final images = <Uint8List>[];
     var pageSize = ScanPageSize.a4;
+    var useServerOcr = false;
+    DraftReceipt? receipt;
     final title = TextEditingController(), note = TextEditingController(), expires = TextEditingController();
     var category = '';
     String? error;
     final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, useSafeArea: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) {
       Future<void> scan() async {
         // Camera first, then the document (crop, filters, rotate, reorder, delete) with the pages kept so far.
-        final reviewed = await ScanReviewPage.scan(context, pages: List.of(images));
+        final reviewed = await ScanReviewPage.scan(context, pages: List.of(images), draftKey: 'vault', previous: receipt);
         if (reviewed == null) return;
         setSheet(() {
           images..clear()..addAll(reviewed.pages);
           pageSize = reviewed.pageSize;
+          useServerOcr = reviewed.useServerOcr;
+          receipt = reviewed.draftReceipt;
           // The name given in the scan names the document, unless one is typed already.
           if (title.text.trim().isEmpty) title.text = reviewed.name;
           error = null;
@@ -137,11 +143,14 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
       Future<void> pick() async {
         final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png']);
         if (picked.isEmpty) return;
+        final count = picked.where((f) => f.extension?.toLowerCase() != 'pdf').length;
+        final warning = ScanDocument.checkCount(images.length, count);
+        if (warning != null) { setSheet(() => error = warning); return; }
         final read = await Future.wait(picked.map((f) => f.readAsBytes()));
         setSheet(() {
           for (final (i, f) in picked.indexed) {
             if (f.extension?.toLowerCase() == 'pdf') { files.add(ScanFile(bytes: read[i], fileName: f.name, contentType: 'application/pdf')); }
-            else { images.add(read[i]); }
+            else { images.add(read[i]); useServerOcr = false; }
           }
           if (title.text.isEmpty && files.length == 1 && images.isEmpty) title.text = files.single.fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
           error = null;
@@ -157,7 +166,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
         ]),
         if (count > 0) ListTile(contentPadding: EdgeInsets.zero, title: Text('Sẽ lưu $count tài liệu'),
           subtitle: Text([...files.map((f) => f.fileName), if (images.isNotEmpty) '${images.length} trang ảnh ghép thành 1 PDF'].join('\n')),
-          trailing: IconButton(onPressed: () => setSheet(() { files.clear(); images.clear(); }), icon: const Icon(Icons.close))),
+          trailing: IconButton(onPressed: () => setSheet(() { files.clear(); images.clear(); receipt = null; }), icon: const Icon(Icons.close))),
         const SizedBox(height: 8),
         TextField(controller: title, maxLength: 300, decoration: InputDecoration(labelText: count > 1 ? 'Tên tài liệu (để trống: theo tên tệp)' : 'Tên tài liệu', border: const OutlineInputBorder(), isDense: true)),
         Autocomplete<String>(optionsBuilder: (v) => _categories.where((c) => c.toLowerCase().contains(v.text.toLowerCase())), onSelected: (v) => category = v,
@@ -182,9 +191,11 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
     setState(() { _busy = 'upload'; _error = null; });
     try {
       if (images.isNotEmpty) {
-        setState(() => _busy = 'upload:Đang ghép ảnh thành PDF…');
+        setState(() => _busy = 'upload:Đang ghép ${images.length} trang thành PDF…');
         final name = title.text.trim().isEmpty ? 'tai-lieu' : title.text.trim();
-        files.add(ScanFile(bytes: await compute(buildDocumentPdf, ScanDocument(images, pageSize: pageSize)), fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
+        final pdf = await SearchablePdf.build(ScanDocument(images, pageSize: pageSize, useServerOcr: useServerOcr));
+        if (pdf.withoutTextBecause != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(SearchablePdf.noTextNotice(pdf.withoutTextBecause!))));
+        files.add(ScanFile(bytes: pdf.bytes, fileName: '${name.replaceAll(RegExp(r'[^\p{L}\p{N}_-]+', unicode: true), '-')}.pdf', contentType: 'application/pdf'));
       }
       for (final (index, file) in files.indexed) {
         setState(() => _busy = 'upload:Đang lưu ${index + 1}/${files.length}…');
@@ -193,7 +204,8 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
             : isPhotoPdf ? (title.text.trim().isEmpty ? 'Tài liệu chụp' : title.text.trim()) : file.fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
         try {
           if (file.bytes.length > ScanPdfBuilder.maxBytes) throw CustomerScanException('“${file.fileName}” vượt 20 MB.');
-          await _api.vaultUpload(file, title: name, note: note.text, category: category, expiresOn: _isoDay(expires.text));
+          await ScanDraftStore.upload(isPhotoPdf ? receipt : null, () =>
+              _api.vaultUpload(file, title: name, note: note.text, category: category, expiresOn: _isoDay(expires.text)));
           done++;
         } on CustomerScanException catch (e) {
           if (e.isUnauthorized) { _failed(e); return; }
@@ -213,20 +225,13 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
 
   // ---- Actions on a document --------------------------------------------------------------------------------------
 
-  Future<void> _view(VaultItem item) async {
+  Future<void> _view(VaultItem item, bool save) async {
     final key = _needKey(); if (key == null) return;
     setState(() { _busy = item.id; _error = null; });
     try {
-      final response = await _api.vaultOpen(item.id, key);
+      final response = await _api.vaultOpen(item.id, key, download: save);
       if (!mounted) return;
-      if (item.contentType.startsWith('image/')) {
-        await showDialog<void>(context: context, builder: (context) => Dialog.fullscreen(child: Scaffold(
-          appBar: AppBar(title: Text(item.title), leading: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))),
-          body: InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(Uint8List.fromList(response.bodyBytes)))))));
-      } else {
-        final path = await FilePicker.saveFile(fileName: item.fileName, bytes: response.bodyBytes, mimeType: item.contentType);
-        if (mounted && path != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã lưu tệp về thiết bị.')));
-      }
+      await presentScan(context, item.fileName, save, response);
     } on CustomerScanException catch (e) { _failed(e); }
     finally { if (mounted) setState(() => _busy = null); }
   }
@@ -478,8 +483,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
       }),
       if (item.ocrStatus == 'SUCCESS' && item.keywords.isEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Không đọc được từ khóa', style: TextStyle(fontSize: 12, color: muted))),
       if (left != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Tự xóa hẳn sau ${left.clamp(0, _trashDays)} ngày', style: TextStyle(fontSize: 12, color: muted))),
-      if (!_trash) Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _busy == null ? () => _view(item) : null,
-        icon: const Icon(Icons.visibility_outlined), label: Text(item.contentType.startsWith('image/') ? 'Xem' : 'Xem / tải về'))),
+      if (!_trash) ScanFileActions(enabled: _busy == null, open: (save) => _view(item, save)),
     ])));
   }
 }

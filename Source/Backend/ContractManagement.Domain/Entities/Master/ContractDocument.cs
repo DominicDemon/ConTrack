@@ -43,5 +43,11 @@ public partial class ContractDocument
 
     public DateOnly? ReturnedDate { get; set; }
 
+    /// <summary>Days after sending by which the copies are expected back; null = 7 (029-paper-return-deadline.sql).</summary>
+    public int? ReturnDays { get; set; }
+
+    /// <summary>Papers sent with the contract (stored as JSON).</summary>
+    public List<ContractManagement.Domain.Internal.PaperItem>? PaperItems { get; set; }
+
     public byte[] RowVersion { get; set; } = null!;
 }

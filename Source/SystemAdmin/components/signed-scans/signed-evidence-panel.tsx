@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Printer, RefreshCw, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Paperclip, Printer, RefreshCw, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +21,8 @@ import { ScanKeywordsSection } from "./scan-keywords-section";
 import { SIGNING_PERMISSIONS } from "@/services/scans/auth";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
-import { PaperCopiesCard } from "./paper-copies-card";
+import { PaperCopiesCard, PaperCopiesStatus } from "./paper-copies-card";
+import { contractHref } from "./contract-list";
 import { SignedEvidenceCard } from "./signed-evidence-card";
 import { SupersedeEvidenceForm, UploadEvidenceForm } from "./signed-evidence-forms";
 import { ContractStatusBadge } from "./status-badge";
@@ -342,6 +344,35 @@ export function SignedEvidencePanel({
             act(() => signedEvidenceApi.setPaperCopies(documentId, copies), "Đã lưu số bản giấy.", "Không lưu được số bản giấy.")
           }
         />
+      )}
+
+      {!!data.attachments?.length && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Paperclip className="size-5 text-primary" />
+              Biên bản, văn bản đi kèm
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {data.attachments.map((attachment) => (
+                <li key={attachment.documentId} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <Link href={contractHref(attachment.documentId)} className="font-medium text-primary hover:underline">
+                      {attachment.documentCode ?? attachment.documentName}
+                    </Link>
+                    {attachment.documentCode && <p className="truncate text-sm text-muted-foreground">{attachment.documentName}</p>}
+                  </div>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <ContractStatusBadge status={attachment.contractStatus} />
+                    <PaperCopiesStatus copies={attachment.paperCopies} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       )}
 
       {canUploadScan && data.currentVersion && (

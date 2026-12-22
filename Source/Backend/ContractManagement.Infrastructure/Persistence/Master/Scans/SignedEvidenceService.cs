@@ -208,7 +208,18 @@ public sealed class SignedEvidenceService(
             evidences.OrderByDescending(item => item.EvidenceId).ToList(),
             await HistoryAsync(rows, cancellationToken),
             version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken),
-            contract.PaperCopies);
+            contract.PaperCopies,
+            await AttachmentsAsync(documentId, cancellationToken));
+    }
+
+    /// <summary>The documents attached to a contract (handover record, appendix…), each with its paper copies.</summary>
+    private async Task<IReadOnlyList<AttachedPaperDto>> AttachmentsAsync(long documentId, CancellationToken cancellationToken)
+    {
+        var childIds = db.ContractDocumentRelations.AsNoTracking()
+            .Where(relation => relation.ParentDocumentId == documentId && relation.ContractDocumentRelationType == InternalRepository.ChildRelation)
+            .Select(relation => relation.ChildDocumentId);
+        return (await Contracts().Where(row => childIds.Contains(row.DocumentId)).OrderBy(row => row.DocumentId).ToListAsync(cancellationToken))
+            .Select(row => new AttachedPaperDto(row.DocumentId, row.Code, row.Name, StatusKey(row.Status), row.PaperCopies)).ToList();
     }
 
     /// <summary>The steps whose last record for this version says done.</summary>
@@ -248,8 +259,9 @@ public sealed class SignedEvidenceService(
         if (request is null) throw new ArgumentException("Thiếu số bản giấy.");
         var sentDate = request.Sent > 0 ? request.SentDate : null;
         var returnedDate = request.Returned > 0 ? request.ReturnedDate : null;
+        var items = request.Items?.Select(item => item with { Name = item.Name?.Trim() ?? "" }).ToList();
         if (ContractManagement.Domain.Internal.PaperCopyPolicy.Problem(request.Printed, request.ExpectedReturn, request.Sent, sentDate,
-                request.Returned, returnedDate, DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7))) is { } problem)
+                request.Returned, returnedDate, DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), request.ReturnDays, items) is { } problem)
             throw new ArgumentException(problem);
 
         var contract = await GetContractAsync(documentId, cancellationToken);
@@ -265,6 +277,8 @@ public sealed class SignedEvidenceService(
         document.SentDate = sentDate;
         document.ReturnedCopies = request.Returned;
         document.ReturnedDate = returnedDate;
+        document.ReturnDays = request.ReturnDays;
+        document.PaperItems = items is { Count: > 0 } ? items : null;
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang."); }
         return await GetOverviewAsync(documentId, cancellationToken);
@@ -1075,7 +1089,8 @@ public sealed class SignedEvidenceService(
                 : customer != null ? customer.CustomerPersonalTaxIdentifier : null,
             Phone = customer != null ? customer.CustomerPersonalPhone : null,
             PaperCopies = document.PrintedCopies == null ? null : new PaperCopiesDto(document.PrintedCopies.Value, document.ExpectedReturnCopies ?? 0,
-                document.SentCopies, document.SentDate, document.ReturnedCopies, document.ReturnedDate),
+                document.SentCopies, document.SentDate, document.ReturnedCopies, document.ReturnedDate,
+                document.ReturnDays ?? ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays, document.PaperItems),
         };
     }
 

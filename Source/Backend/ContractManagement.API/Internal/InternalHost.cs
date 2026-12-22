@@ -21,7 +21,8 @@ namespace ContractManagement.API.Internal;
 public static class InternalHost
 {
     internal const string UserKey = "Internal.EmployeeId.v1";
-    private sealed class CompanySigningAction { }
+    /// <summary>A write the Sếp may do although they cannot edit contracts; the service behind it still checks the permission.</summary>
+    private sealed class DirectorAction { }
     public static async Task Run(WebApplicationBuilder builder, string[] args)
     {
         if (builder.Environment.IsDevelopment() && OperatingSystem.IsWindows())
@@ -105,6 +106,7 @@ public static class InternalHost
         builder.Services.AddOptions<SmtpEmailOptions>().Bind(builder.Configuration.GetSection(SmtpEmailOptions.SectionName));
         builder.Services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
         builder.Services.AddScoped<ContractExpiryReminders>();
+        builder.Services.AddScoped<PaperReturnReminders>();
         builder.Services.AddScoped<ContractNotificationFeed>();
         builder.Services.AddScoped<CustomerContractMailer>();
         builder.Services.AddHostedService<ContractExpiryReminderWorker>();
@@ -435,7 +437,7 @@ public static class InternalHost
             var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
             RequirePasswordChanged(user);
             var path = (c.Request.Path.Value ?? "").TrimEnd('/').ToLowerInvariant();
-            var canSign = user.CanApprove && c.GetEndpoint()?.Metadata.GetMetadata<CompanySigningAction>() is not null;
+            var directorAction = user.CanApprove && c.GetEndpoint()?.Metadata.GetMetadata<DirectorAction>() is not null;
             var legalContractRead = user.CanManageLegal && HttpMethods.IsGet(c.Request.Method)
                 && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress" or "/api/internal/contract-archive"
                     or "/api/internal/contract-signing-monitor" or "/api/internal/company-signing/queue" or "/api/internal/contract-templates"
@@ -453,7 +455,7 @@ public static class InternalHost
                     || (HttpMethods.IsPost(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path,
                         @"^/api/internal/(contract-drafts|contract-drafts/from-renewal/\d+/word/[a-z-]+|contract-drafts/\d+/(word/[a-z-]+|send-review|versions|ensure-signing)|contract-reviews/\d+/(resend-link|followup))$")));
             if (!HttpMethods.IsGet(c.Request.Method) && !user.CanWrite && !user.CanCheck && !user.CanManageTemplates
-                && !legalWorkflowAction && !canSign && !directorRenewalAction && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
+                && !legalWorkflowAction && !directorAction && !directorRenewalAction && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
                 throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
             if (path.StartsWith("/api/internal/contract-templates/") && (path.EndsWith("/extract") || path.EndsWith("/preview") || path.EndsWith("/activate") || path.EndsWith("/import")) && !user.CanManageTemplates)
                 throw new InternalAppException(403, "Chỉ Hành chính được quản lý mẫu hợp đồng.");
@@ -750,13 +752,13 @@ public static class InternalHost
         secured.MapGet("/company-signing/queue", async (HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
             Results.Ok(await signing.Queue(Current(c), ct)));
         secured.MapPost("/contract-drafts/{id:long}/start-signing", async (long id, StartCompanySigningRequest input, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.Start(id, input, Current(c), ct))).WithMetadata(new CompanySigningAction());
+            Results.Ok(await signing.Start(id, input, Current(c), ct))).WithMetadata(new DirectorAction());
         secured.MapGet("/contract-drafts/{id:long}/print-pdf", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
         { var (pdf, name) = await signing.PrintPdf(id, Current(c), ct); return Results.File(pdf, "application/pdf", name); });
         secured.MapGet("/company-signing/{id:long}/document", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
             Results.File(await signing.CompanyDocument(id, Current(c), ct), "application/pdf", $"contract-{id}.pdf"));
         secured.MapPost("/company-signing/{id:long}/sign", async (long id, CompanySignatureRequest input, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.SignCompany(id, input, Current(c), ct))).WithMetadata(new CompanySigningAction());
+            Results.Ok(await signing.SignCompany(id, input, Current(c), ct))).WithMetadata(new DirectorAction());
         secured.MapPost("/contract-drafts/{id:long}/versions", async (long id, NewVersionRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
             Results.Ok(await r.CreateVersion(id, input, Current(c), ct)));
         secured.MapPost("/contract-reviews/{id:long}/followup", async (long id, FollowupRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
@@ -768,9 +770,9 @@ public static class InternalHost
         secured.MapPost("/contract-reviews/{id:long}/resend-link", async (long id, ResendLinkRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
             Results.Ok(await r.ResendLink(id, input, Current(c), ct)));
         secured.MapPost("/customers/{id:long}/reset-temp-password", (long id, HttpContext c, IContractReviewRepository r, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-            IssueCustomerPassword(id, r.ResetTemporaryPassword(id, Current(c), ct), db, cache, ct));
+            IssueCustomerPassword(id, r.ResetTemporaryPassword(id, Current(c), ct), db, cache, ct)).WithMetadata(new DirectorAction());
         secured.MapPost("/customers/{id:long}/account", (long id, HttpContext c, IContractReviewRepository r, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-            IssueCustomerPassword(id, r.CreateCustomerAccount(id, Current(c), ct), db, cache, ct));
+            IssueCustomerPassword(id, r.CreateCustomerAccount(id, Current(c), ct), db, cache, ct)).WithMetadata(new DirectorAction());
         static async Task<IResult> IssueCustomerPassword(long id, Task<ResetTemporaryPasswordResult> issue, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct)
         {
             var result = await issue;

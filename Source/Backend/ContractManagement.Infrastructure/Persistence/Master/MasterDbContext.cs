@@ -341,6 +341,15 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.SentDate).HasColumnName("contract_sent_date");
             entity.Property(e => e.ReturnedCopies).HasColumnName("contract_returned_copies");
             entity.Property(e => e.ReturnedDate).HasColumnName("contract_returned_date");
+            entity.Property(e => e.ReturnDays).HasColumnName("contract_return_days");
+            entity.Property(e => e.PaperItems).HasColumnName("contract_paper_items")
+                .HasConversion(
+                    items => items == null ? null : System.Text.Json.JsonSerializer.Serialize(items, InternalRepository.Json),
+                    json => json == null ? null : System.Text.Json.JsonSerializer.Deserialize<List<ContractManagement.Domain.Internal.PaperItem>>(json, InternalRepository.Json),
+                    new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<ContractManagement.Domain.Internal.PaperItem>?>(
+                        (a, b) => a == null ? b == null : b != null && a.SequenceEqual(b),
+                        items => items == null ? 0 : items.Count,
+                        items => items == null ? null : items.ToList()));
 
             entity.Property(e => e.ContractDocumentId).HasColumnName("contract_document_id");
             entity.Property(e => e.ContractDocumentCode)

@@ -28,4 +28,23 @@ public sealed class PaperCopyPolicyTests
         Assert.NotNull(PaperCopyPolicy.Problem(2, 1, 2, Sent, 1, Sent.AddDays(-1), Sent));
         Assert.NotNull(PaperCopyPolicy.Problem(2, 1, 2, Sent.AddDays(1), today: Sent));
     }
+
+    [Fact]
+    public void ReturnDaysAndPapers_AreChecked()
+    {
+        Assert.Null(PaperCopyPolicy.Problem(2, 1, returnDays: 1, items: [new("Hóa đơn", 2, 1, 1)]));
+        Assert.NotNull(PaperCopyPolicy.Problem(2, 1, returnDays: 0));
+        Assert.NotNull(PaperCopyPolicy.Problem(2, 1, items: [new(" ", 1, 0, 0)]));
+        Assert.NotNull(PaperCopyPolicy.Problem(2, 1, items: [new("Hóa đơn", 1, 2, 0)]));
+        Assert.NotNull(PaperCopyPolicy.Problem(2, 1, items: [new("Hóa đơn", 1, 1, 2)]));
+    }
+
+    [Fact]
+    public void DaysLeft_CountsFromTheSendingDateWhileACopyOrAPaperIsMissing()
+    {
+        Assert.Equal(-1, PaperCopyPolicy.DaysLeft(2, Sent, 7, 1, 0, null, Sent.AddDays(8)));
+        Assert.Equal(2, PaperCopyPolicy.DaysLeft(2, Sent, 7, 1, 1, [new("Hóa đơn", 1, 1, 0)], Sent.AddDays(5)));
+        Assert.Null(PaperCopyPolicy.DaysLeft(2, Sent, 7, 1, 1, [new("Hóa đơn", 1, 1, 1)], Sent.AddDays(30)));
+        Assert.Null(PaperCopyPolicy.DaysLeft(0, null, 7, 1, 0, null, Sent));
+    }
 }

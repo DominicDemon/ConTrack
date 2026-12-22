@@ -15,7 +15,8 @@ import { signedEvidenceApi, type ContractListItem } from "@/services/scans/signe
 import { ListPager } from "../scanned-contracts/list-pager";
 import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { Input } from "@/components/ui/input";
-import { formatMoney, paperCopyStatus, type StatusTone } from "./format";
+import { formatMoney, paperDaysLeft, paperOutstanding, type StatusTone } from "./format";
+import { PaperCopiesStatus } from "./paper-copies-card";
 import { StatusBadge } from "./status-badge";
 
 export const contractHref = (documentId: string) => `/workspace/signed-contracts/${documentId}`;
@@ -42,30 +43,22 @@ const stepOf = (item: ContractListItem): Step => {
   return "other";
 };
 
-type Filter = "todo" | "review" | "upload" | "accepted" | "copies" | "all";
+type Filter = "todo" | "review" | "upload" | "accepted" | "copies" | "overdue" | "all";
 const FILTERS: { value: Filter; label: string; steps: Step[] }[] = [
   { value: "todo", label: "Cần xử lý", steps: ["review", "resend", "upload"] },
   { value: "review", label: "Chờ kiểm tra", steps: ["review"] },
   { value: "upload", label: "Chờ nộp bản ký", steps: ["upload", "resend"] },
   { value: "accepted", label: "Đã xác nhận", steps: ["accepted"] },
   { value: "copies", label: "Chưa nhận đủ bản giấy", steps: ["review", "resend", "upload", "accepted", "other"] },
+  { value: "overdue", label: "Quá hạn nhận lại", steps: ["review", "resend", "upload", "accepted", "other"] },
   { value: "all", label: "Tất cả", steps: ["review", "resend", "upload", "accepted", "other"] },
 ];
 
 const inFilter = (filter: Filter, item: ContractListItem) =>
   FILTERS.find((f) => f.value === filter)!.steps.includes(stepOf(item)) &&
-  (filter !== "copies" || (!!item.paperCopies && item.paperCopies.sent > 0 && item.paperCopies.returned < item.paperCopies.expectedReturn));
+  (filter !== "copies" || (!!item.paperCopies && item.paperCopies.sent > 0 && paperOutstanding(item.paperCopies))) &&
+  (filter !== "overdue" || (paperDaysLeft(item.paperCopies) ?? 0) < 0);
 
-/** Copies returned out of those the customer must return, with the status in words. */
-function CopiesCell({ item }: { item: ContractListItem }) {
-  const status = paperCopyStatus(item.paperCopies);
-  return (
-    <span className="inline-flex items-center gap-2">
-      {item.paperCopies && <span className="tabular-nums">{item.paperCopies.returned}/{item.paperCopies.expectedReturn}</span>}
-      <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-    </span>
-  );
-}
 
 function StepBadge({ item }: { item: ContractListItem }) {
   const step = STEPS[stepOf(item)];
@@ -161,6 +154,7 @@ export function ContractList() {
             {search ? "Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa." : filter === "todo"
               ? "Không có hợp đồng nào cần nộp hay kiểm tra bản ký giấy."
               : filter === "copies" ? "Không có hợp đồng nào còn thiếu bản giấy khách gửi lại."
+              : filter === "overdue" ? "Không có hợp đồng nào quá hạn nhận lại bản giấy."
               : "Không có hợp đồng nào ở bước này."}
           </p>
         ) : (
@@ -188,7 +182,7 @@ export function ContractList() {
                       <TableCell className="text-center">
                         <StepBadge item={item} />
                       </TableCell>
-                      <TableCell><CopiesCell item={item} /></TableCell>
+                      <TableCell><PaperCopiesStatus copies={item.paperCopies} /></TableCell>
                       <TableCell className="text-right">
                         <Button asChild variant="outline" size="sm" onClick={(event) => event.stopPropagation()}>
                           <Link href={contractHref(item.documentId)}>
@@ -226,7 +220,7 @@ export function ContractList() {
                       </div>
                       <div className="col-span-2">
                         <p className="text-xs text-muted-foreground">Bản giấy đã nhận lại</p>
-                        <CopiesCell item={item} />
+                        <PaperCopiesStatus copies={item.paperCopies} />
                       </div>
                     </div>
                   </Link>

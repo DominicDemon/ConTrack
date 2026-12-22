@@ -18,7 +18,8 @@ public sealed class SignedEvidenceContractsTests
 
     private static MasterDbContext Seed(string? snapshot)
     {
-        var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options);
         db.Customers.Add(new Customer { CustomerId = 1, CustomerPersonalPhone = "0912345001", CustomerPasswordHash = "x", CustomerDisplayName = "Khách ABC", CustomerStatus = 1 });
         db.CustomerBusinesses.AddRange(
             new CustomerBusiness { CustomerBusinessId = 1, CustomerId = 1, CustomerBusinessLegalName = "Công ty Cổ phần ABC", CustomerBusinessCompanyTaxIdentifier = "0101010101" },
@@ -63,6 +64,66 @@ public sealed class SignedEvidenceContractsTests
         // (inserted by hand) cannot be printed. Neither waits for a paper copy.
         await using var db = Seed(snapshot);
         Assert.Empty(await Service(db).ListContractsAsync(default));
+    }
+
+    [Fact]
+    public async Task APersonContract_TakesItsStampedCopyOnlyOnceBothPartiesSignedByOtp()
+    {
+        await using var db = Seed(snapshot: """{"customerId":"1","partyType":"PERSON"}""");
+        void Sign(int party, int status) => db.ContractElectronicSignatures.Add(new ContractElectronicSignature {
+            ContractDocumentId = 1, ContractVersionId = 10, ContractElectronicPartytype = party, ContractElectronicStatus = status,
+            ContractElectronicSignername = "Signer", ContractElectronicSignertype = "Test", ContractElectronicSignaturetype = "DRAWN",
+            ContractElectronicSignerphone = "0900000000", Rowversion = [1] });
+        Sign(1, 1);
+        Sign(2, 0);
+        db.SaveChanges();
+        var service = Service(db);
+
+        // Only the company signed: the OTP signing is still running.
+        var waiting = await service.GetOverviewAsync(1, default);
+        Assert.False(waiting.CanUpload);
+        Assert.Contains("Chờ hai bên ký xong", waiting.UploadBlockedReason);
+        await Assert.ThrowsAsync<ContractManagement.Application.Features.Internal.InternalAppException>(
+            () => service.UploadAsync(1, 10, new DateOnly(2026, 12, 1), "scan.pdf", [1], default));
+
+        // Both signed and the contract is signed: the printed copy with the red seal may be filed.
+        db.ContractElectronicSignatures.Local.Single(s => s.ContractElectronicPartytype == 2).ContractElectronicStatus = 1;
+        db.ContractDocuments.Local.Single().ContractDocumentStatus = 4;
+        db.SaveChanges();
+        var signed = await service.GetOverviewAsync(1, default);
+        Assert.True(signed.SignedOnline);
+        Assert.True(signed.CanUpload);
+        Assert.Null(signed.UploadBlockedReason);
+        // A stamped copy is not a paper signing: the queue still leaves the contract out until a scan is filed.
+        Assert.Empty(await service.ListContractsAsync(default));
+
+        // Accepting the filed copy keeps the OTP signing date, the payment due date and the status.
+        var signDate = new DateTime(2026, 11, 20, 3, 0, 0);
+        db.ContractVersions.Local.Single().ContractVersionSigndate = signDate;
+        db.ContractPaymentMilestones.Add(new ContractPaymentMilestone { ContractDocumentId = 1, ContractVersionId = 10, ContractPaymentMilestoneDueanchor = 1, ContractPaymentMilestoneCode = "D1", ContractPaymentMilestoneTitlevi = "Đợt 1",
+            ContractPaymentMilestoneDueoffsetdays = 5, ContractPaymentMilestoneAnchordate = new DateOnly(2026, 11, 20), ContractPaymentMilestoneDuedate = new DateOnly(2026, 11, 25), Rowversion = [1] });
+        db.FileStorages.Add(new FileStorage { FileStorageFileid = 7, FileStorageObjectid = 1, FileStorageObjecttype = "CONTRACT_DOCUMENT",
+            FileStorageFiletype = "SIGNED_PAPER", FileStorageFilename = "scan.pdf", FileStorageFilepath = "scan.pdf", FileStorageStoragekey = "scan.pdf",
+            FileStorageContenttype = "application/pdf", FileStorageFilesize = 1, FileStorageSha256 = "x" });
+        db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentFileId = 7, ContractDocumentId = 1, ContractVersionId = 10,
+            FileStorageFileid = 7, ContractDocumentFileRole = ContractManagement.Domain.Internal.Scans.ContractDocumentFileRoles.SignedPaper });
+        db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractSignedEvidenceId = 7, ContractDocumentFileId = 7, Rowversion = [1],
+            ContractSignedEvidenceSigndate = new DateOnly(2026, 12, 1), UploadedByEmployeeid = 5,
+            ContractSignedEvidenceStatus = (int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.PendingReview });
+        db.OcrJobs.Add(new OcrJob { OcrJobId = 7, OcrBatchId = 1, FileStorageFileid = 7, PageCount = 1, ScannedAt = DateTime.UtcNow,
+            OcrJobProcessingStatus = ContractManagement.Domain.Internal.Scans.OcrJobStatuses.Failed });
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+
+        await service.AcceptAsync(7, "Đã đối chiếu bản in", default);
+
+        db.ChangeTracker.Clear();
+        Assert.Equal((int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.Accepted, db.ContractSignedEvidences.Single().ContractSignedEvidenceStatus);
+        Assert.Equal(4, db.ContractDocuments.Single().ContractDocumentStatus);
+        Assert.Equal(signDate, db.ContractVersions.Single().ContractVersionSigndate);
+        Assert.Equal(new DateOnly(2026, 11, 25), db.ContractPaymentMilestones.Single().ContractPaymentMilestoneDuedate);
+        Assert.Contains(db.AuditLogs, log => log.ActionType == SignedEvidenceService.StampedCopyAction);
+        Assert.False((await service.GetOverviewAsync(1, default)).CanUpload);
     }
 
     [Fact]

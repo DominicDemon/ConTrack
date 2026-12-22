@@ -269,15 +269,27 @@ export function SignedEvidencePanel({
   const pending = data.evidences.some((evidence) => evidence.status === "PendingReview");
   const paperSteps = data.contractStatus === "PendingSignature" && !accepted && !pending;
   const working = data.evidences.filter((evidence) => evidence.status === "PendingReview" || evidence.status === "Accepted");
-  const method = data.signedOnline ? "Ký online (OTP)" : accepted ? "Ký giấy, bằng chứng hợp lệ" : "Chưa ghi nhận";
+  // Signed by OTP: the printed copy with the red seal may be filed afterwards; it changes neither the date nor the status.
+  const stampedCopy = data.signedOnline && data.contractStatus === "Signed";
+  const method = data.signedOnline ? (accepted ? "Ký online (OTP), đã lưu bản đóng dấu" : "Ký online (OTP)")
+    : accepted ? "Ký giấy, bằng chứng hợp lệ" : "Chưa ghi nhận";
 
   return (
     <div className="space-y-6">
-      {data.signedOnline ? (
+      {stampedCopy && (canUploadScan || accepted || pending) ? (
+        <Alert className="border-emerald-500/30 bg-emerald-500/5">
+          <CheckCircle2 className="size-4 text-emerald-600" />
+          <AlertTitle>Hợp đồng đã ký OTP · Bản in đóng dấu đỏ</AlertTitle>
+          <AlertDescription>
+            In bản đã ký ở màn Đã ký (Xem bản đã ký), đóng dấu đỏ rồi tải bản scan lên để Hành chính xác nhận. Bản đóng dấu chỉ
+            lưu thêm vào hồ sơ: ngày ký, hạn thanh toán và trạng thái hợp đồng không đổi.
+          </AlertDescription>
+        </Alert>
+      ) : data.signedOnline ? (
         <Alert className="border-emerald-500/30 bg-emerald-500/5">
           <CheckCircle2 className="size-4 text-emerald-600" />
           <AlertTitle>Hợp đồng ký online</AlertTitle>
-          <AlertDescription>Hợp đồng đang hoặc đã ký online bằng OTP nên không lưu bản ký giấy.</AlertDescription>
+          <AlertDescription>{data.uploadBlockedReason ?? "Hợp đồng đang ký online bằng OTP."}</AlertDescription>
         </Alert>
       ) : canUploadScan ? (
         <Alert className="border-blue-500/30 bg-blue-500/5">
@@ -336,7 +348,7 @@ export function SignedEvidencePanel({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileUp className="size-5 text-primary" />
-              Tải bản ký giấy
+              {stampedCopy ? "Tải bản đóng dấu đỏ" : "Tải bản ký giấy"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">

@@ -17,6 +17,8 @@ type Entry = {
   documentId: string; versionId: string; code: string; name: string; customerName: string;
   employeeName: string; versionNo: string; signedAt: string | null;
   paperSigned: boolean;
+  /** Signed by OTP: its printed copy with the red seal is filed, or may still be added. */
+  hasPaperCopy: boolean; canAddPaperCopy: boolean;
   payment: { total: number; paid: number; paidInstallment: number | null };
 };
 type Page = { items: Entry[]; hasMore: boolean; total: number };
@@ -178,7 +180,10 @@ function SignedContractsTable({ documentId }: { documentId: string | null }) {
             <td>{row.paperSigned ? (permissions.includes("contract.signed_evidence.view")
               ? <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>Mở hồ sơ ký giấy</Link>
               : <span className={s.muted}>Đã xác nhận bản ký giấy</span>)
-              : <button className={ui.secondaryButton} onClick={() => setSelected(row)}>Xem bản đã ký</button>}</td></tr>)}</tbody></table></div>}
+              : <><button className={ui.secondaryButton} onClick={() => setSelected(row)}>Xem bản đã ký</button>
+                {(row.hasPaperCopy || row.canAddPaperCopy) && permissions.includes("contract.signed_evidence.view")
+                  && <div><Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>
+                    {row.hasPaperCopy ? "Mở bản đóng dấu" : "Tải bản đóng dấu"}</Link></div>}</>}</td></tr>)}</tbody></table></div>}
       {!!result && <ListPager page={page} pageSize={10} total={result.total} onPage={setPage} label="hợp đồng"/>}
     </section>
     {selected && <SignedPdf entry={selected} close={() => setSelected(null)}/>}

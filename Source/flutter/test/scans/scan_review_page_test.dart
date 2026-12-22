@@ -39,6 +39,39 @@ final class _PickedPhoto extends PlatformFile {
 }
 
 void main() {
+  for (final size in [const Size(375,667),const Size(390,844),const Size(430,932)]) {
+    testWidgets('iPhone review and editing at $size with larger text', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.35),
+            padding: const EdgeInsets.only(top:47,bottom:34)),
+          child: child!,
+        ),
+        home: ScanReviewPage(pages: [_page(210), _page(199)]),
+      ));
+      await waitForScan(tester, () => find.byType(Image).evaluate().length == 2);
+      expect(find.text('Chụp thêm'), findsOneWidget);
+      expect(find.text('Bộ lọc'), findsNothing);
+      await tester.tap(find.byType(Image).first);
+      await tester.pumpAndSettle();
+      for(final action in ['Cắt','Chỉnh','Xoay','Chụp lại','Xóa']){
+        expect(find.text(action).hitTestable(), findsOneWidget);
+      }
+      await tester.tap(find.text('Chỉnh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đặt lại tự động'),findsOneWidget);
+      await tester.tap(find.byTooltip('Về danh sách trang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Xong').hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
   testWidgets('Small phone can open, delete, restore and export on the review screen', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
@@ -78,7 +111,7 @@ void main() {
     expect(find.text('Chưa có trang nào'), findsOneWidget);
     await tester.tap(find.byTooltip('Làm lại'));
     await waitForScan(tester, () => find.byType(Image).evaluate().length == 2);
-    expect(find.textContaining('2 trang · bộ lọc'), findsOneWidget);
+    expect(find.textContaining('2 trang'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -90,12 +123,18 @@ void main() {
     await tester.tap(find.text('Trang 1 · Ít chữ'));
     await tester.pumpAndSettle();
     expect(find.text('Trang 1 / 1'), findsOneWidget);
+    expect(find.text('Bộ lọc'), findsNothing);
+    await tester.tap(find.text('Chỉnh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đặt lại tự động'), findsOneWidget);
+    await tester.tap(find.text('Chỉnh'));
+    await tester.pumpAndSettle();
     final gesture = await tester.startGesture(tester.getCenter(find.byType(InteractiveViewer)));
     await tester.pump(const Duration(milliseconds: 650));
-    await waitForScan(tester, () => find.text('Ảnh chưa lọc').evaluate().isNotEmpty);
+    await waitForScan(tester, () => find.text('Ảnh gốc sau khi cắt').evaluate().isNotEmpty);
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(find.text('Ảnh chưa lọc'), findsNothing);
+    expect(find.text('Ảnh gốc sau khi cắt'), findsNothing);
     await tester.tap(find.text('Cắt'));
     final handle = find.byKey(const ValueKey('crop-corner-0'));
     await waitForScan(tester, () => handle.evaluate().isNotEmpty);
@@ -141,7 +180,7 @@ void main() {
     await tester.tap(find.text('Mở'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Bản scan · 2 trang · bộ lọc Tự động'), findsOneWidget);
+    expect(find.text('Bản scan · 2 trang'), findsOneWidget);
 
     // The pictures of the pages are drawn in an isolate.
     await waitForScan(tester, () => find.byType(Image).evaluate().length == 2);
@@ -174,7 +213,7 @@ void main() {
     expect(find.text('Trang 1 / 1'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Bản scan · 1 trang · bộ lọc Tự động'), findsOneWidget);
+    expect(find.text('Bản scan · 1 trang'), findsOneWidget);
 
     // Export: choose the size, then the pages come back.
     await tester.tap(find.text('Xong'));

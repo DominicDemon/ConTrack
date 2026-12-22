@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/paper_cv.dart';
 import '../../utils/paper_detector.dart';
 import '../../utils/scan_capture.dart';
+import '../../utils/scan_frame.dart';
 import '../../services/scans/scan_draft.dart';
 import '../../utils/scan_pdf_builder.dart';
 
@@ -245,35 +246,51 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   }
 
   /// A few frames a second: the brightness plane shrunk to about 240 pixels, searched for the paper away from the screen's thread.
-  void _onFrame(CameraImage image) {
+  Future<void> _onFrame(CameraImage image) async {
     final now = DateTime.now();
     if (_detecting || _shooting || _paused || _leaving || now.difference(_lastFrame).inMilliseconds < 140 || image.planes.isEmpty) return;
+    if (now.difference(_lastFrame).inMilliseconds > 700) _gate.resetStability();
     _lastFrame = now;
-    _detecting = true;
     final plane = image.planes.first;
-    final step = math.max(1, image.width ~/ 240);
-    final w = image.width ~/ step, h = image.height ~/ step;
-    final small = Uint8List(w * h);
-    final bytes = plane.bytes, stride = plane.bytesPerRow;
-    for (var y = 0; y < h; y++) {
-      final row = y * step * stride;
-      for (var x = 0; x < w; x++) { small[y * w + x] = bytes[row + x * step]; }
+    final bgra = image.format.group == ImageFormatGroup.bgra8888;
+    if (!bgra && image.format.group != ImageFormatGroup.yuv420 && image.planes.length == 1) return;
+    final frame = sampleCameraFrame(plane.bytes, image.width, image.height, plane.bytesPerRow, bgra: bgra);
+    if (frame == null) {
+      _gate.resetStability();
+      return;
     }
+    _detecting = true;
     final generation = _generation;
-    compute(analyzeFrame, GrayFrame(small, w, h)).then((info) {
-      if (mounted && generation == _generation && !_paused && !_shooting && !_leaving && _camera != null) {
-        _onFrameInfo(info);
+    final turns = previewTurns(image.width, image.height, _sensorTurns);
+    try {
+      final info = await compute(analyzeFrame, frame);
+      if (!mounted || generation != _generation || _paused || _shooting || _leaving || _camera == null) return;
+      // Never start a shutter from a stale frame after a slow decode.
+      if (DateTime.now().difference(now).inMilliseconds > 650) {
+        _gate.resetStability();
+        return;
       }
-    }).whenComplete(() => _detecting = false);
+      final corners = info.corners;
+      final blurry = info.hint == CaptureHint.steady && corners != null && !bgra &&
+          defocusedText(plane.bytes, image.width, image.height, plane.bytesPerRow, corners);
+      _onFrameInfo(blurry ? FrameInfo(corners, CaptureHint.blurred) : info, turns);
+    } catch (error) {
+      if (mounted && generation == _generation) {
+        _gate.resetStability();
+        debugPrint('Scan frame skipped: ${error.runtimeType}');
+      }
+    } finally {
+      _detecting = false;
+    }
   }
 
   /// Turns the corners found in the sensor's picture to the screen, and counts how long they hold still and sharp.
-  void _onFrameInfo(FrameInfo info) {
+  void _onFrameInfo(FrameInfo info, int turns) {
     if (!mounted) return;
     final found = info.corners;
     List<Offset>? paper;
     if (found != null) {
-      final current = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), _sensorTurns)];
+      final current = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), turns)];
       final previous = _paper;
       // Smooth only the overlay. The shutter gate always sees raw motion.
       paper = previous == null ? current : [

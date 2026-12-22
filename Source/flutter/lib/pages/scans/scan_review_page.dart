@@ -289,8 +289,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
 
   ScanFilter _filterOf(_Page page) => page.filter ?? _filter;
 
-  Future<ScanPageEdit> _edit(_Page page, {required int maxSide, required int quality, ScanFilter? filter}) async =>
-      ScanPageEdit(await page.source.read(), corners: page.corners, turns: page.turns, filter: filter ?? _filterOf(page), maxSide: maxSide, quality: quality,
+  Future<ScanPageEdit> _edit(_Page page, {required int maxSide, required int quality}) async =>
+      ScanPageEdit(await page.source.read(), corners: page.corners, turns: page.turns, filter: _filterOf(page), maxSide: maxSide, quality: quality,
           brightness: page.brightness, contrast: page.contrast);
 
   // Bound full-resolution decodes when importing a batch or changing every
@@ -302,7 +302,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     return _previewQueue = _previewQueue.then((_) async {
       if (!mounted || page.version != version || !_pages.contains(page)) return;
       try {
-        final preview = await compute(renderCheckedPreview, await _edit(page, maxSide: 1000, quality: 80));
+        final preview = await compute(renderCheckedPreview, await _edit(page, maxSide: 1680, quality: 91));
         if (!mounted || page.version != version || !_pages.contains(page)) return;
         setState(() => page.updatePreview(preview));
       } catch (_) {
@@ -320,7 +320,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     for (final page in _pages) { _refresh(page); }
   }
 
-  /// Takes pages with the camera. A single page is checked at once, as a scanner does: its crop, then its filter.
+  /// Show the finished scan first. Manual cropping is optional.
   Future<void> _scanMore() async {
     final warning = ScanDocument.checkCount(_pages.length, 1);
     if (warning != null) { AppToast.error(context, warning); return; }
@@ -328,11 +328,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     if (result == null || !mounted) return;
     final added = _add(result.pages);
     if (result.reviewEach && added.length == 1 && mounted) {
-      final page = added.single;
-      final corners = await Navigator.push<List<double>?>(context, MaterialPageRoute(builder: (_) => _CropPage(page: page, next: 'Tiếp')));
-      if (!mounted) return;
-      if (corners != null) { page.corners = corners.isEmpty ? null : corners; _snapshot(); await _refresh(page); }
-      if (mounted) await _openPage(_pages.indexOf(page), filters: true);
+      await _openPage(_pages.indexOf(added.single));
     }
   }
 
@@ -385,34 +381,17 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
 
   void _move(_Page page, int to) { if (_finishing) return; setState(() { _pages.remove(page); _pages.insert(to.clamp(0, _pages.length), page); }); _snapshot(); }
 
-  Future<void> _openPage(int index, {bool filters = false}) async {
+  Future<void> _openPage(int index) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => _PageEditor(
       pages: _pages, history: _history, step: _step,
       initial: index,
-      startWithFilters: filters,
       documentFilter: () => _filter,
-      edit: _edit,
       refresh: (page) { _snapshot(); return _refresh(page); },
       setDocumentFilter: _setFilter,
       remove: (page) { setState(() => _pages.remove(page)); _snapshot(); },
     )));
     if (mounted) setState(() {});
   }
-
-  void _chooseFilter() => showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true, builder: (context) => SafeArea(child: ListView(
-    shrinkWrap: true,
-    children: [
-      const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text('Bộ lọc cho mọi trang', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
-      for (final f in ScanFilter.values)
-        ListTile(
-          leading: Icon(_filterIcon(f)),
-          title: Text(f.label),
-          subtitle: Text(_filterHint(f)),
-          trailing: _filter == f && _pages.every((p) => p.filter == null) ? const Icon(Icons.check) : null,
-          onTap: () { Navigator.pop(context); _setFilter(f); },
-        ),
-    ],
-  )));
 
   /// Chooses the quality and the page size, then draws every page at that size with its crop, rotation and filter, and
   /// hands them back in order — or makes the PDF now to share it or save it on the phone, staying on this page.
@@ -568,6 +547,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       child: Scaffold(
         backgroundColor: scheme.surfaceContainerLowest,
         appBar: AppBar(
+          toolbarHeight: math.max(kToolbarHeight, MediaQuery.textScalerOf(context).scale(48)),
           actions: [
             _HistoryButtons(history: _history, onStep: _finishing ? null : _step),
           ],
@@ -580,7 +560,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
                 const SizedBox(width: 6),
                 Icon(Icons.edit_outlined, size: 16, color: scheme.onSurfaceVariant),
               ]),
-              Text('${widget.title} · ${_pages.length} trang · bộ lọc ${_filter.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              Text('${widget.title} · ${_pages.length} trang${_filter == ScanFilter.auto ? '' : ' · ${_filter.label}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ]),
           ),
         ),
@@ -598,7 +578,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
             : Column(children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Text('Chạm vào trang để cắt, lọc, xoay. Giữ và kéo trang để đổi thứ tự.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+                  child: Text('Chạm để chỉnh trang. Nhấn giữ và kéo để đổi thứ tự.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                 ),
                 Expanded(child: GridView.builder(
                   padding: const EdgeInsets.all(16),
@@ -610,12 +590,11 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         bottomNavigationBar: _finishing
             ? SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12),
-                Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' : _exportPage == 0 ? 'Đang tạo PDF…' : 'Đang xử lý trang $_exportPage/${_pages.length}…'),
+                Flexible(child: Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' : _exportPage == 0 ? 'Đang tạo PDF…' : 'Đang xử lý trang $_exportPage/${_pages.length}…')),
               ])))
             : BottomAppBar(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8), child: Row(children: [
                 if (ScanReviewPage.scannerAvailable) Expanded(child: _BarButton(icon: Icons.add_a_photo_outlined, label: 'Chụp thêm', onTap: _scanMore)),
                 Expanded(child: _BarButton(icon: Icons.photo_library_outlined, label: 'Nhập ảnh', onTap: _pickMore)),
-                Expanded(child: _BarButton(icon: Icons.auto_fix_high_outlined, label: 'Bộ lọc', onTap: _pages.isEmpty ? null : _chooseFilter)),
                 const SizedBox(width: 4),
                 if (width < 380)
                   FilledButton(onPressed: _pages.isEmpty ? null : _finish,
@@ -673,30 +652,6 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   }
 }
 
-IconData _filterIcon(ScanFilter f) => switch (f) {
-      ScanFilter.align => Icons.auto_fix_high_outlined,
-      ScanFilter.auto => Icons.auto_awesome_outlined,
-      ScanFilter.photo => Icons.photo_outlined,
-      ScanFilter.original => Icons.image_outlined,
-      ScanFilter.soft => Icons.edit_outlined,
-      ScanFilter.enhance => Icons.palette_outlined,
-      ScanFilter.strong => Icons.tonality_outlined,
-      ScanFilter.grayscale => Icons.gradient,
-      ScanFilter.blackWhite => Icons.contrast,
-    };
-
-String _filterHint(ScanFilter f) => switch (f) {
-      ScanFilter.align => 'Căn dòng nghiêng, cong nhẹ và xoay trang chữ nằm ngang. Kiểm tra chiều chữ sau khi căn.',
-      ScanFilter.auto => 'Giữ màu chữ ký và con dấu, làm rõ trang chữ',
-      ScanFilter.photo => 'Ảnh chụp, chỉ làm rõ nhẹ',
-      ScanFilter.original => 'Ảnh như lúc chụp',
-      ScanFilter.soft => 'Giữ nét bút mảnh và chữ ký nhạt',
-      ScanFilter.enhance => 'Giữ màu, nền giấy trắng, chữ rõ',
-      ScanFilter.strong => 'Tăng tương phản cho chữ in, giữ màu con dấu',
-      ScanFilter.grayscale => 'Xám, bỏ màu',
-      ScanFilter.blackWhite => 'Chữ đen trên nền trắng, tệp nhẹ',
-    };
-
 class _BarButton extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -729,20 +684,20 @@ Future<CameraEdit> editCameraPage(BuildContext context, CapturedPage input, int 
   final history = ScanHistory();
   ScanDraft state() => ScanDraft('', ScanPageSize.fit, defaultFilter, [page.captured]);
   history.start(state());
-  Future<ScanPageEdit> edit(_Page p, {required int maxSide, required int quality, ScanFilter? filter}) async =>
-      ScanPageEdit(await p.source.read(), corners: p.corners, turns: p.turns, filter: filter ?? p.filter ?? defaultFilter,
+  Future<ScanPageEdit> edit(_Page p, {required int maxSide, required int quality}) async =>
+      ScanPageEdit(await p.source.read(), corners: p.corners, turns: p.turns, filter: p.filter ?? defaultFilter,
           maxSide: maxSide, quality: quality, brightness: p.brightness, contrast: p.contrast);
   Future<void> refresh(_Page p) async {
     history.record(state());
     final version = ++p.version;
-    final bytes = await compute(renderCheckedPreview, await edit(p, maxSide: 1200, quality: 82));
+    final bytes = await compute(renderCheckedPreview, await edit(p, maxSide: 1680, quality: 91));
     if (version == p.version) p.updatePreview(bytes);
   }
   await refresh(page);
   if (!context.mounted) return CameraEdit(input);
   final retake = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => _PageEditor(
     pages: pages, history: history, initial: 0, quickNumber: number, documentFilter: () => defaultFilter,
-    edit: edit, refresh: refresh, remove: pages.remove, setDocumentFilter: null,
+    refresh: refresh, remove: pages.remove, setDocumentFilter: null,
   )));
   if (pages.isEmpty) return const CameraEdit(null);
   return CameraEdit(page.captured, retake: retake == true, thumbnail: page.preview);
@@ -771,15 +726,12 @@ class _PageEditor extends StatefulWidget {
   final int? Function(bool redo)? step;
   final int initial;
   final ScanFilter Function() documentFilter;
-  final Future<ScanPageEdit> Function(_Page page, {required int maxSide, required int quality, ScanFilter? filter}) edit;
   final Future<void> Function(_Page page) refresh;
   final void Function(ScanFilter filter)? setDocumentFilter;
   final int? quickNumber;
   final void Function(_Page page) remove;
-  /// Opens with the filters shown, right after a page is taken.
-  final bool startWithFilters;
-  const _PageEditor({required this.pages, required this.history, this.step, required this.initial, required this.documentFilter, required this.edit,
-    required this.refresh, required this.setDocumentFilter, required this.remove, this.quickNumber, this.startWithFilters = false});
+  const _PageEditor({required this.pages, required this.history, this.step, required this.initial, required this.documentFilter,
+    required this.refresh, required this.setDocumentFilter, required this.remove, this.quickNumber});
   @override
   State<_PageEditor> createState() => _PageEditorState();
 }
@@ -787,15 +739,8 @@ class _PageEditor extends StatefulWidget {
 class _PageEditorState extends State<_PageEditor> {
   late final PageController _controller = PageController(initialPage: widget.initial);
   late int _index = widget.initial;
-  late bool _filters = widget.startWithFilters;
   /// The brightness and contrast sliders are shown.
   bool _adjust = false;
-  /// Small pictures of the page shown with each filter.
-  final Map<ScanFilter, Uint8List> _samples = {};
-  _Page? _samplesFor;
-  int _sampleVersion = -1;
-  int _request = 0;
-
   _Page get _page => widget.pages[_index];
   _Page? _comparing;
   Uint8List? _before;
@@ -814,7 +759,7 @@ class _PageEditorState extends State<_PageEditor> {
       final bytes = await page.source.read();
       if (!mounted || request != _compareRequest) return;
       final raw = await compute(renderScanPage, ScanPageEdit(bytes,
-          corners:page.corners, turns:page.turns, maxSide:1200, quality:85));
+          corners:page.corners, turns:page.turns, maxSide:1680, quality:91));
       if (!mounted || request != _compareRequest) return;
       if (version != page.version) { _stopCompare(); return; }
       setState(() => _before = raw);
@@ -826,12 +771,6 @@ class _PageEditorState extends State<_PageEditor> {
   }
 
 
-  @override
-  void initState() {
-    super.initState();
-    if (_filters) WidgetsBinding.instance.addPostFrameCallback((_) => _loadSamples());
-  }
-
   void _step(bool redo) {
     if (widget.step == null) {
       final state = widget.history.step(redo: redo);
@@ -842,10 +781,8 @@ class _PageEditorState extends State<_PageEditor> {
     }
     final target = widget.step!(redo);
     if (widget.pages.isEmpty) { Navigator.pop(context); return; }
-    _samplesFor = null;
     setState(() => _index = math.min(target ?? _index, widget.pages.length - 1));
     if (_controller.hasClients) _controller.jumpToPage(_index);
-    if (_filters) _loadSamples(force: true);
   }
 
   Future<void> _changed(_Page page) async {
@@ -853,27 +790,6 @@ class _PageEditorState extends State<_PageEditor> {
     await widget.refresh(page);
     if (!mounted || widget.pages.isEmpty || _index >= widget.pages.length) return;
     setState(() {});
-    if (_filters && page == _page) _loadSamples(force: true);
-  }
-
-  Future<void> _loadSamples({bool force = false}) async {
-    if (!mounted || _index >= widget.pages.length) return;
-    final page = _page;
-    final version = page.version;
-    if (!force && identical(page, _samplesFor) && version == _sampleVersion) return;
-    final request = ++_request;
-    _samplesFor = page;
-    _sampleVersion = version;
-    setState(_samples.clear);
-    try {
-      final samples = await compute(renderFilterSamples, await widget.edit(page, maxSide: 260, quality: 70));
-      if (!mounted || request != _request || _index >= widget.pages.length || page != _page || version != page.version) return;
-      setState(() => _samples.addAll(samples));
-    } catch (_) {
-      if (!mounted || request != _request) return;
-      setState(() { _filters = false; _samplesFor = null; });
-      AppToast.error(context, 'Không tạo được ảnh xem trước. Hãy thử lại.');
-    }
   }
 
   Future<void> _crop() async {
@@ -907,8 +823,6 @@ class _PageEditorState extends State<_PageEditor> {
     widget.remove(_page);
     if (widget.pages.isEmpty) { Navigator.pop(context); return; }
     setState(() => _index = math.min(_index, widget.pages.length - 1));
-    _samplesFor = null;
-    if (_filters) _loadSamples();
   }
 
   void _setFilter(ScanFilter? filter) { final page = _page; page.filter = filter; _changed(page); }
@@ -926,10 +840,14 @@ class _PageEditorState extends State<_PageEditor> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: light,
-        title: Text(widget.quickNumber == null ? 'Trang ${_index + 1} / ${widget.pages.length}' : 'Trang ${widget.quickNumber}'),
+        titleSpacing: 0,
+        title: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.quickNumber == null ? 'Trang ${_index + 1} / ${widget.pages.length}' : 'Trang ${widget.quickNumber}')),
         actions: [
           _HistoryButtons(history: widget.history, onStep: _step),
-          if (widget.quickNumber != null)
+          if (widget.quickNumber == null)
+            IconButton(tooltip: 'Về danh sách trang', onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.check_circle, color: Colors.lightBlueAccent))
+          else
             TextButton(onPressed: () => Navigator.pop(context, false),
               style: TextButton.styleFrom(foregroundColor: Colors.lightBlueAccent), child: const Text('Chụp tiếp')),
         ],
@@ -937,7 +855,7 @@ class _PageEditorState extends State<_PageEditor> {
       body: PageView.builder(
         controller: _controller,
         itemCount: widget.pages.length,
-        onPageChanged: (i) { _stopCompare(); setState(() => _index = i); if (_filters) _loadSamples(); },
+        onPageChanged: (i) { _stopCompare(); setState(() => _index = i); },
         itemBuilder: (context, i) {
           final p = widget.pages[i];
           return Padding(
@@ -952,11 +870,11 @@ class _PageEditorState extends State<_PageEditor> {
                   : p.preview == null ? const CircularProgressIndicator(color: light)
                   : Stack(alignment: Alignment.center, fit: StackFit.expand, children: [
                       InteractiveViewer(key: p.id, maxScale:5,child:Image.memory(
-                          _comparing == p && _before != null ? _before! : p.preview!, fit:BoxFit.contain, gaplessPlayback:true)),
+                          _comparing == p && _before != null ? _before! : p.preview!, fit:BoxFit.contain, filterQuality: FilterQuality.high, gaplessPlayback:true)),
                       if (_comparing == p) Positioned(top:8,child:IgnorePointer(child:DecoratedBox(
                         decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(16)),
                         child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
-                          child:Text(_before==null ? 'Đang mở ảnh…' : 'Ảnh chưa lọc',style:const TextStyle(color:light))),
+                          child:Text(_before==null ? 'Đang mở ảnh…' : 'Ảnh gốc sau khi cắt',style:const TextStyle(color:light))),
                       ))),
                     ]))),
             ),
@@ -964,62 +882,59 @@ class _PageEditorState extends State<_PageEditor> {
         },
       ),
       bottomNavigationBar: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (!_adjust && (!_filters || MediaQuery.sizeOf(context).height > 500))
+        if (!_adjust)
           ListenableBuilder(listenable: page, builder:(context,_) {
             final warning = _warning(widget.pages, _index);
             return Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-              child: Text(warning?.advice ?? 'Nhấn giữ ảnh để xem trước khi lọc', textAlign: TextAlign.center,
-                style: TextStyle(color: warning==null ? Colors.white70 : Colors.amberAccent,fontSize:13)));
+              child: warning?.label == PageWarning.edge.label
+                ? TextButton.icon(onPressed: _crop, icon: const Icon(Icons.crop, size: 18),
+                    style: TextButton.styleFrom(foregroundColor: Colors.amberAccent),
+                    label: const Text('Chữ sát mép · Kiểm tra khung cắt'))
+                : Text(warning?.advice ?? 'Nhấn giữ để so sánh với ảnh gốc', textAlign: TextAlign.center,
+                    style: TextStyle(color: warning==null ? Colors.white70 : Colors.amberAccent,fontSize:13)));
           }),
-        if (_adjust) Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Column(children: [
+        if (_adjust) ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .36),
+          child: SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal:16), child: Column(children: [
+            Row(children: [
+              Expanded(child: DropdownButton<ScanFilter>(
+                isExpanded: true, dropdownColor: const Color(0xff202124), style: const TextStyle(color: light),
+                value: page.filter ?? widget.documentFilter(),
+                items: [for (final mode in ScanFilter.values)
+                  DropdownMenuItem(value: mode, child: Text(mode.label))],
+                onChanged: _setFilter,
+              )),
+              if (widget.setDocumentFilter != null && widget.pages.length > 1)
+                TextButton(onPressed: () {
+                  widget.setDocumentFilter!(page.filter ?? widget.documentFilter());
+                  setState(() {});
+                  AppToast.success(context, 'Đã áp dụng cho mọi trang.');
+                }, child: const Text('Áp dụng tất cả')),
+            ]),
             _Slider(icon: Icons.light_mode_outlined, label: 'Độ sáng', value: page.brightness,
               onChanged: (v) => setState(() => page.brightness = v), onChangeEnd: (_) => _changed(page)),
             _Slider(icon: Icons.contrast, label: 'Tương phản', value: page.contrast,
               onChanged: (v) => setState(() => page.contrast = v), onChangeEnd: (_) => _changed(page)),
             Align(alignment: Alignment.centerRight, child: TextButton(
               style: TextButton.styleFrom(foregroundColor: light),
-              onPressed: page.brightness == 0 && page.contrast == 0 ? null : () { page..brightness = 0..contrast = 0; _changed(page); },
-              child: const Text('Đặt lại'),
+              onPressed: () {
+                page..brightness = 0..contrast = 0..filter = ScanFilter.auto;
+                _changed(page);
+              },
+              child: const Text('Đặt lại tự động'),
             )),
-          ]),
-        ),
-        if (_filters) SizedBox(
-          height: 128,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            children: [
-              for (final f in ScanFilter.values) _FilterSample(
-                label: f.label,
-                image: _samples[f],
-                selected: (page.filter ?? widget.documentFilter()) == f,
-                onTap: () => _setFilter(f),
-              ),
-              if (widget.setDocumentFilter != null) Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Center(child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(foregroundColor: light, side: const BorderSide(color: Colors.white54)),
-                  onPressed: () { widget.setDocumentFilter!(page.filter ?? widget.documentFilter()); setState(() {}); AppToast.success(context, 'Đã dùng bộ lọc này cho mọi trang.'); },
-                  child: const Text('Dùng cho\nmọi trang', textAlign: TextAlign.center),
-                )),
-              ),
-            ],
-          ),
+          ])),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            _BarButton(icon: Icons.crop, label: 'Cắt', color: light, onTap: _crop),
-            _BarButton(icon: Icons.auto_fix_high_outlined, label: 'Bộ lọc', color: _filters ? Colors.lightBlueAccent : light,
-              onTap: () { setState(() { _filters = !_filters; _adjust = false; }); if (_filters) _loadSamples(); }),
-            _BarButton(icon: Icons.tune, label: 'Chỉnh', color: _adjust ? Colors.lightBlueAccent : light,
-              onTap: () => setState(() { _adjust = !_adjust; _filters = false; })),
-            _BarButton(icon: Icons.rotate_right, label: 'Xoay', color: light, onTap: _rotate),
-            if (widget.quickNumber != null || ScanReviewPage.scannerAvailable) _BarButton(icon: Icons.replay, label: 'Chụp lại', color: light, onTap: _retake),
-            _BarButton(icon: Icons.delete_outline, label: 'Xóa', color: Colors.redAccent, onTap: _delete),
-          ])),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            Expanded(child: _BarButton(icon: Icons.crop, label: 'Cắt', color: light, onTap: _crop)),
+            Expanded(child: _BarButton(icon: Icons.tune, label: 'Chỉnh', color: _adjust ? Colors.lightBlueAccent : light,
+              onTap: () => setState(() { _adjust = !_adjust; }))),
+            Expanded(child: _BarButton(icon: Icons.rotate_right, label: 'Xoay', color: light, onTap: _rotate)),
+            if (widget.quickNumber != null || ScanReviewPage.scannerAvailable) Expanded(child: _BarButton(icon: Icons.replay, label: 'Chụp lại', color: light, onTap: _retake)),
+            Expanded(child: _BarButton(icon: Icons.delete_outline, label: 'Xóa', color: Colors.redAccent, onTap: _delete)),
+          ]),
         ),
       ])),
     );
@@ -1044,45 +959,12 @@ class _Slider extends StatelessWidget {
   ]);
 }
 
-class _FilterSample extends StatelessWidget {
-  final String label;
-  final Uint8List? image;
-  final bool selected;
-  final VoidCallback onTap;
-  const _FilterSample({required this.label, required this.image, required this.selected, required this.onTap});
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.only(right: 10),
-      child: Column(children: [
-        Container(
-          width: 64, height: 84,
-          decoration: BoxDecoration(
-            color: Colors.white10,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: selected ? Colors.lightBlueAccent : Colors.transparent, width: 2),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: image == null
-              ? const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)))
-              : Image.memory(image!, fit: BoxFit.cover, gaplessPlayback: true),
-        ),
-        const SizedBox(height: 4),
-        Text(label, style: TextStyle(color: selected ? Colors.lightBlueAccent : Colors.white, fontSize: 12)),
-      ]),
-    ),
-  );
-}
-
 /// The photo as taken, the page's turns applied, with the paper's four corners to drag (and its edges, which move two
 /// corners); a loupe shows the corner under the finger. Returns the corners as [ScanPageEdit.corners], an empty list for
 /// the whole photo, or null when cancelled.
 class _CropPage extends StatefulWidget {
   final _Page page;
-  /// The label of the button that keeps the crop.
-  final String next;
-  const _CropPage({required this.page, this.next = 'Xong'});
+  const _CropPage({required this.page});
   @override
   State<_CropPage> createState() => _CropPageState();
 }
@@ -1217,7 +1099,7 @@ class _CropPageState extends State<_CropPage> {
           Expanded(child: _BarButton(icon: Icons.close, label: 'Hủy', color: light, onTap: () => Navigator.pop(context))),
           Expanded(child: _BarButton(icon: Icons.document_scanner_outlined, label: _finding ? 'Đang tìm…' : 'Tự động', color: light, onTap: _finding ? null : _autoDetect)),
           Expanded(child: _BarButton(icon: Icons.fullscreen, label: 'Toàn ảnh', color: light, onTap: () => setState(() => _corners = _fromPhoto(_full)))),
-          Expanded(child: _BarButton(icon: Icons.check, label: widget.next, color: Colors.lightBlueAccent, onTap: _image == null || _finding || !validCrop(_corners) ? null : () => Navigator.pop(context, _result()))),
+          Expanded(child: _BarButton(icon: Icons.check, label: 'Xong', color: Colors.lightBlueAccent, onTap: _image == null || _finding || !validCrop(_corners) ? null : () => Navigator.pop(context, _result()))),
         ]),
       )),
     );

@@ -59,7 +59,7 @@ void main() {
       expect(find.text('Bộ lọc'), findsNothing);
       await tester.tap(find.byType(Image).first);
       await tester.pumpAndSettle();
-      for(final action in ['Cắt','Chỉnh','Xoay','Chụp lại','Xóa']){
+      for(final action in ['Cắt','Chỉnh','Xoay trái','Xoay phải','Chụp lại','Xóa']){
         expect(find.text(action).hitTestable(), findsOneWidget);
       }
       await tester.tap(find.text('Chỉnh'));

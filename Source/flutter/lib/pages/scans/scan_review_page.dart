@@ -15,6 +15,7 @@ import '../../utils/scan_filters.dart';
 import '../../utils/scan_quality.dart';
 import '../../utils/scan_pdf_builder.dart';
 import 'document_camera_page.dart';
+import 'scan_camera_controls.dart';
 
 // The scan flow of document scanner apps: the camera finds the paper's edges and takes the pages, the pages come up as a
 // document, each page can be cropped by its four corners, given a filter, turned, retaken or deleted, the pages can be put
@@ -290,7 +291,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   ScanFilter _filterOf(_Page page) => page.filter ?? _filter;
 
   Future<ScanPageEdit> _edit(_Page page, {required int maxSide, required int quality}) async =>
-      ScanPageEdit(await page.source.read(), corners: page.corners, turns: page.turns, filter: _filterOf(page), maxSide: maxSide, quality: quality,
+      ScanPageEdit(await page.source.read(), orientationResolved: true, corners: page.corners, turns: page.turns, filter: _filterOf(page), maxSide: maxSide, quality: quality,
           brightness: page.brightness, contrast: page.contrast);
 
   // Bound full-resolution decodes when importing a batch or changing every
@@ -350,9 +351,9 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         try {
           final bytes = await f.readAsBytes();
           if (bytes.isEmpty) throw const FormatException();
-          final corners = await findPaperInPhoto(bytes);
+          final result = await inspectNewPhoto(bytes);
           if (!mounted) return;
-          pages.add(CapturedPage(bytes, corners));
+          pages.add(CapturedPage(bytes, result.corners, turns: result.turns));
           // Persist each new source before opening the next file. A canceled
           // import can then resume from the last committed page.
           if (_store != null) await _persist(_draft(pages), editing: true);
@@ -685,7 +686,7 @@ Future<CameraEdit> editCameraPage(BuildContext context, CapturedPage input, int 
   ScanDraft state() => ScanDraft('', ScanPageSize.fit, defaultFilter, [page.captured]);
   history.start(state());
   Future<ScanPageEdit> edit(_Page p, {required int maxSide, required int quality}) async =>
-      ScanPageEdit(await p.source.read(), corners: p.corners, turns: p.turns, filter: p.filter ?? defaultFilter,
+      ScanPageEdit(await p.source.read(), orientationResolved: true, corners: p.corners, turns: p.turns, filter: p.filter ?? defaultFilter,
           maxSide: maxSide, quality: quality, brightness: p.brightness, contrast: p.contrast);
   Future<void> refresh(_Page p) async {
     history.record(state());
@@ -800,14 +801,18 @@ class _PageEditorState extends State<_PageEditor> {
     _changed(page);
   }
 
-  void _rotate() { final page = _page; page.turns = (page.turns + 1) % 4; _changed(page); }
+  void _rotate(int turns) {
+    final page = _page;
+    page.turns = (page.turns + turns) % 4;
+    _changed(page);
+  }
 
   Future<void> _retake() async {
     final page = _page;
     if (widget.quickNumber != null) { Navigator.pop(context, true); return; }
     final result = await ScanReviewPage.capture(context, pages: 1);
     if (result == null || !mounted) return;
-    page..source = result.pages.first.photo..corners = result.pages.first.corners..turns = 0;
+    page..source = result.pages.first.photo..corners = result.pages.first.corners..turns = result.pages.first.turns;
     _changed(page);
   }
 
@@ -846,10 +851,10 @@ class _PageEditorState extends State<_PageEditor> {
           _HistoryButtons(history: widget.history, onStep: _step),
           if (widget.quickNumber == null)
             IconButton(tooltip: 'Về danh sách trang', onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.check_circle, color: Colors.lightBlueAccent))
+              icon: const Icon(Icons.check_circle, color: scanAccent))
           else
             TextButton(onPressed: () => Navigator.pop(context, false),
-              style: TextButton.styleFrom(foregroundColor: Colors.lightBlueAccent), child: const Text('Chụp tiếp')),
+              style: TextButton.styleFrom(foregroundColor: scanAccent), child: const Text('Chụp tiếp')),
         ],
       ),
       body: PageView.builder(
@@ -882,6 +887,25 @@ class _PageEditorState extends State<_PageEditor> {
         },
       ),
       bottomNavigationBar: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (!_adjust && widget.pages.length > 1 && MediaQuery.sizeOf(context).height >= 620)
+          SizedBox(height: 56, child: Center(child: ListView.separated(
+            shrinkWrap: true, scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: widget.pages.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final item = widget.pages[i];
+              return Semantics(button: true, selected: i == _index, label: 'Đến trang ${i + 1}',
+                child: GestureDetector(onTap: () => _controller.jumpToPage(i),
+                  child: Container(width: 44, clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: i == _index ? scanAccent : Colors.white38, width: 2)),
+                    child: ListenableBuilder(listenable: item, builder: (context, _) => item.preview == null
+                      ? Center(child: Text('${i+1}', style: const TextStyle(color: light)))
+                      : Image.memory(item.preview!, fit: BoxFit.cover, cacheWidth: 120)),
+                  )));
+            },
+          ))),
         if (!_adjust)
           ListenableBuilder(listenable: page, builder:(context,_) {
             final warning = _warning(widget.pages, _index);
@@ -929,9 +953,10 @@ class _PageEditorState extends State<_PageEditor> {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
             Expanded(child: _BarButton(icon: Icons.crop, label: 'Cắt', color: light, onTap: _crop)),
-            Expanded(child: _BarButton(icon: Icons.tune, label: 'Chỉnh', color: _adjust ? Colors.lightBlueAccent : light,
+            Expanded(child: _BarButton(icon: Icons.tune, label: 'Chỉnh', color: _adjust ? scanAccent : light,
               onTap: () => setState(() { _adjust = !_adjust; }))),
-            Expanded(child: _BarButton(icon: Icons.rotate_right, label: 'Xoay', color: light, onTap: _rotate)),
+            Expanded(child: _BarButton(icon: Icons.rotate_left, label: 'Xoay trái', color: light, onTap: () => _rotate(-1))),
+            Expanded(child: _BarButton(icon: Icons.rotate_right, label: 'Xoay phải', color: light, onTap: () => _rotate(1))),
             if (widget.quickNumber != null || ScanReviewPage.scannerAvailable) Expanded(child: _BarButton(icon: Icons.replay, label: 'Chụp lại', color: light, onTap: _retake)),
             Expanded(child: _BarButton(icon: Icons.delete_outline, label: 'Xóa', color: Colors.redAccent, onTap: _delete)),
           ]),
@@ -954,7 +979,7 @@ class _Slider extends StatelessWidget {
     const SizedBox(width: 8),
     SizedBox(width: 82, child: Text(label, style: const TextStyle(color: Colors.white))),
     Expanded(child: Slider(value: value, min: -1, max: 1, divisions: 40, label: (value * 100).round().toString(),
-      activeColor: Colors.lightBlueAccent, onChanged: onChanged, onChangeEnd: onChangeEnd)),
+      activeColor: scanAccent, onChanged: onChanged, onChangeEnd: onChangeEnd)),
     SizedBox(width: 36, child: Text('${(value * 100).round()}', textAlign: TextAlign.right, style: const TextStyle(color: Colors.white70))),
   ]);
 }
@@ -1004,7 +1029,7 @@ class _CropPageState extends State<_CropPage> {
   Future<void> _autoDetect() async {
     setState(() => _finding = true);
     try {
-      final found = await findPaperInPhoto(await widget.page.source.read());
+      final found = await findPaperInPhoto(await widget.page.source.read(), turns: _turns);
       if (!mounted) return;
       if (found != null && validCrop(_fromPhoto(found))) {
         setState(() => _corners = _fromPhoto(found));
@@ -1077,7 +1102,7 @@ class _CropPageState extends State<_CropPage> {
                       color: Colors.white.withValues(alpha: 0.25),
                       shape: corner ? BoxShape.circle : BoxShape.rectangle,
                       borderRadius: corner ? null : BorderRadius.circular(4),
-                      border: Border.all(color: Colors.lightBlueAccent, width: 2.5),
+                      border: Border.all(color: scanAccent, width: 2.5),
                     ),
                   )),
                 ),
@@ -1099,7 +1124,7 @@ class _CropPageState extends State<_CropPage> {
           Expanded(child: _BarButton(icon: Icons.close, label: 'Hủy', color: light, onTap: () => Navigator.pop(context))),
           Expanded(child: _BarButton(icon: Icons.document_scanner_outlined, label: _finding ? 'Đang tìm…' : 'Tự động', color: light, onTap: _finding ? null : _autoDetect)),
           Expanded(child: _BarButton(icon: Icons.fullscreen, label: 'Toàn ảnh', color: light, onTap: () => setState(() => _corners = _fromPhoto(_full)))),
-          Expanded(child: _BarButton(icon: Icons.check, label: 'Xong', color: Colors.lightBlueAccent, onTap: _image == null || _finding || !validCrop(_corners) ? null : () => Navigator.pop(context, _result()))),
+          Expanded(child: _BarButton(icon: Icons.check, label: 'Xong', color: scanAccent, onTap: _image == null || _finding || !validCrop(_corners) ? null : () => Navigator.pop(context, _result()))),
         ]),
       )),
     );
@@ -1116,7 +1141,7 @@ class _CropPainter extends CustomPainter {
     final outside = Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), paper);
     canvas.drawPath(outside, Paint()..color = Colors.black.withValues(alpha: 0.55));
     canvas.drawPath(paper, Paint()
-      ..color = Colors.lightBlueAccent
+      ..color = scanAccent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2);
   }

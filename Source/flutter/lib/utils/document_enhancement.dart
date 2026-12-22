@@ -41,7 +41,9 @@ class _Paper {
     }
     whites.sort();
     // Bound the correction inside solid lettering, stamps and dark logos.
-    final floor = math.max(52.0, whites[whites.length * 9 ~/ 10] * .43);
+    // A small bright lamp outside the sheet must not set the minimum
+    // illumination for the whole page.
+    final floor = math.max(44.0, whites[whites.length * 3 ~/ 4] * .37);
     for (int k = 0; k < grid.rgb.length; k += 3) {
       // A dark tile is not a reliable estimate of the local illuminant.
       // Use neutral paper here so black ink does not acquire a colour cast.
@@ -102,10 +104,13 @@ img.Image enhanceDocument(img.Image input) {
       // Account for one-sided light changes at the edge of a phone shadow.
       // A dark stroke has lighter paper on BOTH sides, unlike a cast shadow.
       double detail = 0;
-      if (x > 1 && y > 1 && x < w - 2 && y < h - 2) {
+      if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
         final j = i + 1;
-        final horizontal = math.min(data[j - 6], data[j + 6]);
-        final vertical = math.min(data[j - w * 6], data[j + w * 6]);
+        // Near a crop boundary use the closest symmetric pair available.
+        final dx = x == 1 || x == w - 2 ? 3 : 6;
+        final dy = (y == 1 || y == h - 2 ? 3 : 6) * w;
+        final horizontal = math.min(data[j - dx], data[j + dx]);
+        final vertical = math.min(data[j - dy], data[j + dy]);
         detail = ((math.max(horizontal, vertical) - data[j]) / pg).clamp(
           0.0,
           .25,
@@ -129,12 +134,45 @@ img.Image enhanceDocument(img.Image input) {
           ink *= detail / .04;
         }
       }
-      // A continuous tone curve preserves low-contrast type and pencil.
-      final density = (ink - .018 + .46 * math.max(0.0, detail - .02)).clamp(
-        0.0,
-        1.0,
-      );
-      final gray = 255 * (1 - density) / (1 + 3.6 * density);
+      // Reinforce connected strokes while isolating sensor grain. A
+      // neutral pixel must already contain some ink: don't grow black
+      // halos into the white gap between a letter and its accent.
+      var support = 0.0;
+      if (ink > .015 &&
+          ink < .65 &&
+          chroma < .12 &&
+          x > 0 &&
+          x < w - 1 &&
+          y > 0 &&
+          y < h - 1) {
+        final j = i + 1;
+        final up = j - w * 3, down = j + w * 3;
+        final horizontal = math.max(data[j - 3], data[j + 3]);
+        final vertical = math.max(data[up], data[down]);
+        final diag1 = math.max(data[up - 3], data[down + 3]);
+        final diag2 = math.max(data[up + 3], data[down - 3]);
+        final adjacent = math.min(
+          math.min(horizontal, vertical),
+          math.min(diag1, diag2),
+        );
+        support = ((1 - adjacent / pg - .035) * 7).clamp(0.0, 1.0);
+        // Two close strokes can fall inside the wider two-pixel sample.
+        // Check the immediate gap too, but only for connected ink.
+        final across = math.max(
+          math.min(data[up], data[down]),
+          math.min(data[j - 3], data[j + 3]),
+        );
+        detail = math.max(
+          detail,
+          support * ((across - data[j]) / pg).clamp(0.0, .25),
+        );
+      }
+      final weak = (1 - ink * 6).clamp(0.0, 1.0) * (1 - support);
+      final density =
+          ((ink - .018 - .040 * weak + .40 * math.max(0.0, detail - .02)) *
+                  (1 + .55 * support))
+              .clamp(0.0, 1.0);
+      final gray = 255 * (1 - density) / (1 + 4.25 * density);
       final colorWeight = ((chroma - .045) / .12).clamp(0.0, 1.0);
       if (colorWeight == 0) {
         out[i] = out[i + 1] = out[i + 2] = gray.round();
@@ -151,6 +189,7 @@ img.Image enhanceDocument(img.Image input) {
       }
     }
   }
+  _refinePrint(out, w, h);
   return img.Image.fromBytes(
     width: w,
     height: h,
@@ -158,4 +197,80 @@ img.Image enhanceDocument(img.Image input) {
     numChannels: 3,
     order: img.ChannelOrder.rgb,
   );
+}
+
+/// Separate the soft edges of print from grey grain left after white balance.
+/// sum(ink²) / sum(ink) estimates the local stroke density without including
+/// blank paper in the average. Use a sliding box so even a full-resolution
+/// export needs only a few rows of scratch space.
+void _refinePrint(Uint8List rgb, int w, int h) {
+  final radius = (math.max(w, h) ~/ 140).clamp(6, 20);
+  final span = radius * 2 + 1;
+  final history = Uint8List(w * span);
+  final sums = Int32List(w), squares = Int32List(w);
+  for (int y = -radius; y < h; y++) {
+    final next = y + radius;
+    final slot = (next % span) * w;
+    for (int x = 0; x < w; x++) {
+      final old = history[slot + x];
+      final ink = next < h ? 255 - rgb[(next * w + x) * 3 + 1] : 0;
+      history[slot + x] = ink;
+      sums[x] += ink - old;
+      squares[x] += ink * ink - old * old;
+    }
+    if (y < 0) continue;
+    final center = y % span * w;
+    final above = (y + span - 1) % span * w;
+    final below = (y + 1) % span * w;
+    int sum = 0, square = 0;
+    for (int x = -radius; x < w; x++) {
+      final left = x - radius - 1, right = x + radius;
+      if (right < w) {
+        sum += sums[right];
+        square += squares[right];
+      }
+      if (left >= 0) {
+        sum -= sums[left];
+        square -= squares[left];
+      }
+      if (x < 0 || sum == 0) continue;
+      final i = (y * w + x) * 3;
+      final g = rgb[i + 1];
+      if (g == 255 || g == 0) continue;
+      // Keep colour in ballpoint ink, stamps and highlights.
+      final tint = math.max((rgb[i] - g).abs(), (rgb[i + 2] - g).abs());
+      if (tint >= 16) continue;
+      final stroke = (square / sum).clamp(95.0, 225.0);
+      // Average part of the edge before the tone curve. Keep clean white
+      // gaps open, even with a black stroke on either side of them.
+      final original = 255 - g;
+      var ink = original.toDouble();
+      int support = 0;
+      if (x > 0 && x + 1 < w && y > 0 && y + 1 < h) {
+        final l = history[center + x - 1], r = history[center + x + 1];
+        final u = history[above + x], d = history[below + x];
+        // A small dark dot may be the only mark in a neighbourhood.
+        // Smooth soft grey edges more than the centre of a printed dot.
+        final smoothing = .36 - .26 * ((original - 120) / 68).clamp(0.0, 1.0);
+        ink += ((l + r + u + d) * .25 - ink) * smoothing;
+        // A faint pencil line beside bold print can be lighter than the
+        // local threshold. Look for continuity through the centre pixel.
+        support = math.max(
+          math.max(math.min(l, r), math.min(u, d)),
+          math.max(
+            math.min(history[above + x - 1], history[below + x + 1]),
+            math.min(history[above + x + 1], history[below + x - 1]),
+          ),
+        );
+      }
+      final amount = ((ink - .33 * stroke) / (.79 * stroke)).clamp(0.0, 1.0);
+      final connected = math.min(original, support);
+      final floor = connected * ((connected - 12) / 28).clamp(0.0, 1.0);
+      final target = math.max(floor, 255 * amount * amount * (3 - 2 * amount));
+      final delta = ((original - target) * .77 * (1 - tint / 16)).round();
+      for (int c = 0; c < 3; c++) {
+        rgb[i + c] = (rgb[i + c] + delta).clamp(0, 255);
+      }
+    }
+  }
 }

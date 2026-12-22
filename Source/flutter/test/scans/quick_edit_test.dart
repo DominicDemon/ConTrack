@@ -94,7 +94,8 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(find.text('Trang 3'), findsOneWidget);
-        await tester.tap(find.text('Xoay'));
+        final turnLeft = action == 'Chụp lại';
+        await tester.tap(find.text(turnLeft ? 'Xoay trái' : 'Xoay phải'));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 500)),
         );
@@ -108,7 +109,7 @@ void main() {
           expect(result!.page, isNull);
         } else {
           expect(result!.retake, action == 'Chụp lại');
-          expect(result!.page!.turns, 1);
+          expect(result!.page!.turns, turnLeft ? 3 : 1);
           expect(result!.page!.filter, ScanFilter.soft);
           expect(identical(await result!.page!.photo.read(), original), isTrue);
         }

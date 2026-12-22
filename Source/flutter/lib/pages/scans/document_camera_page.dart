@@ -6,8 +6,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'scan_overlays.dart';
+import 'scan_camera_controls.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../utils/reading_orientation.dart';
 import '../../utils/paper_cv.dart';
 import '../../utils/paper_detector.dart';
 import '../../utils/scan_capture.dart';
@@ -36,9 +38,24 @@ class CameraResult {
 }
 
 /// Finds the paper in a photo (upright as it shows), on a small copy decoded by the platform.
-Future<List<double>?> findPaperInPhoto(Uint8List bytes, {ValueChanged<Uint8List>? thumbnail}) async {
+Future<List<double>?> findPaperInPhoto(
+  Uint8List bytes, {
+  int turns = 0,
+  ValueChanged<Uint8List>? thumbnail,
+}) async {
   try {
-    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 360);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (w, h) {
+        final width = turns.isOdd ? h : w;
+        final scale = math.min(360 / width, 900 / math.max(w, h));
+        return ui.TargetImageSize(
+          width: math.max(1, (w * scale).round()),
+          height: math.max(1, (h * scale).round()),
+        );
+      },
+    );
     final frame = await codec.getNextFrame().whenComplete(codec.dispose);
     final image = frame.image;
     final width = image.width, height = image.height;
@@ -53,11 +70,64 @@ Future<List<double>?> findPaperInPhoto(Uint8List bytes, {ValueChanged<Uint8List>
       image.dispose();
     }
     if (data == null) return null;
-    return await compute(findPaper, grayFromRgba(data.buffer.asUint8List(), width, height));
+    return await compute(findOrientedPaper, (
+      grayFromRgba(data.buffer.asUint8List(), width, height),
+      turns,
+    ));
   } catch (_) {
     return null;
   }
 }
+
+/// Estimate the reading direction only when a new photo enters the editor.
+/// The stored turns are subsequently shared by crop, undo, preview and PDF.
+Future<({List<double>? corners, int turns})> inspectNewPhoto(
+  Uint8List bytes, {
+  ValueChanged<Uint8List>? thumbnail,
+}) async {
+  var turns = 0;
+  try {
+    // Use the platform decoder's upright pixels, as for corner detection.
+    // Bound the longer side, including wide landscape and panoramic imports.
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (w, h) {
+        if (math.max(w, h) <= 1280) return const ui.TargetImageSize();
+        return w >= h
+            ? const ui.TargetImageSize(width: 1280)
+            : const ui.TargetImageSize(height: 1280);
+      },
+    );
+    final image = (await codec.getNextFrame().whenComplete(codec.dispose))
+        .image;
+    final w = image.width, h = image.height;
+    ByteData? data;
+    try {
+      data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    } finally {
+      image.dispose();
+    }
+    if (data != null) {
+      turns = await compute(_readOrientation, (
+        data.buffer.asUint8List(),
+        w,
+        h,
+      ));
+    }
+  } catch (_) {
+    // If direction cannot be determined, still keep the original and crop.
+  }
+  final corners = await findPaperInPhoto(
+    bytes,
+    turns: turns,
+    thumbnail: thumbnail,
+  );
+  return (corners: corners, turns: turns);
+}
+
+int _readOrientation((Uint8List, int, int) input) =>
+    readingTurns(grayFromRgba(input.$1, input.$2, input.$3));
 
 enum _Flash { off, auto, on }
 
@@ -67,14 +137,15 @@ class _Shot {
   Uint8List? small;
   List<double>? corners;
   final List<double>? ink;
+  int turns = 0;
   CameraEdit? edit;
-  CapturedPage get page => edit?.page ?? CapturedPage.fromPhoto(photo, corners);
+  CapturedPage get page => edit?.page ?? CapturedPage.fromPhoto(photo, corners, turns: turns);
   Uint8List? get thumbnail => edit?.thumbnail ?? small;
   _Shot(Uint8List bytes, [this.corners, this.ink]) : photo = ScanPhoto(bytes);
   Widget tile(int width) {
     final data = thumbnail;
     return data == null ? const Center(child: Icon(Icons.description_outlined,color: Colors.white70)) :
-        Image.memory(data, fit: BoxFit.cover, cacheWidth: width, gaplessPlayback: true);
+        RotatedBox(quarterTurns: edit?.thumbnail == null ? turns : 0, child: Image.memory(data, fit: BoxFit.cover, cacheWidth: width, gaplessPlayback: true));
   }
 }
 
@@ -338,14 +409,18 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       }
       // The corners are found again on the photo itself, which is sharper than the preview.
       _snapshot();
-      final finding = findPaperInPhoto(bytes, thumbnail: (small) {
+      final finding = inspectNewPhoto(bytes, thumbnail: (small) {
         if (mounted && !_leaving && _pages.contains(shot)) {
           setState(() => shot.small = small);
           _animateShot(shot);
         }
-      }).then((corners) {
-        shot.corners = corners;
-        if (corners != null && _pages.contains(shot)) _snapshot();
+      }).then((result) {
+        if (!mounted || !_pages.contains(shot)) return;
+        setState(() {
+          shot.corners = result.corners;
+          shot.turns = result.turns;
+        });
+        _snapshot();
       });
       _pending.add(finding);
       finding.whenComplete(() => _pending.remove(finding));
@@ -417,10 +492,14 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     }
   }
 
-  Future<void> _import() async {
+  Future<void> _import({required bool fromGallery}) async {
     setState(() { _shooting = true; _resetCapture(); });
     try {
-      final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png']);
+      final picked = await FilePicker.pickFiles(
+        type: fromGallery ? FileType.image : FileType.custom,
+        allowedExtensions: fromGallery ? null : const ['jpg', 'jpeg', 'png'],
+        compressionQuality: fromGallery && defaultTargetPlatform == TargetPlatform.iOS ? 100 : 0,
+      );
       if (picked.isEmpty || !mounted) return;
       final remaining = widget.maxPages - _pages.length;
       if (picked.length > remaining) {
@@ -430,12 +509,16 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       for (final f in picked) {
         final bytes = await f.readAsBytes();
         final shot = _Shot(bytes);
-        shot.corners = await findPaperInPhoto(bytes, thumbnail: (small) => shot.small = small);
+        final result = await inspectNewPhoto(bytes, thumbnail: (small) => shot.small = small);
+        shot.corners = result.corners;
+        shot.turns = result.turns;
         if (!mounted) return;
         _pages.add(shot);
         _snapshot();
       }
       if (_single || _pages.length >= widget.maxPages) await _done();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Không thể mở ảnh. Hãy chọn ảnh JPG hoặc PNG.')));
     } finally {
       if (mounted && !_leaving) setState(() => _shooting = false);
     }
@@ -560,36 +643,16 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
             CaptureHint.steady => _autoShot ? 'Giữ yên máy…' : 'Đã thấy giấy, bấm chụp',
             CaptureHint.ready => 'Đang chụp…',
           });
-    final outline = switch (_hint) {
-      CaptureHint.glare || CaptureHint.dark || CaptureHint.blurred || CaptureHint.clipped || CaptureHint.distant => Colors.redAccent,
-      CaptureHint.duplicate => Colors.lightBlueAccent,
-      CaptureHint.ready => Colors.greenAccent,
-      _ => _autoShot ? Color.lerp(Colors.amber, Colors.greenAccent, _gate.progress)! : Colors.greenAccent,
-    };
+    final busy = _shooting || _paused || _leaving;
+    final progress = _autoShot && _paper != null ? _gate.progress : 0.0;
     return PopScope<CameraResult>(
       canPop: _pages.isEmpty && !_shooting && !_paused,
       onPopInvokedWithResult: (popped, _) { if (!popped) _close(); },
       child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(child: Stack(key: _overlayKey, fit: StackFit.expand, children: [
-        Column(children: [
-        // Top: close, flash, automatic shot, one or many pages.
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          child: Row(children: [
-            IconButton(tooltip: 'Đóng', color: Colors.white, onPressed: _close, icon: const Icon(Icons.close)),
-            IconButton(
-              tooltip: switch (_flash) { _Flash.off => 'Đèn flash: tắt', _Flash.auto => 'Đèn flash: tự động', _Flash.on => 'Đèn flash: bật' },
-              color: _flash == _Flash.off ? Colors.white : Colors.amberAccent,
-              onPressed: _cycleFlash,
-              icon: Icon(switch (_flash) { _Flash.off => Icons.flash_off, _Flash.auto => Icons.flash_auto, _Flash.on => Icons.flash_on }),
-            ),
-            Flexible(child: _TopToggle(label: _autoShot ? 'Tự chụp' : 'Thủ công', active: _autoShot, onTap: () { setState(() { _autoShot = !_autoShot; _resetCapture(); }); _saveSettings(); })),
-            if (widget.maxPages > 1 && !_retaking) Flexible(child: _TopToggle(label: _many ? 'Nhiều trang' : 'Một trang', active: _many, onTap: () { setState(() => _many = !_many); _saveSettings(); })),
-          ]),
-        ),
-        // The preview with the paper outlined.
-        Expanded(child: Center(child: camera == null || !camera.value.isInitialized
+        ScanCameraControls(
+          preview: camera == null || !camera.value.isInitialized
             ? Padding(padding: const EdgeInsets.all(24), child: Text(hint, maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)))
             : AspectRatio(
                 aspectRatio: 1 / camera.value.aspectRatio,
@@ -600,14 +663,14 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                   onScaleUpdate: (d) { if (d.pointerCount > 1) _setZoom(_zoomAtStart * d.scale); },
                   child: Stack(fit: StackFit.expand, children: [
                     CameraPreview(camera),
-                    IgnorePointer(child: CustomPaint(painter: _PaperPainter(_paper, outline))),
+                    IgnorePointer(child: CustomPaint(painter: ScanPaperPainter(_paper, progress))),
                     if (_focus != null) Positioned(
                       left: _focus!.dx * box.maxWidth - 32, top: _focus!.dy * box.maxHeight - 32,
                       child: IgnorePointer(child: Container(width: 64, height: 64,
                         decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.amberAccent, width: 2)))),
                     ),
                     if (_zoom > _minZoom + 0.05) Positioned(
-                      bottom: 12, left: 0, right: 0,
+                      top: 12, left: 0, right: 0,
                       child: Center(child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
@@ -617,75 +680,29 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                     if (_flashOverlay) const ColoredBox(color: Colors.white70),
                   ]),
                 )),
-              ))),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 150),
-            child: DecoratedBox(
-              key: ValueKey(hint),
-              decoration: BoxDecoration(color: outline.withValues(alpha: .14), borderRadius: BorderRadius.circular(18)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(switch (_hint) {
-                    CaptureHint.glare => Icons.wb_sunny_outlined,
-                    CaptureHint.dark => Icons.flash_on_outlined,
-                    CaptureHint.blurred => Icons.center_focus_strong,
-                    CaptureHint.duplicate => Icons.check_circle_outline,
-                    _ => Icons.document_scanner_outlined,
-                  }, size: 17, color: outline),
-                  const SizedBox(width: 8),
-                  Flexible(child: Text(hint, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13))),
-                ]),
               ),
-            ),
+          hint: camera == null || !camera.value.isInitialized ? null : hint,
+          flash: IconButton(
+            tooltip: switch (_flash) { _Flash.off => 'Đèn flash: tắt', _Flash.auto => 'Đèn flash: tự động', _Flash.on => 'Đèn flash: bật' },
+            color: _flash == _Flash.off ? Colors.white : scanAccent,
+            onPressed: busy ? null : _cycleFlash,
+            icon: Icon(switch (_flash) { _Flash.off => Icons.flash_off, _Flash.auto => Icons.flash_auto, _Flash.on => Icons.flash_on }),
           ),
-        ),
-        if (_pages.isNotEmpty && widget.editor != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              Expanded(child: Text(_retaking ? 'Chụp lại trang ${_pages.length}' : 'Trang ${_pages.length}',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
-              if (_retaking)
-                TextButton(onPressed: _shooting ? null : _cancelRetake, child: const Text('Giữ ảnh cũ'))
-              else ...[
-                TextButton.icon(
-                  onPressed: _shooting || _paused ? null : _quickEdit,
-                  style: TextButton.styleFrom(foregroundColor: Colors.lightBlueAccent),
-                  icon: const Icon(Icons.tune, size: 18), label: const Text('Sửa nhanh')),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _shooting || _paused ? null : _done, child: const Text('Xong')),
-              ],
-            ]),
+          thumbnail: _pages.isEmpty ? null : Container(
+            key: _thumbnailKey,
+            decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(5)),
+            clipBehavior: Clip.antiAlias,
+            child: _pages.last.tile(160),
           ),
-        // Bottom: import, shutter, pages taken.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-          child: Row(children: [
-            SizedBox(width: 64, child: IconButton(tooltip: 'Nhập ảnh', color: Colors.white, iconSize: 30, onPressed: _shooting || _paused || _retaking ? null : _import, icon: const Icon(Icons.photo_library_outlined))),
-            Expanded(child: Center(child: _Shutter(
-              progress: _autoShot && _paper != null ? _gate.progress : 0,
-              busy: _shooting,
-              onTap: camera == null || _shooting ? null : _shoot,
-            ))),
-            SizedBox(width: 64, child: _pages.isEmpty ? null : GestureDetector(
-              onTap: _shooting || _paused || _retaking ? null : _review,
-              child: Stack(clipBehavior: Clip.none, children: [
-                Container(
-                  key: _thumbnailKey, width: 52, height: 68,
-                  decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(4)),
-                  clipBehavior: Clip.antiAlias,
-                  child: _pages.last.tile(160),
-                ),
-                Positioned(right: -6, top: -6, child: CircleAvatar(radius: 12, backgroundColor: Colors.lightBlueAccent,
-                    child: Text('${_pages.length}', style: const TextStyle(fontSize: 12, color: Colors.black, fontWeight: FontWeight.w700)))),
-              ]),
-            )),
-          ]),
+          auto: _autoShot, many: _many, busy: busy, retaking: _retaking,
+          count: _pages.length, progress: progress,
+          onAuto: () { setState(() { _autoShot = !_autoShot; _resetCapture(); }); _saveSettings(); },
+          onMany: widget.maxPages <= 1 || _retaking ? null : () { setState(() => _many = !_many); _saveSettings(); },
+          onShoot: camera == null || !camera.value.isInitialized ? null : _shoot,
+          onPhotos: () => _import(fromGallery: true), onFiles: () => _import(fromGallery: false),
+          onReview: _review, onClose: _close, onDone: _done,
+          onEdit: widget.editor == null ? null : _quickEdit,
         ),
-        ]),
         if (_flight case final flight?) ScanFlight(
           key: ObjectKey(flight.image), thumbnail: flight.image, destination: flight.target,
           onEnd: () { if (mounted && _flight == flight) setState(() => _flight = null); },
@@ -693,77 +710,4 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       ])),
     ));
   }
-}
-
-class _TopToggle extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  const _TopToggle({required this.label, required this.active, required this.onTap});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 4),
-    child: Material(
-      color: active ? Colors.lightBlueAccent.withValues(alpha: 0.25) : Colors.white12,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: TextStyle(color: active ? Colors.lightBlueAccent : Colors.white, fontSize: 13)))),
-      ),
-    ),
-  );
-}
-
-/// The shutter: a white ring whose edge fills as the paper holds still before the automatic shot.
-class _Shutter extends StatelessWidget {
-  final double progress;
-  final bool busy;
-  final VoidCallback? onTap;
-  const _Shutter({required this.progress, required this.busy, this.onTap});
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: SizedBox(width: 78, height: 78, child: Stack(alignment: Alignment.center, children: [
-      Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4))),
-      if (progress > 0) TweenAnimationBuilder<double>(
-        duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 120),
-        tween: Tween(begin: 0, end: progress),
-        builder: (context, value, _) => SizedBox(width: 78, height: 78, child: CircularProgressIndicator(
-          semanticsLabel: 'Giữ yên để tự chụp', value: value, strokeWidth: 4, color: Colors.lightBlueAccent)),
-      ),
-      Container(width: 60, height: 60, decoration: BoxDecoration(shape: BoxShape.circle, color: busy ? Colors.white38 : Colors.white)),
-    ])),
-  );
-}
-
-/// The paper outlined on the preview; the outline turns green as the automatic shot gets ready.
-class _PaperPainter extends CustomPainter {
-  final List<Offset>? paper;
-  final Color color;
-  _PaperPainter(this.paper, this.color);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = paper;
-    if (p == null) return;
-    final corners = [for (final o in p) Offset(o.dx * size.width, o.dy * size.height)];
-    final path = Path()..addPolygon(corners, true);
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.10));
-    final marker = Paint()..color = color..strokeWidth = 4..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 4; i++) {
-      for (final neighbour in [corners[(i+1)%4], corners[(i+3)%4]]) {
-        final edge = neighbour - corners[i];
-        if (edge.distance < 1) continue;
-        canvas.drawLine(corners[i], corners[i] + edge * math.min(.2, 22 / edge.distance), marker);
-      }
-    }
-    canvas.drawPath(path, Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeJoin = StrokeJoin.round);
-  }
-  @override
-  bool shouldRepaint(_PaperPainter old) => old.paper != paper || old.color != color;
 }

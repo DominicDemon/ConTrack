@@ -6,6 +6,23 @@ import 'package:image/image.dart' as img;
 
 void main() {
   test(
+    'Boost fine strokes without filling the paper gap under a diacritic',
+    () {
+      final src = img.Image(width: 100, height: 130);
+      img.fill(src, color: img.ColorRgb8(205, 190, 173));
+      for (int x = 30; x < 60; x++) {
+        src.setPixelRgb(x, 60, 154, 143, 130);
+        src.setPixelRgb(x, 62, 154, 143, 130);
+      }
+      src.setPixelRgb(70, 92, 197, 182, 166);
+      final clean = applyScanFilter(src, ScanFilter.auto);
+      expect(clean.getPixel(40, 60).g, lessThan(65));
+      expect(clean.getPixel(40, 61).g, greaterThan(240));
+      expect(clean.getPixel(40, 62).g, lessThan(65));
+      expect(clean.getPixel(70, 92).g, greaterThan(230));
+    },
+  );
+  test(
     'Auto neutralizes warm paper and increases faint stroke contrast on both sides of a shadow',
     () {
       final page = img.Image(width: 480, height: 640);
@@ -96,6 +113,52 @@ void main() {
         }
       }
       expect(defocusedText(y, w, h, stride, corners), soft);
+    }
+  });
+
+  test('Auto separates grey specks from continuous ink on the same row', () {
+    final page = img.Image(width: 120, height: 144);
+    img.fill(page, color: img.ColorRgb8(230, 230, 230));
+    for (int x = 24; x <= 70; x++) {
+      page.setPixelRgb(x, 60, 190, 190, 190);
+    }
+    page.setPixelRgb(74, 60, 215, 215, 215);
+    final clean = applyScanFilter(page, ScanFilter.auto);
+    expect(clean.getPixel(36, 60).g, lessThan(52));
+    expect(clean.getPixel(74, 60).g, greaterThan(230));
+    expect(clean.getPixel(36, 61).g, 255);
+  });
+
+  test(
+    'Auto keeps faint pen strokes near bold lettering and detached dots',
+    () {
+      final page = img.Image(width: 120, height: 144);
+      img.fill(page, color: img.ColorRgb8(230, 230, 230));
+      for (int x = 20; x <= 88; x++) {
+        page.setPixelRgb(x, 66, 30, 30, 30);
+        page.setPixelRgb(x, 70, 215, 215, 215);
+      }
+      page.setPixelRgb(50, 63, 120, 120, 120);
+      final clean = applyScanFilter(page, ScanFilter.auto);
+      expect(clean.getPixel(50, 63).g, lessThan(100));
+      expect(clean.getPixel(50, 64).g, greaterThan(245));
+      expect(clean.getPixel(50, 66).g, lessThan(30));
+      expect(clean.getPixel(50, 69).g, greaterThan(245));
+      expect(clean.getPixel(50, 70).g, lessThan(205));
+    },
+  );
+
+  test('Local contrast is consistent across rows and near page boundaries', () {
+    final page = img.Image(width: 120, height: 192);
+    img.fill(page, color: img.ColorRgb8(230, 230, 230));
+    for (final y in [1, 45, 96, 142, 190]) {
+      for (int x = 20; x <= 88; x++) {
+        page.setPixelRgb(x, y, 194, 194, 194);
+      }
+    }
+    final clean = applyScanFilter(page, ScanFilter.auto);
+    for (final y in [1, 45, 142, 190]) {
+      expect(clean.getPixel(50, y).g, clean.getPixel(50, 96).g);
     }
   });
 }

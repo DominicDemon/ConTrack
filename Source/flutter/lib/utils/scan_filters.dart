@@ -41,6 +41,9 @@ class ScanPageEdit {
   /// from 0 to 1. Null keeps the whole photo.
   final List<double>? corners;
   final int turns;
+  /// The editor already resolved the reading direction on capture or import.
+  /// Standalone callers of the legacy Align filter can still ask it to rotate.
+  final bool orientationResolved;
   final ScanFilter filter;
   final int maxSide;
   final int quality;
@@ -51,6 +54,7 @@ class ScanPageEdit {
     this.source, {
     this.corners,
     this.turns = 0,
+    this.orientationResolved = false,
     this.filter = ScanFilter.original,
     this.maxSide = 3508,
     this.quality = 88,
@@ -137,9 +141,15 @@ img.Image _limitSide(img.Image image, int limit) {
 }
 
 Uint8List _finishPage(img.Image source, ScanPageEdit edit, ScanFilter filter) {
-  var image = applyScanFilter(source, filter);
+  final alignOnly = filter == ScanFilter.align && edit.orientationResolved;
+  var image = applyScanFilter(source, alignOnly ? ScanFilter.soft : filter);
   final turns = edit.turns % 4;
   if (turns != 0) image = img.copyRotate(image, angle: 90 * turns);
+  // Orientation was resolved once at capture/import. Only straighten small
+  // skew and curvature here, never undo a user's intentional quarter turn.
+  if (filter == ScanFilter.auto || alignOnly) {
+    image = alignText(image, allowQuarterTurn: false);
+  }
   if (identical(source, image) &&
       (edit.brightness != 0 || edit.contrast != 0)) {
     image = source.clone();

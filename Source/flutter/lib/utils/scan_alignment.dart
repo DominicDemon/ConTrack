@@ -13,7 +13,7 @@ class TextAlignment {
   double offset(double x) => slope * (x - .5) + bow * (4 * x * (1 - x) - .5);
 }
 
-TextAlignment estimateTextAlignment(img.Image input) {
+TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = true}) {
   final longSide = math.max(input.width, input.height);
   if (math.min(input.width, input.height) < 80 || math.min(input.width, input.height) * 6 < longSide) {
     return const TextAlignment();
@@ -61,7 +61,7 @@ TextAlignment estimateTextAlignment(img.Image input) {
   final horizontal = concentration(rows), vertical = concentration(cols);
   // Rows alone cannot distinguish 90 from 270 degrees. Use a clockwise
   // turn for landscape pages only, and always respect user rotation after it.
-  final turn = w > h && vertical > 2.1 && vertical > horizontal * 1.65 && lines(cols, h) >= 5;
+  final turn = allowQuarterTurn && w > h && vertical > 2.1 && vertical > horizontal * 1.65 && lines(cols, h) >= 5;
   final width = turn ? h : w, height = turn ? w : h;
   final upright = TextAlignment(sideways: turn);
   final columns = List.generate(width, (_) => <int>[]);
@@ -107,8 +107,8 @@ TextAlignment estimateTextAlignment(img.Image input) {
   return best;
 }
 
-img.Image alignText(img.Image source) {
-  final model = estimateTextAlignment(source);
+img.Image alignText(img.Image source, {bool allowQuarterTurn = true}) {
+  final model = estimateTextAlignment(source, allowQuarterTurn: allowQuarterTurn);
   final page = model.sideways ? img.copyRotate(source, angle: 90) : source;
   if (model.slope == 0 && model.bow == 0) return page;
   final w = page.width, h = page.height;

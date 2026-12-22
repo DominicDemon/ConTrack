@@ -23,6 +23,20 @@ void main() {
     return GrayFrame(data, w, h);
   }
 
+  test('order keeps four different corners on a strongly tilted page', () {
+    const tilted = [.45, .08, .83, .42, .51, .93, .08, .47];
+    expect(orderPageCorners([.51, .93, .83, .42, .45, .08, .08, .47]), tilted);
+    expect(pageScore(tilted, 240, 180), greaterThan(0));
+  });
+
+  test('a page outranks a larger very narrow desk edge', () {
+    final page = pageScore([.3,.2,.7,.2,.7,.8,.3,.8], 240, 180);
+    final strip = pageScore([.01,.3,.99,.3,.99,.58,.01,.58], 240, 180);
+    expect(page, greaterThan(strip));
+    expect(pageScore([0,0,1,0,1,1,0,1], 240, 180), 0);
+    expect(pageScore([.1,.2,.1,.2,.9,.8,.1,.8], 240, 180), 0);
+  });
+
   test('finds the sheet by its edges', () {
     final c = findPaper(sheet())!;
     const expected = [45 / 240, 30 / 180, 195 / 240, 42 / 180, 186 / 240, 156 / 180, 36 / 240, 144 / 180];

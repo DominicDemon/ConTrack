@@ -1,4 +1,5 @@
 "use client";
+import { saveScan } from "../save-scan";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -172,9 +173,10 @@ export default function CustomerVaultPage() {
     await load();
   });
 
-  const view = (item: Item) => { if (needKey()) return; void run(item.id, async () => {
-    const blob = await (await withKey(`/vault/${item.id}/file`, key)).blob();
-    setPreview({ title: item.title, url: URL.createObjectURL(blob), type: item.contentType });
+  const view = (item: Item, download = false) => { if (needKey()) return; void run(item.id, async () => {
+    const blob = await (await withKey(`/vault/${item.id}/file${download ? "?download=true" : ""}`, key)).blob();
+    if (download) return saveScan(blob, item.fileName);
+    setPreview({ title: item.fileName, url: URL.createObjectURL(blob), type: item.contentType });
   }); };
   const reread = (item: Item) => { if (needKey()) return; void run(item.id, async () => { await withKey(`/vault/${item.id}/reread`, key, "POST"); setNotice("Đang đọc lại nội dung. Thông tin bạn tự thêm được giữ nguyên."); await load(); }); };
   const remove = (item: Item) => { if (!window.confirm(`Chuyển “${item.title}” vào thùng rác? Bạn khôi phục được trong ${TRASH_DAYS} ngày.`)) return;
@@ -284,6 +286,7 @@ export default function CustomerVaultPage() {
                 <button type="button" className={s.iconButton} title="Xóa hẳn" aria-label="Xóa hẳn" disabled={busy !== null} onClick={() => purge(item)}><Trash2 size={16}/></button>
               </> : <>
                 <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => view(item)}>{busy === item.id ? "…" : "Xem"}</button>
+                <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => view(item, true)}>Tải về</button>
                 <button type="button" className={s.iconButton} title="Gửi email" aria-label="Gửi email" disabled={busy !== null} onClick={() => setMailing(item)}><Mail size={16}/></button>
                 <button type="button" className={s.iconButton} title="Sửa thông tin, hạn, thư mục" aria-label="Sửa" disabled={busy !== null}
                   onClick={() => openEdit(item)}><Pencil size={16}/></button>

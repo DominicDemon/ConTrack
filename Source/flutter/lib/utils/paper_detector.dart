@@ -46,7 +46,10 @@ List<double>? detectPaper(GrayFrame frame) {
   final meanAll = sum / n;
   var spread = 0.0;
   for (var i = 0; i < 256; i++) { spread += histogram[i] * (i - meanAll) * (i - meanAll); }
-  if (spread / n < 120) return null;
+  // White paper on a light desk may have only 12–20 levels of
+  // contrast. In that range require support on all four sides below.
+  final lowContrast = spread / n < 120;
+  if (spread / n < 25) return null;
 
   // The largest connected bright area.
   final labels = Int32List(n);
@@ -97,6 +100,24 @@ List<double>? detectPaper(GrayFrame frame) {
   area = area.abs() / 2;
   final filled = bestSize / n;
   if (area < 0.08 || filled / area < 0.55) return null;
+  if (lowContrast) {
+    if (filled / area < .82) return null;
+    for (var i = 0; i < 4; i++) {
+      final a = points[i], b = points[(i + 1) % 4];
+      final dx = (b[0] - a[0]) * w, dy = (b[1] - a[1]) * h;
+      final size = dx.abs() > dy.abs() ? dx.abs() : dy.abs();
+      if (size < 12) return null;
+      var hits = 0;
+      for (var j = 1; j < 10; j++) {
+        final x = (a[0] * w + dx * j / 10).floor();
+        final y = (a[1] * h + dy * j / 10).floor();
+        if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) continue;
+        final delta = (4 * dx / size).round() * w - (4 * dy / size).round();
+        if (gray[y*w+x+delta] - gray[y*w+x-delta] >= 10) hits++;
+      }
+      if (hits < 6) return null;
+    }
+  }
   return [for (final p in points) ...p];
 }
 

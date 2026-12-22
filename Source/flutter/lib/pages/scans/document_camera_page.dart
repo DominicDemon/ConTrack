@@ -5,16 +5,25 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'scan_overlays.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/paper_cv.dart';
 import '../../utils/paper_detector.dart';
+import '../../utils/scan_capture.dart';
+import '../../services/scans/scan_draft.dart';
+import '../../utils/scan_pdf_builder.dart';
 
 /// A page taken by the camera (or imported): the photo and the paper's corners found in it (null: the whole photo).
-class CapturedPage {
-  final Uint8List bytes;
-  final List<double>? corners;
-  const CapturedPage(this.bytes, this.corners);
+typedef CapturedPage = DraftPage;
+
+typedef QuickEditor = Future<CameraEdit> Function(BuildContext context, CapturedPage page, int number);
+
+class CameraEdit {
+  final CapturedPage? page;
+  final bool retake;
+  final Uint8List? thumbnail;
+  const CameraEdit(this.page, {this.retake = false, this.thumbnail});
 }
 
 /// What the camera hands back: the pages, and whether each should be checked (crop, filter) right away, as after
@@ -26,14 +35,22 @@ class CameraResult {
 }
 
 /// Finds the paper in a photo (upright as it shows), on a small copy decoded by the platform.
-Future<List<double>?> findPaperInPhoto(Uint8List bytes) async {
+Future<List<double>?> findPaperInPhoto(Uint8List bytes, {ValueChanged<Uint8List>? thumbnail}) async {
   try {
     final codec = await ui.instantiateImageCodec(bytes, targetWidth: 360);
-    final frame = await codec.getNextFrame();
+    final frame = await codec.getNextFrame().whenComplete(codec.dispose);
     final image = frame.image;
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     final width = image.width, height = image.height;
-    image.dispose();
+    ByteData? data;
+    try {
+      data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (thumbnail != null) {
+        final small = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (small != null) thumbnail(small.buffer.asUint8List());
+      }
+    } finally {
+      image.dispose();
+    }
     if (data == null) return null;
     return await compute(findPaper, grayFromRgba(data.buffer.asUint8List(), width, height));
   } catch (_) {
@@ -45,9 +62,19 @@ enum _Flash { off, auto, on }
 
 /// A page taken in this session; its corners arrive once they are found in the photo.
 class _Shot {
-  final Uint8List bytes;
+  final ScanPhoto photo;
+  Uint8List? small;
   List<double>? corners;
-  _Shot(this.bytes, [this.corners]);
+  final List<double>? ink;
+  CameraEdit? edit;
+  CapturedPage get page => edit?.page ?? CapturedPage.fromPhoto(photo, corners);
+  Uint8List? get thumbnail => edit?.thumbnail ?? small;
+  _Shot(Uint8List bytes, [this.corners, this.ink]) : photo = ScanPhoto(bytes);
+  Widget tile(int width) {
+    final data = thumbnail;
+    return data == null ? const Center(child: Icon(Icons.description_outlined,color: Colors.white70)) :
+        Image.memory(data, fit: BoxFit.cover, cacheWidth: width, gaplessPlayback: true);
+  }
 }
 
 /// The scanner's camera: it outlines the paper while you aim, takes the page by itself once the paper holds still, and
@@ -56,10 +83,12 @@ class _Shot {
 class DocumentCameraPage extends StatefulWidget {
   /// At most this many pages; 1 takes a single page (a retake).
   final int maxPages;
-  const DocumentCameraPage({super.key, this.maxPages = 50});
+  final QuickEditor? editor;
+  final ValueChanged<List<CapturedPage>>? onBatch;
+  const DocumentCameraPage({super.key, this.maxPages = ScanDocument.maxPages, this.editor, this.onBatch});
 
-  static Future<CameraResult?> open(BuildContext context, {int maxPages = 50}) => Navigator.push<CameraResult>(context,
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => DocumentCameraPage(maxPages: maxPages)));
+  static Future<CameraResult?> open(BuildContext context, {int maxPages = ScanDocument.maxPages, QuickEditor? editor, ValueChanged<List<CapturedPage>>? onBatch}) => Navigator.push<CameraResult>(context,
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => DocumentCameraPage(maxPages: maxPages, editor: editor, onBatch: onBatch)));
 
   @override
   State<DocumentCameraPage> createState() => _DocumentCameraPageState();
@@ -89,22 +118,50 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   }
 
   CameraController? _camera;
+  bool _backgrounded = false;
+  bool _starting = false;
+  Future<void> _closing = Future.value();
+
   String? _error;
   int _sensorTurns = 1;
   /// The paper's corners on screen (0–1 of the preview), or null while none is found.
   List<Offset>? _paper;
   bool _detecting = false;
   DateTime _lastFrame = DateTime(0);
-  /// How long the paper has held still, for the automatic shot.
-  int _still = 0;
-  static const _stillNeeded = 7;
+  final _gate = CaptureGate();
+  CaptureHint _hint = CaptureHint.missing;
+  List<double>? _ink;
+  int _generation = 0;
+
+  void _resetCapture() {
+    _generation++;
+    _gate.resetStability();
+    _ink = null;
+    _paper = null;
+    _hint = CaptureHint.missing;
+  }
+
   bool _shooting = false;
   bool _flashOverlay = false;
-  /// The last frame was blurred: the page is not taken by itself.
-  bool _blurred = false;
+  final _overlayKey = GlobalKey();
+  final _thumbnailKey = GlobalKey();
+  ({Uint8List image, Rect target})? _flight;
+
+  void _animateShot(_Shot shot) {
+    if (_single || _leaving || MediaQuery.disableAnimationsOf(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leaving || _paused || _pages.isEmpty || _pages.last != shot || shot.small == null) return;
+      final box = _overlayKey.currentContext?.findRenderObject() as RenderBox?;
+      final tile = _thumbnailKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || tile == null || !tile.hasSize) return;
+      final target = tile.localToGlobal(Offset.zero,ancestor: box) & tile.size;
+      setState(() => _flight = (image: shot.small!, target: target));
+    });
+  }
   /// The pages taken are being looked at: the camera waits.
   bool _paused = false;
   final List<_Shot> _pages = [];
+  bool _retaking = false;
   final List<Future<void>> _pending = [];
   double _minZoom = 1, _maxZoom = 1, _zoom = 1, _zoomAtStart = 1;
   /// Where the user tapped to focus (0–1 of the preview), shown for a moment.
@@ -124,21 +181,32 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final camera = _camera;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _backgrounded = true;
+      _resetCapture();
       _camera = null;
-      camera?.dispose();
+      if (camera != null) _closing = camera.dispose();
       if (mounted) setState(() {});
-    } else if (state == AppLifecycleState.resumed && camera == null) {
-      _start();
+    } else if (state == AppLifecycleState.resumed) {
+      _backgrounded = false;
+      if (camera == null) _start();
     }
   }
 
   Future<void> _start() async {
+    if (_starting || _backgrounded || _camera != null || _leaving) return;
+    _starting = true;
+    CameraController? opening;
+    bool inactive() => !mounted || _backgrounded || _leaving;
     try {
+      await _closing;
+      if (inactive()) return;
       final cameras = await availableCameras();
+      if (inactive()) return;
       final back = cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.back, orElse: () => cameras.first);
       final camera = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
+      opening = camera;
       await camera.initialize();
-      if (!mounted) { camera.dispose(); return; }
+      if (inactive()) return;
       _sensorTurns = (back.sensorOrientation ~/ 90) % 4;
       await camera.lockCaptureOrientation(DeviceOrientation.portraitUp);
       try {
@@ -147,13 +215,26 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
         _zoom = _minZoom;
       } catch (_) {}
       await _applyFlash(camera);
+      if (inactive()) return;
       await camera.startImageStream(_onFrame);
+      if (inactive()) return;
+      opening = null;
       setState(() { _camera = camera; _error = null; });
     } on CameraException catch (e) {
-      if (mounted) setState(() => _error = e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt'
+      if (mounted) {
+        setState(() => _error = e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt'
           ? 'Ứng dụng chưa được dùng camera. Hãy cho phép trong Cài đặt.' : 'Không mở được camera: ${e.description ?? e.code}');
+      }
     } catch (e) {
       if (mounted) setState(() => _error = 'Không mở được camera: $e');
+    } finally {
+      final retryOnResume = _backgrounded;
+      try {
+        await opening?.dispose();
+      } finally {
+        _starting = false;
+        if (retryOnResume && !inactive()) _start();
+      }
     }
   }
 
@@ -166,7 +247,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   /// A few frames a second: the brightness plane shrunk to about 240 pixels, searched for the paper away from the screen's thread.
   void _onFrame(CameraImage image) {
     final now = DateTime.now();
-    if (_detecting || _shooting || _paused || now.difference(_lastFrame).inMilliseconds < 140 || image.planes.isEmpty) return;
+    if (_detecting || _shooting || _paused || _leaving || now.difference(_lastFrame).inMilliseconds < 140 || image.planes.isEmpty) return;
     _lastFrame = now;
     _detecting = true;
     final plane = image.planes.first;
@@ -178,84 +259,183 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       final row = y * step * stride;
       for (var x = 0; x < w; x++) { small[y * w + x] = bytes[row + x * step]; }
     }
-    compute(analyzeFrame, GrayFrame(small, w, h)).then(_onFrameInfo).whenComplete(() => _detecting = false);
+    final generation = _generation;
+    compute(analyzeFrame, GrayFrame(small, w, h)).then((info) {
+      if (mounted && generation == _generation && !_paused && !_shooting && !_leaving && _camera != null) {
+        _onFrameInfo(info);
+      }
+    }).whenComplete(() => _detecting = false);
   }
 
   /// Turns the corners found in the sensor's picture to the screen, and counts how long they hold still and sharp.
   void _onFrameInfo(FrameInfo info) {
     if (!mounted) return;
     final found = info.corners;
-    // Only a paper in view can be blurred: a dark or empty frame has no edges to be sharp.
-    final blurred = found != null && info.sharpness < blurredBelow;
     List<Offset>? paper;
     if (found != null) {
-      paper = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), _sensorTurns)];
-      paper = _order(paper);
+      final current = [for (var i = 0; i < 4; i++) _turn(Offset(found[i * 2], found[i * 2 + 1]), _sensorTurns)];
+      final previous = _paper;
+      // Smooth only the overlay. The shutter gate always sees raw motion.
+      paper = previous == null ? current : [
+        for (var i = 0; i < 4; i++)
+          (previous[i] - current[i]).distance < .035
+              ? Offset.lerp(previous[i], current[i], .42)!
+              : current[i],
+      ];
     }
-    final before = _paper;
-    final still = paper != null && before != null && [for (var i = 0; i < 4; i++) (paper[i] - before[i]).distance].every((d) => d < 0.025);
     setState(() {
       _paper = paper;
-      _blurred = blurred;
-      _still = paper == null || blurred ? 0 : still ? _still + 1 : 0;
+      _ink = info.ink.isEmpty ? null : info.ink;
+      _hint = _autoShot ? _gate.observe(info) : info.hint;
     });
-    if (_autoShot && _still >= _stillNeeded && !_shooting) _shoot();
+    if (_autoShot && _hint == CaptureHint.ready) _shoot();
   }
 
   static Offset _turn(Offset p, int turns) { for (var i = 0; i < turns; i++) { p = Offset(1 - p.dy, p.dx); } return p; }
 
-  /// Top left, top right, bottom right, bottom left.
-  static List<Offset> _order(List<Offset> p) {
-    Offset pick(double Function(Offset) score, bool max) => p.reduce((a, b) => (max ? score(a) >= score(b) : score(a) <= score(b)) ? a : b);
-    return [pick((o) => o.dx + o.dy, false), pick((o) => o.dy - o.dx, false), pick((o) => o.dx + o.dy, true), pick((o) => o.dy - o.dx, true)];
+  void _snapshot() {
+    if (mounted && !_leaving) widget.onBatch?.call([for (final s in _pages) s.page]);
   }
+  bool _leaving = false;
 
   Future<void> _shoot() async {
     final camera = _camera;
-    if (camera == null || _shooting || _pages.length >= widget.maxPages) return;
-    setState(() { _shooting = true; _still = 0; });
+    if (camera == null || _paused || _shooting || _pages.length >= widget.maxPages) return;
+    final ink = _ink;
+    setState(() { _shooting = true; _resetCapture(); });
     try {
       HapticFeedback.mediumImpact();
       final file = await camera.takePicture();
+      if (!mounted) return;
       setState(() => _flashOverlay = true);
       Future.delayed(const Duration(milliseconds: 120), () { if (mounted) setState(() => _flashOverlay = false); });
       final bytes = await file.readAsBytes();
-      final shot = _Shot(bytes);
-      _pages.add(shot);
+      if (!mounted) return;
+      final shot = _Shot(bytes, null, ink);
+      _gate.remember(ink);
+      if (_retaking && _pages.isNotEmpty) {
+        _pages.last = shot;
+        _retaking = false;
+      } else {
+        _pages.add(shot);
+      }
       // The corners are found again on the photo itself, which is sharper than the preview.
-      final finding = findPaperInPhoto(bytes).then((corners) => shot.corners = corners);
+      _snapshot();
+      final finding = findPaperInPhoto(bytes, thumbnail: (small) {
+        if (mounted && !_leaving && _pages.contains(shot)) {
+          setState(() => shot.small = small);
+          _animateShot(shot);
+        }
+      }).then((corners) {
+        shot.corners = corners;
+        if (corners != null && _pages.contains(shot)) _snapshot();
+      });
       _pending.add(finding);
+      finding.whenComplete(() => _pending.remove(finding));
       if (_single || _pages.length >= widget.maxPages) { await _done(); return; }
     } on CameraException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Không chụp được: ${e.description ?? e.code}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Không đọc được ảnh vừa chụp. Hãy chụp lại.')));
     } finally {
-      if (mounted) setState(() => _shooting = false);
+      if (mounted && !_leaving) setState(() => _shooting = false);
+    }
+  }
+
+  Future<void> _quickEdit() async {
+    final editor = widget.editor;
+    if (editor == null || _pages.isEmpty || _shooting || _paused) return;
+    setState(() { _paused = true; _resetCapture(); });
+    try {
+      await Future.wait(_pending);
+      if (!mounted) return;
+      final result = await editor(context, _pages.last.page, _pages.length);
+      if (!mounted) return;
+      if (result.page == null) {
+        _pages.removeLast();
+      } else {
+        _pages.last.edit = result;
+        _retaking = result.retake;
+      }
+      _snapshot();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Không mở được trang. Ảnh gốc vẫn được giữ.')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _paused = false;
+          _gate.remember(_retaking || _pages.isEmpty ? null : _pages.last.ink);
+        });
+      }
+    }
+  }
+
+  void _cancelRetake() => setState(() {
+    _resetCapture();
+    _retaking = false;
+    _gate.remember(_pages.last.ink);
+  });
+
+  Future<void> _close() async {
+    if (_shooting || _paused || _leaving) return;
+    if (_retaking) { _cancelRetake(); return; }
+    if (_pages.isEmpty) { _leaving = true; Navigator.pop(context); return; }
+    setState(() { _paused = true; _resetCapture(); });
+    final choice = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+      title: Text('Đã chụp ${_pages.length} trang'),
+      content: const Text('Bạn có thể chuyển sang xem lại để giữ các trang vừa chụp.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Bỏ ảnh')),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Chụp tiếp')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Xem lại')),
+      ],
+    ));
+    if (!mounted) return;
+    setState(() => _paused = false);
+    if (choice == true) await _done();
+    if (choice == false && mounted) {
+      _leaving = true;
+      widget.onBatch?.call([]);
+      Navigator.pop(context);
     }
   }
 
   Future<void> _import() async {
-    final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png']);
-    if (picked.isEmpty || !mounted) return;
-    setState(() => _shooting = true);
-    for (final f in picked.take(widget.maxPages - _pages.length)) {
-      final bytes = await f.readAsBytes();
-      _pages.add(_Shot(bytes, await findPaperInPhoto(bytes)));
+    setState(() { _shooting = true; _resetCapture(); });
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['jpg', 'jpeg', 'png']);
+      if (picked.isEmpty || !mounted) return;
+      final remaining = widget.maxPages - _pages.length;
+      if (picked.length > remaining) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bạn có thể thêm $remaining trang. Chưa nhập ảnh nào.')));
+        return;
+      }
+      for (final f in picked) {
+        final bytes = await f.readAsBytes();
+        final shot = _Shot(bytes);
+        shot.corners = await findPaperInPhoto(bytes, thumbnail: (small) => shot.small = small);
+        if (!mounted) return;
+        _pages.add(shot);
+        _snapshot();
+      }
+      if (_single || _pages.length >= widget.maxPages) await _done();
+    } finally {
+      if (mounted && !_leaving) setState(() => _shooting = false);
     }
-    if (!mounted) return;
-    setState(() => _shooting = false);
-    if (_single || _pages.length >= widget.maxPages) _done();
   }
 
   Future<void> _done() async {
     if (_pages.isEmpty) { Navigator.pop(context); return; }
+    if (_leaving) return;
+    _leaving = true;
     setState(() => _shooting = true);
     await Future.wait(_pending);
-    if (mounted) Navigator.pop(context, CameraResult([for (final s in _pages) CapturedPage(s.bytes, s.corners)], reviewEach: _single));
+    if (mounted) Navigator.pop(context, CameraResult([for (final s in _pages) s.page], reviewEach: _single));
   }
 
   /// The pages taken so far: delete one that came out wrong, then go on taking pages or finish.
   Future<void> _review() async {
-    setState(() => _paused = true);
+    setState(() { _paused = true; _resetCapture(); });
     final finish = await showModalBottomSheet<bool>(context: context, backgroundColor: const Color(0xFF1E1E1E), builder: (context) => StatefulBuilder(
       builder: (context, setSheet) => SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -274,7 +454,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                         width: 90, height: 120,
                         decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.white24)),
                         clipBehavior: Clip.antiAlias,
-                        child: Image.memory(_pages[i].bytes, fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true),
+                        child: _pages[i].tile(240),
                       ),
                       const SizedBox(height: 4),
                       Text('${i + 1}', style: const TextStyle(color: Colors.white70)),
@@ -283,7 +463,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                       tooltip: 'Xóa trang ${i + 1}',
                       style: IconButton.styleFrom(backgroundColor: Colors.redAccent, minimumSize: const Size(28, 28), padding: EdgeInsets.zero),
                       iconSize: 16,
-                      onPressed: () { setSheet(() => _pages.removeAt(i)); setState(() {}); },
+                      onPressed: () { setSheet(() => _pages.removeAt(i)); _snapshot(); setState(() {}); },
                       icon: const Icon(Icons.close, color: Colors.white),
                     )),
                   ]),
@@ -301,7 +481,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
       )),
     ));
     if (!mounted) return;
-    setState(() { _paused = false; _still = 0; });
+    setState(() {
+      _paused = false;
+      _gate.remember(_pages.isEmpty ? null : _pages.last.ink);
+    });
     if (finish == true) _done();
   }
 
@@ -309,7 +492,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
   Future<void> _focusAt(Offset point) async {
     final camera = _camera;
     if (camera == null) return;
-    setState(() => _focus = point);
+    setState(() { _focus = point; _resetCapture(); });
     try {
       await camera.setFocusPoint(point);
       await camera.setExposurePoint(point);
@@ -322,7 +505,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     if (camera == null) return;
     final value = zoom.clamp(_minZoom, _maxZoom);
     if (value == _zoom) return;
-    setState(() => _zoom = value);
+    setState(() { _zoom = value; _resetCapture(); });
     try { await camera.setZoomLevel(value); } catch (_) {}
   }
 
@@ -348,31 +531,49 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
     final camera = _camera;
     final hint = _error ?? (camera == null ? 'Đang mở camera…'
         : _shooting ? 'Đang chụp…'
-        : _blurred ? 'Ảnh đang nhòe, giữ chắc tay'
-        : _paper == null ? 'Đưa cả tờ giấy vào khung'
-        : _autoShot ? 'Giữ yên máy…' : 'Đã thấy giấy, bấm chụp');
-    return Scaffold(
+        : _paused ? 'Đang mở trang…'
+        : switch (_hint) {
+            CaptureHint.missing => 'Đưa cả tờ giấy vào khung',
+            CaptureHint.clipped => 'Lùi máy để thấy đủ bốn góc giấy',
+            CaptureHint.distant => 'Đưa máy lại gần tài liệu',
+            CaptureHint.glare => 'Giấy bị lóa, nghiêng nhẹ máy hoặc tắt đèn flash',
+            CaptureHint.dark => 'Thiếu sáng, hãy bật đèn hoặc đổi vị trí',
+            CaptureHint.blurred => 'Chữ chưa rõ, chạm vào giấy để lấy nét',
+            CaptureHint.duplicate => 'Đã chụp trang ${_pages.length} · Lật trang hoặc bấm chụp',
+            CaptureHint.steady => _autoShot ? 'Giữ yên máy…' : 'Đã thấy giấy, bấm chụp',
+            CaptureHint.ready => 'Đang chụp…',
+          });
+    final outline = switch (_hint) {
+      CaptureHint.glare || CaptureHint.dark || CaptureHint.blurred || CaptureHint.clipped || CaptureHint.distant => Colors.redAccent,
+      CaptureHint.duplicate => Colors.lightBlueAccent,
+      CaptureHint.ready => Colors.greenAccent,
+      _ => _autoShot ? Color.lerp(Colors.amber, Colors.greenAccent, _gate.progress)! : Colors.greenAccent,
+    };
+    return PopScope<CameraResult>(
+      canPop: _pages.isEmpty && !_shooting && !_paused,
+      onPopInvokedWithResult: (popped, _) { if (!popped) _close(); },
+      child: Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(child: Column(children: [
+      body: SafeArea(child: Stack(key: _overlayKey, fit: StackFit.expand, children: [
+        Column(children: [
         // Top: close, flash, automatic shot, one or many pages.
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(children: [
-            IconButton(tooltip: 'Đóng', color: Colors.white, onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-            const Spacer(),
+            IconButton(tooltip: 'Đóng', color: Colors.white, onPressed: _close, icon: const Icon(Icons.close)),
             IconButton(
               tooltip: switch (_flash) { _Flash.off => 'Đèn flash: tắt', _Flash.auto => 'Đèn flash: tự động', _Flash.on => 'Đèn flash: bật' },
               color: _flash == _Flash.off ? Colors.white : Colors.amberAccent,
               onPressed: _cycleFlash,
               icon: Icon(switch (_flash) { _Flash.off => Icons.flash_off, _Flash.auto => Icons.flash_auto, _Flash.on => Icons.flash_on }),
             ),
-            _TopToggle(label: _autoShot ? 'Tự chụp' : 'Thủ công', active: _autoShot, onTap: () { setState(() { _autoShot = !_autoShot; _still = 0; }); _saveSettings(); }),
-            if (widget.maxPages > 1) _TopToggle(label: _many ? 'Nhiều trang' : 'Một trang', active: _many, onTap: () { setState(() => _many = !_many); _saveSettings(); }),
+            Flexible(child: _TopToggle(label: _autoShot ? 'Tự chụp' : 'Thủ công', active: _autoShot, onTap: () { setState(() { _autoShot = !_autoShot; _resetCapture(); }); _saveSettings(); })),
+            if (widget.maxPages > 1 && !_retaking) Flexible(child: _TopToggle(label: _many ? 'Nhiều trang' : 'Một trang', active: _many, onTap: () { setState(() => _many = !_many); _saveSettings(); })),
           ]),
         ),
         // The preview with the paper outlined.
         Expanded(child: Center(child: camera == null || !camera.value.isInitialized
-            ? Padding(padding: const EdgeInsets.all(24), child: Text(hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)))
+            ? Padding(padding: const EdgeInsets.all(24), child: Text(hint, maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)))
             : AspectRatio(
                 aspectRatio: 1 / camera.value.aspectRatio,
                 // Tap to focus there, pinch to zoom.
@@ -382,7 +583,7 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                   onScaleUpdate: (d) { if (d.pointerCount > 1) _setZoom(_zoomAtStart * d.scale); },
                   child: Stack(fit: StackFit.expand, children: [
                     CameraPreview(camera),
-                    IgnorePointer(child: CustomPaint(painter: _PaperPainter(_paper, ready: _still / _stillNeeded))),
+                    IgnorePointer(child: CustomPaint(painter: _PaperPainter(_paper, outline))),
                     if (_focus != null) Positioned(
                       left: _focus!.dx * box.maxWidth - 32, top: _focus!.dy * box.maxHeight - 32,
                       child: IgnorePointer(child: Container(width: 64, height: 64,
@@ -401,27 +602,65 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
                 )),
               ))),
         Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(hint, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 150),
+            child: DecoratedBox(
+              key: ValueKey(hint),
+              decoration: BoxDecoration(color: outline.withValues(alpha: .14), borderRadius: BorderRadius.circular(18)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(switch (_hint) {
+                    CaptureHint.glare => Icons.wb_sunny_outlined,
+                    CaptureHint.dark => Icons.flash_on_outlined,
+                    CaptureHint.blurred => Icons.center_focus_strong,
+                    CaptureHint.duplicate => Icons.check_circle_outline,
+                    _ => Icons.document_scanner_outlined,
+                  }, size: 17, color: outline),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(hint, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13))),
+                ]),
+              ),
+            ),
+          ),
         ),
+        if (_pages.isNotEmpty && widget.editor != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              Expanded(child: Text(_retaking ? 'Chụp lại trang ${_pages.length}' : 'Trang ${_pages.length}',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+              if (_retaking)
+                TextButton(onPressed: _shooting ? null : _cancelRetake, child: const Text('Giữ ảnh cũ'))
+              else ...[
+                TextButton.icon(
+                  onPressed: _shooting || _paused ? null : _quickEdit,
+                  style: TextButton.styleFrom(foregroundColor: Colors.lightBlueAccent),
+                  icon: const Icon(Icons.tune, size: 18), label: const Text('Sửa nhanh')),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: _shooting || _paused ? null : _done, child: const Text('Xong')),
+              ],
+            ]),
+          ),
         // Bottom: import, shutter, pages taken.
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
           child: Row(children: [
-            SizedBox(width: 64, child: IconButton(tooltip: 'Nhập ảnh', color: Colors.white, iconSize: 30, onPressed: _shooting ? null : _import, icon: const Icon(Icons.photo_library_outlined))),
+            SizedBox(width: 64, child: IconButton(tooltip: 'Nhập ảnh', color: Colors.white, iconSize: 30, onPressed: _shooting || _paused || _retaking ? null : _import, icon: const Icon(Icons.photo_library_outlined))),
             Expanded(child: Center(child: _Shutter(
-              progress: _autoShot && _paper != null ? (_still / _stillNeeded).clamp(0.0, 1.0) : 0,
+              progress: _autoShot && _paper != null ? _gate.progress : 0,
               busy: _shooting,
               onTap: camera == null || _shooting ? null : _shoot,
             ))),
             SizedBox(width: 64, child: _pages.isEmpty ? null : GestureDetector(
-              onTap: _shooting ? null : _review,
+              onTap: _shooting || _paused || _retaking ? null : _review,
               child: Stack(clipBehavior: Clip.none, children: [
                 Container(
-                  width: 52, height: 68,
+                  key: _thumbnailKey, width: 52, height: 68,
                   decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(4)),
                   clipBehavior: Clip.antiAlias,
-                  child: Image.memory(_pages.last.bytes, fit: BoxFit.cover, cacheWidth: 160, gaplessPlayback: true),
+                  child: _pages.last.tile(160),
                 ),
                 Positioned(right: -6, top: -6, child: CircleAvatar(radius: 12, backgroundColor: Colors.lightBlueAccent,
                     child: Text('${_pages.length}', style: const TextStyle(fontSize: 12, color: Colors.black, fontWeight: FontWeight.w700)))),
@@ -429,8 +668,13 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
             )),
           ]),
         ),
+        ]),
+        if (_flight case final flight?) ScanFlight(
+          key: ObjectKey(flight.image), thumbnail: flight.image, destination: flight.target,
+          onEnd: () { if (mounted && _flight == flight) setState(() => _flight = null); },
+        ),
       ])),
-    );
+    ));
   }
 }
 
@@ -449,7 +693,7 @@ class _TopToggle extends StatelessWidget {
         customBorder: const StadiumBorder(),
         onTap: onTap,
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(label, style: TextStyle(color: active ? Colors.lightBlueAccent : Colors.white, fontSize: 13))),
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: TextStyle(color: active ? Colors.lightBlueAccent : Colors.white, fontSize: 13)))),
       ),
     ),
   );
@@ -466,7 +710,12 @@ class _Shutter extends StatelessWidget {
     onTap: onTap,
     child: SizedBox(width: 78, height: 78, child: Stack(alignment: Alignment.center, children: [
       Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4))),
-      if (progress > 0) SizedBox(width: 78, height: 78, child: CircularProgressIndicator(value: progress, strokeWidth: 4, color: Colors.lightBlueAccent)),
+      if (progress > 0) TweenAnimationBuilder<double>(
+        duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 120),
+        tween: Tween(begin: 0, end: progress),
+        builder: (context, value, _) => SizedBox(width: 78, height: 78, child: CircularProgressIndicator(
+          semanticsLabel: 'Giữ yên để tự chụp', value: value, strokeWidth: 4, color: Colors.lightBlueAccent)),
+      ),
       Container(width: 60, height: 60, decoration: BoxDecoration(shape: BoxShape.circle, color: busy ? Colors.white38 : Colors.white)),
     ])),
   );
@@ -475,21 +724,29 @@ class _Shutter extends StatelessWidget {
 /// The paper outlined on the preview; the outline turns green as the automatic shot gets ready.
 class _PaperPainter extends CustomPainter {
   final List<Offset>? paper;
-  final double ready;
-  _PaperPainter(this.paper, {required this.ready});
+  final Color color;
+  _PaperPainter(this.paper, this.color);
   @override
   void paint(Canvas canvas, Size size) {
     final p = paper;
     if (p == null) return;
-    final color = Color.lerp(Colors.lightBlueAccent, Colors.greenAccent, ready.clamp(0.0, 1.0))!;
-    final path = Path()..addPolygon([for (final o in p) Offset(o.dx * size.width, o.dy * size.height)], true);
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.22));
+    final corners = [for (final o in p) Offset(o.dx * size.width, o.dy * size.height)];
+    final path = Path()..addPolygon(corners, true);
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.10));
+    final marker = Paint()..color = color..strokeWidth = 4..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 4; i++) {
+      for (final neighbour in [corners[(i+1)%4], corners[(i+3)%4]]) {
+        final edge = neighbour - corners[i];
+        if (edge.distance < 1) continue;
+        canvas.drawLine(corners[i], corners[i] + edge * math.min(.2, 22 / edge.distance), marker);
+      }
+    }
     canvas.drawPath(path, Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 1.5
       ..strokeJoin = StrokeJoin.round);
   }
   @override
-  bool shouldRepaint(_PaperPainter old) => old.paper != paper || old.ready != ready;
+  bool shouldRepaint(_PaperPainter old) => old.paper != paper || old.color != color;
 }

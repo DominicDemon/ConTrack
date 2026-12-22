@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' as http_parser;
@@ -115,7 +116,7 @@ class CustomerScanApi {
   Future<dynamic> _request(String path, {String method = 'GET', Object? body}) async {
     await _ready();
     if (method != 'GET' && _csrf == null) _csrf = '${(await _request('/auth/csrf'))['token']}';
-    final headers = {..._headers, if (body != null) 'Content-Type': 'application/json; charset=utf-8', if (_csrf != null) 'X-CSRF-TOKEN': _csrf!};
+    final headers = {..._headers, if (body != null) 'Content-Type': 'application/json; charset=utf-8', 'X-CSRF-TOKEN': ?_csrf};
     final request = http.Request(method, _url(path))..headers.addAll(headers);
     if (body != null) request.body = jsonEncode(body);
     final response = await _http.send(request).then(http.Response.fromStream);
@@ -172,9 +173,30 @@ class CustomerScanApi {
   Future<void> upload(String documentId, {required ScanFile file}) async =>
       _multipart('/scans/contracts/$documentId/scans', file, const {}, 'Không tải được bản scan.');
 
+  /// The scanned pages, in order, back as a PDF whose text can be selected (read by OCR on the server).
+  Future<Uint8List> searchablePdf(List<Uint8List> pages, int dpi) async {
+    await _ready();
+    _csrf ??= '${(await _request('/auth/csrf'))['token']}';
+    final request = http.MultipartRequest('POST', _url('/scans/searchable-pdf'))
+      ..headers.addAll({..._headers, 'Accept': 'application/pdf, application/json', 'X-CSRF-TOKEN': _csrf!})
+      ..fields['dpi'] = '$dpi';
+    for (var i = 0; i < pages.length; i++) {
+      request.files.add(http.MultipartFile.fromBytes('pages', pages[i], filename: 'page-${i + 1}.jpg', contentType: http_parser.MediaType('image', 'jpeg')));
+    }
+    // Reading the text takes a few seconds a page.
+    final response = await _http.send(request).then(http.Response.fromStream).timeout(Duration(seconds: 60 + pages.length * 20));
+    _readCookies(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 400) _csrf = null;
+      dynamic data; try { data = jsonDecode(response.body); } catch (_) {}
+      throw CustomerScanException(data is Map ? '${data['message'] ?? 'Không tạo được PDF có chữ.'}' : 'Không tạo được PDF có chữ.', response.statusCode);
+    }
+    return response.bodyBytes;
+  }
+
   Future<dynamic> _multipart(String path, ScanFile file, Map<String, String> fields, String failure) async {
     await _ready();
-    if (_csrf == null) _csrf = '${(await _request('/auth/csrf'))['token']}';
+    _csrf ??= '${(await _request('/auth/csrf'))['token']}';
     final request = http.MultipartRequest('POST', _url(path))
       ..headers.addAll({..._headers, 'X-CSRF-TOKEN': _csrf!})
       ..fields.addAll(fields)
@@ -209,7 +231,7 @@ class CustomerScanApi {
     return response;
   }
 
-  Future<http.Response> open(String fileId, String key) => _withKey('/scans/$fileId/file', key, failure: 'Không mở được bản scan.');
+  Future<http.Response> open(String fileId, String key, {bool download = false}) => _withKey('/scans/$fileId/file${download ? '?download=true' : ''}', key, failure: 'Không mở được bản scan.');
 
   // The customer's own vault: documents only they can open.
   Future<List<VaultItem>> vault({String? query, String? category, bool trash = false}) async {
@@ -228,7 +250,7 @@ class CustomerScanApi {
   Future<void> vaultPurge(String id) => _request('/vault/trash/$id', method: 'DELETE');
   Future<void> vaultAddKeyword(String id, String type, String value) => _request('/vault/$id/keywords', method: 'POST', body: {'type': type, 'value': value});
   Future<void> vaultRemoveKeyword(String id, String keywordId) => _request('/vault/$id/keywords/$keywordId', method: 'DELETE');
-  Future<http.Response> vaultOpen(String id, String key) => _withKey('/vault/$id/file', key);
+  Future<http.Response> vaultOpen(String id, String key, {bool download = false}) => _withKey('/vault/$id/file${download ? '?download=true' : ''}', key);
   Future<void> vaultReread(String id, String key) => _withKey('/vault/$id/reread', key, method: 'POST', failure: 'Không đọc lại được.');
   Future<List<String>> vaultEmail(String id, String key, List<String> recipients, String? note) async {
     final response = await _withKey('/vault/$id/email', key, method: 'POST', body: {'recipients': recipients, 'note': note}, failure: 'Không gửi được email.');

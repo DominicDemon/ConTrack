@@ -29,6 +29,19 @@ public sealed class ScanCurrentEmployee(IHttpContextAccessor accessor) : ICurren
 /// </summary>
 public static class ScanEndpoints
 {
+    internal static void RecordFileAccess(HttpContext context, string actorType, long actorId, string resource, long id)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Scan.FileAccess");
+        var action = context.Request.Query["download"] == "true" ? "Download" : "Open";
+        context.Response.OnCompleted(() =>
+        {
+            if (context.Response.StatusCode == StatusCodes.Status200OK && !context.RequestAborted.IsCancellationRequested)
+                logger.LogInformation("Scan {Action} {ActorType} {ActorId} {Resource} {ResourceId}", action, actorType, actorId, resource, id);
+            return Task.CompletedTask;
+        });
+    }
+
     internal const string UserItem = "Internal.Scan.User.v1";
     private const string FileKeyHeader = "X-File-Key";
     private const long MaxSingleUploadBytes = 21 * 1024 * 1024;
@@ -88,6 +101,8 @@ public static class ScanEndpoints
         });
 
         routes.MapGet("/scan-access", (HttpContext context) => Results.Ok((ScanUser)context.Items[UserItem]!));
+        // Any signed-in employee may export what they scanned with the app; nothing is stored.
+        routes.MapSearchablePdf("/scans/searchable-pdf");
         MapSignedEvidence(routes);
         MapScannedContracts(routes);
         MapEncryptionKeys(routes);
@@ -126,6 +141,7 @@ public static class ScanEndpoints
         routes.MapGet("/signed-evidence/{evidenceId:long}/file", async (long evidenceId, HttpContext context, SignedEvidenceService service, CancellationToken ct) =>
         {
             var file = await service.GetFileAsync(evidenceId, FileKey(context), ct);
+            RecordFileAccess(context, "Employee", ((ScanUser)context.Items[UserItem]!).EmployeeId, "SignedEvidence", evidenceId);
             return Results.File(file.Content, file.ContentType, file.FileName);
         }).Need(SigningPermissions.View);
 
@@ -214,6 +230,7 @@ public static class ScanEndpoints
         routes.MapGet("/scanned-contracts/jobs/{jobId:long}/file", async (long jobId, HttpContext context, ScannedContractService service, CancellationToken ct) =>
         {
             var file = await service.GetJobFileAsync(jobId, FileKey(context), ct);
+            RecordFileAccess(context, "Employee", ((ScanUser)context.Items[UserItem]!).EmployeeId, "ScanJob", jobId);
             return Results.File(file.Content, file.ContentType, file.FileName);
         }).Need(ScannedContractPermissions.View);
 
@@ -279,6 +296,7 @@ public static class ScanEndpoints
         routes.MapGet("/scanned-contracts/{contractId:long}/file", async (long contractId, HttpContext context, ScannedContractService service, CancellationToken ct) =>
         {
             var file = await service.GetContractFileAsync(contractId, FileKey(context), ct);
+            RecordFileAccess(context, "Employee", ((ScanUser)context.Items[UserItem]!).EmployeeId, "ScannedContract", contractId);
             return Results.File(file.Content, file.ContentType, file.FileName);
         }).Need(ScannedContractPermissions.View);
 

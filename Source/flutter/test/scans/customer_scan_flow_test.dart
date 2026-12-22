@@ -245,7 +245,7 @@ void main() {
     expect(find.text('ban-scan-mua.pdf'), findsOneWidget);
     expect(find.text('Chờ cấp quyền'), findsOneWidget);
     // Without a key no scan can be opened.
-    final view = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Xem bản scan'));
+    final view = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Xem'));
     expect(view.onPressed, isNull);
     await finish(tester);
   });
@@ -262,19 +262,19 @@ void main() {
     await tester.tap(find.text('Bản scan'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(TextButton, 'Xem bản scan'));
+    await tester.tap(find.widgetWithText(TextButton, 'Xem'));
     await tester.pumpAndSettle();
     expect(find.text('Nhập key xem bản scan của bạn.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'khoa-cua-toi');
-    await tester.tap(find.widgetWithText(TextButton, 'Xem bản scan'));
+    await tester.tap(find.widgetWithText(TextButton, 'Xem'));
     await tester.pumpAndSettle();
 
     final opened = server.requests.lastWhere((r) => r.url.path.endsWith('/scans/7/file'));
     expect(opened.headers['X-File-Key'], 'khoa-cua-toi');
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(RememberedFileKey.value, 'khoa-cua-toi');
-    await tester.tap(find.text('Đóng'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
     await finish(tester);
   });

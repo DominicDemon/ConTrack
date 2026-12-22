@@ -1,11 +1,15 @@
+import 'package:http/http.dart' as http;
 import '../../models/scans/signed_scan_dto.dart';
 import '../../utils/app_date_utils.dart';
 import 'internal_api_client.dart';
 
 /// The part of the paper-signing flow done on a phone (Master_Database_HuongDan F18,
-/// input step): list, upload, follow the check. Opening files and reviewing stay on the web.
+/// input step): list, upload, follow the check. Review decisions stay on the web.
 class SignedScanApi {
   static InternalApiClient get _client => InternalApiClient.instance;
+
+  static Future<http.Response> file(String id, String? key, bool save) =>
+      _client.download('/signed-evidence/$id/file${save ? '?download=true' : ''}', fileKey: key);
 
   static Future<void> login({required String username, required String password}) async {
     await _client.postJson('/auth/login', {'username': username, 'password': password});

@@ -21,6 +21,8 @@ type Row = {
   total: number; currency: string; paid: number; remaining: number; state: string; next: Installment | null;
   signedOn: string | null; effectiveOn: string | null; needsHandover: boolean; handoverOn: string | null; expireOn: string | null;
   installments: Installment[]; handoverChanges: HandoverChange[]; versionNo: string; paperSigned: boolean; canOpenSigned: boolean;
+  /** Signed by OTP: its printed copy with the red seal is filed, or may still be added. */
+  hasPaperCopy: boolean; canAddPaperCopy: boolean;
 };
 type Page = { items: Row[]; total: number; page: number; pageSize: number; counts: Record<string, number> };
 
@@ -101,6 +103,8 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
               {row.paperSigned ? user.permissions.includes("contract.signed_evidence.view")
                 && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>Mở hồ sơ ký giấy</Link>
                 : row.canOpenSigned && <button type="button" className={ui.secondaryButton} onClick={() => setPdf(row)}>Xem bản đã ký</button>}
+              {(row.hasPaperCopy || row.canAddPaperCopy) && user.permissions.includes("contract.signed_evidence.view")
+                && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>{row.hasPaperCopy ? "Mở bản đóng dấu" : "Tải bản đóng dấu"}</Link>}
               <button type="button" className={ui.secondaryButton} onClick={() => setOpenId(row.documentId)}>Chi tiết</button></div></td>
           </tr>)}</tbody></table></div>}
       {!!data && <ListPager page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} label="hợp đồng" disabled={busy}/>}

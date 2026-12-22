@@ -99,6 +99,22 @@ public sealed class SignedContractArchiveTests
                 Assert.Equal(id, Assert.Single((await signing.SignedContracts(Sale(id), null, 1, default)).Items).DocumentId);
             Assert.Empty((await signing.SignedContracts(Sale(2), "HD-1", 1, default)).Items);
             Assert.Equal(2L, Assert.Single((await signing.SignedContracts(office, "Khách 2", 1, default)).Items).DocumentId);
+            // Signed by OTP: a stamped copy may be added; once filed it is a copy, not a paper signing.
+            var otp = Assert.Single((await signing.SignedContracts(Sale(2), null, 1, default)).Items);
+            Assert.True(otp.CanAddPaperCopy);
+            Assert.False(otp.HasPaperCopy || otp.PaperSigned);
+            var stampedFile = new ContractDocumentFile { ContractDocumentFileId = 3, ContractDocumentId = 2, ContractVersionId = 2,
+                ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper };
+            var stamped = new ContractSignedEvidence { ContractDocumentFileId = 3, Rowversion = [1],
+                ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Accepted };
+            db.AddRange(stampedFile, stamped);
+            await db.SaveChangesAsync();
+            otp = Assert.Single((await signing.SignedContracts(Sale(2), null, 1, default)).Items);
+            Assert.True(otp.HasPaperCopy);
+            Assert.False(otp.CanAddPaperCopy || otp.PaperSigned);
+            Assert.Single((await signing.SignedContracts(Sale(2), null, 1, default, method: "ELECTRONIC")).Items);
+            db.RemoveRange(stamped, stampedFile);
+            await db.SaveChangesAsync();
             var denied = await Assert.ThrowsAsync<InternalAppException>(() => signing.InternalFinalDocument(Sale(2), 1, 1, default));
             var missing = await Assert.ThrowsAsync<InternalAppException>(() => signing.InternalFinalDocument(Sale(2), 999, 999, default));
             Assert.Equal(404, denied.Status);

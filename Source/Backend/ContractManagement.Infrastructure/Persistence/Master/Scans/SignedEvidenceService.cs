@@ -37,6 +37,8 @@ public sealed class SignedEvidenceService(
     public const string KeywordAddedAction = "SignedEvidenceKeywordAdded";
     public const string KeywordRemovedAction = "SignedEvidenceKeywordRemoved";
     private const string ContractSignedAction = "ContractSignedOnPaper";
+    /// <summary>The printed copy with the red seal of a contract already signed by OTP was filed.</summary>
+    public const string StampedCopyAction = "StampedCopyFiled";
     /// <summary>A paper-signing step ticked or unticked for a version (AUDIT_LOG, entity CONTRACT_VERSION).</summary>
     public const string PaperStepAction = "PaperSigningStep";
     private const string VersionEntity = "CONTRACT_VERSION";
@@ -184,7 +186,8 @@ public sealed class SignedEvidenceService(
 
         var rows = await EvidenceRows(documentIds: [documentId]).ToListAsync(cancellationToken);
         var evidences = await ToDtosAsync(contract, rows, cancellationToken);
-        var blocked = UploadBlockedReason(contract, version, signedOnline, rows);
+        var fullyOnline = signedOnline && await SignedFullyOnlineAsync(version!.ContractVersionId, cancellationToken);
+        var blocked = UploadBlockedReason(contract, version, signedOnline, fullyOnline, rows);
 
         return new SignedEvidenceOverviewDto(
             contract.DocumentId,
@@ -327,8 +330,9 @@ public sealed class SignedEvidenceService(
         var version = await db.ContractVersions.AsNoTracking()
             .SingleAsync(candidate => candidate.ContractVersionId == versionId, cancellationToken);
         var signedOnline = (await SignedOnlineVersionsAsync([versionId], cancellationToken)).Count > 0;
+        var fullyOnline = signedOnline && await SignedFullyOnlineAsync(versionId, cancellationToken);
         var rows = await EvidenceRows(documentIds: [documentId]).ToListAsync(cancellationToken);
-        if (UploadBlockedReason(contract, version, signedOnline, rows) is { } reason)
+        if (UploadBlockedReason(contract, version, signedOnline, fullyOnline, rows) is { } reason)
         {
             throw new InternalAppException(409, reason);
         }
@@ -386,7 +390,11 @@ public sealed class SignedEvidenceService(
         }
 
         var replacing = row.Evidence.SupersedesEvidenceId;
-        if (replacing is null && contract.Status != (int)ContractDocumentStatus.PendingSignature)
+        // A contract both parties signed by OTP may later file its printed copy with the red seal: filed only, the
+        // signing date, the payment due dates and the status stay those of the OTP signing.
+        var stampedCopy = replacing is null && contract.Status == (int)ContractDocumentStatus.Signed
+            && await SignedFullyOnlineAsync(row.VersionId, cancellationToken);
+        if (replacing is null && !stampedCopy && contract.Status != (int)ContractDocumentStatus.PendingSignature)
         {
             throw new InternalAppException(409, "Hợp đồng không còn ở trạng thái chờ ký. Hãy tải lại trang.");
         }
@@ -433,6 +441,10 @@ public sealed class SignedEvidenceService(
                     db.AuditLogs.Add(Audit(SupersededAction, EvidenceEntity, oldId, null, new { by = evidenceId }));
                 }
             }
+            else if (stampedCopy)
+            {
+                db.AuditLogs.Add(Audit(StampedCopyAction, DocumentEntity, row.DocumentId, null, new { evidenceId }));
+            }
             else
             {
                 // F18 step 5: signing date, version lock and overall status.
@@ -464,10 +476,13 @@ public sealed class SignedEvidenceService(
                     new { status = StatusKey((int)ContractDocumentStatus.Signed), evidenceId, signDate = row.Evidence.ContractSignedEvidenceSigndate }));
             }
 
-            await MakePrimaryAsync(row, cancellationToken);
+            // The OTP-signed PDF stays the version's primary file: the stamped copy is kept beside it.
+            if (!stampedCopy && !(replacing is not null && await SignedFullyOnlineAsync(row.VersionId, cancellationToken)))
+                await MakePrimaryAsync(row, cancellationToken);
             await NotifyAsync(contract, evidenceId, "SIGNED_EVIDENCE_ACCEPTED",
                 $"Bản ký giấy hợp lệ: {contract.Code ?? contract.Name}",
-                replacing is null
+                stampedCopy ? "Đã lưu bản đóng dấu đỏ của hợp đồng. Ngày ký và trạng thái hợp đồng không đổi."
+                : replacing is null
                     ? $"Bản ký giấy đã được xác nhận. Hợp đồng chuyển sang Đã ký, ngày ký {row.Evidence.ContractSignedEvidenceSigndate:dd/MM/yyyy}."
                     : "Bản ký thay thế đã được xác nhận; bản cũ được giữ trong lịch sử.",
                 row.Evidence.UploadedByEmployeeid, cancellationToken);
@@ -683,6 +698,7 @@ public sealed class SignedEvidenceService(
         ContractRow contract,
         ContractVersion? version,
         bool signedOnline,
+        bool fullyOnline,
         IReadOnlyList<EvidenceRow> rows)
     {
         if (version is null)
@@ -692,7 +708,16 @@ public sealed class SignedEvidenceService(
 
         if (signedOnline)
         {
-            return "Hợp đồng đang hoặc đã ký online bằng OTP nên không lưu bản ký giấy.";
+            // After the OTP signing, the printed copy with the red seal may be filed once; a later one replaces it.
+            if (!fullyOnline || contract.Status != (int)ContractDocumentStatus.Signed)
+            {
+                return "Hợp đồng đang ký OTP. Chờ hai bên ký xong rồi mới tải bản đóng dấu.";
+            }
+
+            return rows.Any(row => row.VersionId == version.ContractVersionId
+                    && row.Evidence.ContractSignedEvidenceStatus is (int)SignedEvidenceStatus.PendingReview or (int)SignedEvidenceStatus.Accepted)
+                ? "Hợp đồng đã có bản đóng dấu đang chờ kiểm tra hoặc đã hợp lệ. Nếu cần, dùng \"Thay bản ký\" ở bản đang hợp lệ."
+                : null;
         }
 
         if (contract.Status == (int)ContractDocumentStatus.Signed)
@@ -1013,6 +1038,15 @@ public sealed class SignedEvidenceService(
         }
 
         return row;
+    }
+
+    /// <summary>Every electronic signature of the version is signed: the OTP signing is complete.</summary>
+    private async Task<bool> SignedFullyOnlineAsync(long versionId, CancellationToken cancellationToken)
+    {
+        var states = await db.ContractElectronicSignatures.AsNoTracking()
+            .Where(signature => signature.ContractVersionId == versionId)
+            .Select(signature => signature.ContractElectronicStatus).ToListAsync(cancellationToken);
+        return states.Count > 0 && states.All(status => status == (int)ElectronicSignatureStatus.Signed);
     }
 
     private async Task<HashSet<long>> SignedOnlineVersionsAsync(IReadOnlyCollection<long> versionIds, CancellationToken cancellationToken) =>

@@ -317,7 +317,7 @@ export interface SignedEvidenceApi {
   reject(evidenceId: string, reason: string): Promise<SignedEvidenceOverview>;
   supersede(evidenceId: string, file: File, reason: string): Promise<SignedEvidenceOverview>;
   /** fileKey: the employee's 12-character key, needed for an encrypted scan. */
-  downloadFile(evidenceId: string, fileKey?: string): Promise<DownloadedScanFile>;
+  downloadFile(evidenceId: string, fileKey?: string, download?: boolean): Promise<DownloadedScanFile>;
   retryKeywords(evidenceId: string, fileKey?: string): Promise<ScanKeywordState>;
   addKeyword(evidenceId: string, input: AddScanKeywordInput): Promise<ScanKeyword>;
   removeKeyword(evidenceId: string, keywordId: string): Promise<void>;

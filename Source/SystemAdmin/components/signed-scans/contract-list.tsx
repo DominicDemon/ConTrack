@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye } from "lucide-react";
+import { downloadBlob } from "./download-blob";
+import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
+import { toast } from "@/components/ui/sonner";
+import { Download, Eye } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -72,6 +75,28 @@ function StepBadge({ item }: { item: ContractListItem }) {
 /** The paper-signing queue: copies to check first, then contracts waiting for their signed copy. */
 export function ContractList() {
   const router = useRouter();
+  const { withFileKey } = useFileKey();
+  const [loadingFile, setLoadingFile] = useState<string | null>(null);
+
+  async function download(item: ContractListItem) {
+    setLoadingFile(item.documentId);
+    try {
+      const data = await signedEvidenceApi.getOverview(item.documentId);
+      const status = stepOf(item) === "accepted" ? "Accepted" : "PendingReview";
+      const matches = data.evidences.filter(e => e.status === status && e.versionId === data.currentVersion?.versionId);
+      if (matches.length !== 1) {
+        toast.info("Kiểm tra phiên bản và chọn bản ký cần tải trong chi tiết hợp đồng.");
+        router.push(contractHref(item.documentId));
+        return;
+      }
+      const file = await withFileKey(key => signedEvidenceApi.downloadFile(matches[0].evidenceId, key, true));
+      downloadBlob(file.blob, file.fileName);
+    } catch (error) {
+      if (!(error instanceof FileKeyCancelled)) toast.error(await blobErrorMessage(error, "Không tải được bản ký."));
+    } finally {
+      setLoadingFile(null);
+    }
+  }
   const [state, setState] = useState<{ items: ContractListItem[] | null; error: string | null }>({ items: null, error: null });
   const [filter, setFilter] = useState<Filter>("todo");
   const [search, setSearch] = useState("");
@@ -184,6 +209,12 @@ export function ContractList() {
                       </TableCell>
                       <TableCell><PaperCopiesStatus copies={item.paperCopies} /></TableCell>
                       <TableCell className="text-right">
+                        {["review", "accepted"].includes(stepOf(item)) && (
+                          <Button className="mr-2" variant="outline" size="sm" disabled={loadingFile !== null}
+                            onClick={event => { event.stopPropagation(); void download(item); }}>
+                            <Download className="size-4" /> {loadingFile === item.documentId ? "Đang tải…" : "Tải về"}
+                          </Button>
+                        )}
                         <Button asChild variant="outline" size="sm" onClick={(event) => event.stopPropagation()}>
                           <Link href={contractHref(item.documentId)}>
                             <Eye className="size-4" /> {stepOf(item) === "review" ? "Kiểm tra" : stepOf(item) === "accepted" ? "Xem" : "Nộp bản ký"}

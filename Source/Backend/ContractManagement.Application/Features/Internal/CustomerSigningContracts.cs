@@ -9,6 +9,10 @@ public sealed record SignedContractEntry(long DocumentId, long VersionId, string
 {
     public SignedPaymentSummary Payment { get; init; } = new(0, 0, null);
     public bool PaperSigned { get; init; }
+    /// <summary>Signed by OTP and its printed copy with the red seal is filed.</summary>
+    public bool HasPaperCopy { get; init; }
+    /// <summary>Signed by OTP, no printed copy with the red seal filed yet: one may be added.</summary>
+    public bool CanAddPaperCopy { get; init; }
 }
 public sealed record SignedPaymentSummary(int Total, int Paid, int? PaidInstallment);
 public sealed record SignedPaymentInstallment(long Id, string Title, decimal Amount, DateOnly? DueDate, bool Paid, DateTime? PaidAt)

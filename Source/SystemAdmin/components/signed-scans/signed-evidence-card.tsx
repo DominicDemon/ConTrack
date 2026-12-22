@@ -66,6 +66,7 @@ function ContentChecks({ evidence }: { evidence: SignedEvidence }) {
 interface SignedEvidenceCardProps {
   evidence: SignedEvidence;
   opening: boolean;
+  missing?: boolean;
   /** Whether the signed-in employee may accept or reject (F18 steps 4 and 5). */
   canReview: boolean;
   onOpen: (evidence: SignedEvidence, download: boolean) => void;
@@ -76,7 +77,7 @@ interface SignedEvidenceCardProps {
   onReject: (evidence: SignedEvidence, reason: string) => Promise<boolean>;
 }
 
-export function SignedEvidenceCard({ evidence, opening, canReview, onOpen, onAccept, onReject }: SignedEvidenceCardProps) {
+export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOpen, onAccept, onReject }: SignedEvidenceCardProps) {
   const [accepting, setAccepting] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const pending = evidence.status === "PendingReview";
@@ -104,13 +105,14 @@ export function SignedEvidenceCard({ evidence, opening, canReview, onOpen, onAcc
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {missing && <span role="status" className="text-sm text-destructive">Thiếu tệp gốc. Hãy liên hệ quản trị viên.</span>}
           {isPdf && (
-            <Button variant="outline" size="sm" disabled={opening} onClick={() => onOpen(evidence, false)}>
+            <Button variant="outline" size="sm" disabled={opening || missing} onClick={() => onOpen(evidence, false)}>
               {opening ? <Loader2 className="size-4 animate-spin" /> : <Eye className="size-4" />}
               Xem
             </Button>
           )}
-          <Button variant="outline" size="sm" disabled={opening} onClick={() => onOpen(evidence, true)}>
+          <Button variant="outline" size="sm" disabled={opening || missing} onClick={() => onOpen(evidence, true)}>
             <Download className="size-4" />
             Tải về
           </Button>

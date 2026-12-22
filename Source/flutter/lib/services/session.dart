@@ -11,8 +11,9 @@ class AppSession {
   final UserRole role;
   final String name;
   final String account;
+  final String? scanOwnerId;
   final Set<String> permissions;
-  const AppSession({required this.role, required this.name, required this.account, this.permissions = const {}});
+  const AppSession({required this.role, required this.name, required this.account, this.scanOwnerId, this.permissions = const {}});
 
   bool get isCustomer => role == UserRole.customer;
   /// The department head assigns and closes tickets; other employees report theirs handled.
@@ -62,7 +63,7 @@ class SessionService {
           await CustomerScanApi.instance.logout();
           throw const SignInException(temporaryPassword);
         }
-        return current = AppSession(role: UserRole.customer, name: '${customer['name'] ?? id}', account: id);
+        return current = AppSession(role: UserRole.customer, scanOwnerId: customer['id']?.toString(), name: '${customer['name'] ?? id}', account: id);
       } on CustomerScanException catch (e) {
         // Too many wrong passwords for this phone: say so, do not try it as an employee.
         if (!e.isUnauthorized) throw SignInException(e.message);
@@ -86,6 +87,7 @@ class SessionService {
     final me = await SignedScanApi.me();
     return AppSession(
       role: UserRole.employee,
+      scanOwnerId: (me['id'] ?? me['username'])?.toString(),
       name: '${me['name'] ?? me['username'] ?? ''}',
       account: '${me['username'] ?? ''}',
       permissions: ((me['permissions'] as List?) ?? const []).map((p) => '$p').toSet(),
@@ -98,7 +100,7 @@ class SessionService {
     try {
       final customer = await CustomerScanApi.instance.me().timeout(wait);
       if (customer['mustChangePassword'] != true) {
-        return current = AppSession(role: UserRole.customer, name: '${customer['name'] ?? ''}', account: '');
+        return current = AppSession(role: UserRole.customer, scanOwnerId: customer['id']?.toString(), name: '${customer['name'] ?? ''}', account: '');
       }
     } catch (_) {}
     try {

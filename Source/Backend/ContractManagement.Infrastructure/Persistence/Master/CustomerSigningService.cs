@@ -150,9 +150,13 @@ public sealed class CustomerSigningService(
                     let signedAt = v.ContractVersionSigndate ?? db.ContractElectronicSignatures
                         .Where(s => s.ContractVersionId == v.ContractVersionId && s.ContractElectronicStatus == Signed)
                         .Max(s => s.ContractElectronicSignedat)
-                    let isPaper = paper.Any(f => f.ContractDocumentId == d.ContractDocumentId && f.ContractVersionId == v.ContractVersionId)
+                    let hasPaper = paper.Any(f => f.ContractDocumentId == d.ContractDocumentId && f.ContractVersionId == v.ContractVersionId)
+                    // Signed by OTP: a printed copy with the red seal filed afterwards does not make it a paper signing.
+                    let online = db.ContractElectronicSignatures.Any(s => s.ContractVersionId == v.ContractVersionId && s.ContractElectronicStatus == Signed && s.ContractElectronicPartytype == 1)
+                        && db.ContractElectronicSignatures.Any(s => s.ContractVersionId == v.ContractVersionId && s.ContractElectronicStatus == Signed && s.ContractElectronicPartytype == CustomerParty)
+                    let isPaper = hasPaper && !online
                     where method == null || (method == "PAPER") == isPaper
-                    select new { d, v, Customer = c.CustomerDisplayName, Employee = e.EmployeeDisplayName, signedAt, isPaper };
+                    select new { d, v, Customer = c.CustomerDisplayName, Employee = e.EmployeeDisplayName, signedAt, isPaper, online, hasPaper };
         var total = await query.CountAsync(ct);
         var ordered = (sort, desc) switch
         {
@@ -165,7 +169,8 @@ public sealed class CustomerSigningService(
         };
         var rows = await ordered.ThenByDescending(x => x.v.ContractVersionId).Skip((page - 1) * size).Take(size + 1)
             .Select(x => new SignedContractEntry(x.d.ContractDocumentId, x.v.ContractVersionId, x.d.ContractDocumentCode ?? "",
-                x.d.ContractDocumentName, x.Customer, x.Employee, x.v.ContractVersionVersionNo, x.signedAt) { PaperSigned = x.isPaper })
+                x.d.ContractDocumentName, x.Customer, x.Employee, x.v.ContractVersionVersionNo, x.signedAt)
+                { PaperSigned = x.isPaper, HasPaperCopy = x.online && x.hasPaper, CanAddPaperCopy = x.online && !x.hasPaper })
             .ToListAsync(ct);
         var items = rows.Take(size).ToList();
         if (items.Count == 0) return new(items, false, total);

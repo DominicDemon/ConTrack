@@ -1,3 +1,4 @@
+import 'scan_confirmation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -188,19 +189,32 @@ class InternalApiClient {
   }
 
   /// Several files in one request, each under the form field "files".
-  Future<dynamic> postFiles(String path, List<ScanFile> files) async {
+  Future<dynamic> postFiles(String path, List<ScanFile> files) => _upload((confirmed) async {
     final request = http.MultipartRequest('POST', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();
+    if (confirmed) request.fields['confirmSimilar'] = 'true';
     for (final file in files) {
       request.files.add(http.MultipartFile.fromBytes('files', file.bytes, filename: file.fileName, contentType: MediaType.parse(file.contentType)));
     }
     return _send(request, _uploadTimeout);
+  });
+
+  Future<dynamic> _upload(Future<dynamic> Function(bool) send) async {
+    try {
+      return await send(false);
+    } on InternalApiException catch (error) {
+      if (error.statusCode != 409 || error.code != 'scan_similar') rethrow;
+      if (!await confirmScan(error.message)) {
+        throw InternalApiException(message: 'Đã hủy lưu tài liệu tương tự.');
+      }
+      return send(true);
+    }
   }
 
-  Future<dynamic> postFile(String path, {required Map<String, String> fields, required ScanFile file}) async {
+  Future<dynamic> postFile(String path, {required Map<String, String> fields, required ScanFile file}) => _upload((confirmed) async {
     final token = await _csrf();
     final request = http.MultipartRequest('POST', _url(path))
       ..headers['X-CSRF-TOKEN'] = token
-      ..fields.addAll(fields)
+      ..fields.addAll({...fields, if (confirmed) 'confirmSimilar': 'true'})
       ..files.add(
         http.MultipartFile.fromBytes(
           'file',
@@ -211,5 +225,5 @@ class InternalApiClient {
       );
     if (kDebugMode) debugPrint('[InternalApi] upload ${file.fileName} (${file.bytes.length} bytes)');
     return _send(request, _uploadTimeout);
-  }
+  });
 }

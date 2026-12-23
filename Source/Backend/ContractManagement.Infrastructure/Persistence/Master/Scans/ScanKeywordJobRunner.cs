@@ -12,7 +12,7 @@ namespace ContractManagement.Infrastructure.Persistence.Master.Scans;
 /// by hand stay. OCR_JOB has no attempt counter, so an engine failure is tried again within the same run,
 /// up to <see cref="MaxAttempts"/> times, before the job is marked FAILED for someone to retry.
 /// </summary>
-public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, IScanKeywordReader reader, IOcrStagingStore staging)
+public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, IScanKeywordReader reader, IOcrStagingStore staging, ScanSimilarity? similarity = null)
 {
     public const int MaxAttempts = 3;
 
@@ -56,12 +56,12 @@ public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, I
         {
             // The plain copy made at upload (or on "read again"); a file stored before encryption is read as it is.
             var content = await staging.ReadAsync(job.FileStorageFileid, cancellationToken);
-            if (content is null)
-            {
-                var storageKey = await db.FileStorages.AsNoTracking()
+            var storageKey = await db.FileStorages.AsNoTracking()
                     .Where(file => file.FileStorageFileid == job.FileStorageFileid)
                     .Select(file => file.FileStorageStoragekey)
-                    .SingleOrDefaultAsync(cancellationToken);
+                .SingleOrDefaultAsync(cancellationToken);
+            if (content is null)
+            {
                 content = storageKey is null ? null : await files.ReadAsync(storageKey, cancellationToken);
             }
 
@@ -80,6 +80,8 @@ public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, I
 
             var result = await ReadWithRetriesAsync(content, cancellationToken);
             await SaveAsync(job, result, cancellationToken);
+            if (similarity != null && storageKey != null)
+                await similarity.IndexAsync(storageKey, ScanProfile.From(result));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

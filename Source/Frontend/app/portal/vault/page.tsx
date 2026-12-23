@@ -10,7 +10,7 @@ import PortalHeader from "@/components/portal/portal-header";
 import DocumentTabs from "@/components/portal/document-tabs";
 import Pager, { byDate, DateSortHeader, usePaged, type DateOrder } from "@/components/portal/pager";
 import { toast } from "@/components/ui/sonner";
-import { customerApi, customerApiForm, handleAuthError, type CustomerSession } from "@/services/customer-api";
+import { CustomerApiError, customerApi, customerApiForm, handleAuthError, type CustomerSession } from "@/services/customer-api";
 import { imagesToPdf } from "@/lib/images-to-pdf";
 import { REMEMBER_MINUTES, touchFileKey, useRememberedFileKey } from "@/lib/remembered-file-key";
 import { fieldMatches, Highlight } from "@/lib/vault-search";
@@ -29,6 +29,10 @@ type Edit = { id: string; title: string; note: string; category: string; expires
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const TRASH_DAYS = 30;
+const examples: Record<string, string> = {
+  ContractCode: "HDTVP-2026-0099", TaxCode: "0101234567", PhoneNumber: "0912345678",
+  CustomerName: "Nguyễn Văn A", Email: "nguyenvana@gmail.com",
+};
 const KEYWORD: Record<string, string> = { ContractCode: "Số HĐ", TaxCode: "MST", PhoneNumber: "SĐT", CustomerName: "Tên", Email: "Email" };
 /**
  * The keywords shown in the list: while searching, the ones that match (highlighted); otherwise the contract number and
@@ -93,9 +97,19 @@ export default function CustomerVaultPage() {
   const [category, setCategory] = useState(""); const [expires, setExpires] = useState("");
   const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Edit | null>(null); const [mailing, setMailing] = useState<Item | null>(null);
+  useEffect(() => {
+    if (!mailing) return;
+    const panel = mailPanel.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [mailing]);
   const [mailTo, setMailTo] = useState(""); const [mailNote, setMailNote] = useState("");
   const [adding, setAdding] = useState<{ id: string; type: string; value: string } | null>(null);
   const [preview, setPreview] = useState<{ title: string; url: string; type: string } | null>(null);
+  const mailPanel = useRef<HTMLElement>(null);
   const editPanel = useRef<HTMLElement>(null); const camera = useRef<HTMLInputElement>(null); const picker = useRef<HTMLInputElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
 
@@ -165,7 +179,18 @@ export default function CustomerVaultPage() {
         const form = new FormData(); form.append("file", entry.file, entry.file.name); form.append("title", entry.title); form.append("note", note);
         form.append("category", category); form.append("expiresOn", isoDay(expires));
         await customerApiForm(`/vault`, form); done.push(entry.title);
-      } catch (e) { failed.push((e as Error).message); }
+      } catch (e) {
+        const match = e instanceof CustomerApiError && e.code?.match(/^vault_(existing|trash):(\d+)$/);
+        if (!match) { failed.push((e as Error).message); continue; }
+        const existing = items?.find(item => String(item.id) === match[2]);
+        const message = (e as Error).message;
+        if (match[1] === "trash" && window.confirm(message + "\nKhôi phục tài liệu này?")) {
+          await customerApi("/vault/" + match[2] + "/restore", "POST");
+          setNotice("Đã khôi phục tài liệu từ thùng rác.");
+        } else if (existing && window.confirm(message + "\nXem bản đã có?")) {
+          view(existing);
+        } else failed.push(message);
+      }
     }
     setFiles([]); setTitle(""); setNote(""); setExpires("");
     if (done.length) setNotice(`Đã lưu ${done.length} tài liệu. Hệ thống đang đọc nội dung để tìm kiếm.`);
@@ -287,7 +312,7 @@ export default function CustomerVaultPage() {
               </> : <>
                 <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => view(item)}>{busy === item.id ? "…" : "Xem"}</button>
                 <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => view(item, true)}>Tải về</button>
-                <button type="button" className={s.iconButton} title="Gửi email" aria-label="Gửi email" disabled={busy !== null} onClick={() => setMailing(item)}><Mail size={16}/></button>
+                <button type="button" className={s.iconButton} title="Gửi email" aria-label="Gửi email" disabled={busy !== null} onClick={() => setMailing({ ...item })}><Mail size={16}/></button>
                 <button type="button" className={s.iconButton} title="Sửa thông tin, hạn, thư mục" aria-label="Sửa" disabled={busy !== null}
                   onClick={() => openEdit(item)}><Pencil size={16}/></button>
                 {item.ocrStatus !== "QUEUED" && item.ocrStatus !== "PROCESSING" && <button type="button" className={s.iconButton} title="Đọc lại nội dung" aria-label="Đọc lại" disabled={busy !== null} onClick={() => reread(item)}><RefreshCw size={16}/></button>}
@@ -319,7 +344,7 @@ export default function CustomerVaultPage() {
         <div style={{ display: "flex", gap: 4, marginTop: 6, flexWrap: "wrap", fontWeight: 400 }}>
           <select className={ui.field} style={{ width: 90 }} aria-label="Loại thông tin" value={adding?.id === editingItem.id ? adding.type : "ContractCode"}
             onChange={e => setAdding({ id: editingItem.id, type: e.target.value, value: adding?.id === editingItem.id ? adding.value : "" })}>{Object.entries(KEYWORD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          <input className={ui.field} style={{ flex: "1 1 160px" }} maxLength={120} aria-label="Giá trị" placeholder="VD: HDTVP-2026-0099"
+          <input className={ui.field} style={{ flex: "1 1 160px" }} maxLength={120} aria-label="Giá trị" placeholder={"VD: " + examples[adding?.id === editingItem.id ? adding.type : "ContractCode"]}
             value={adding?.id === editingItem.id ? adding.value : ""}
             onChange={e => setAdding({ id: editingItem.id, type: adding?.id === editingItem.id ? adding.type : "ContractCode", value: e.target.value })}
             onKeyDown={e => { if (e.key === "Enter") addKeyword(); }}/>
@@ -328,7 +353,7 @@ export default function CustomerVaultPage() {
       <div style={{ display: "flex", gap: 8 }}><button type="button" className={ui.primaryButton} disabled={busy !== null} onClick={saveEdit}>Lưu</button><button type="button" className={ui.secondaryButton} onClick={() => setEditing(null)}>Hủy</button></div>
     </section>}
 
-    {mailing && <section className={ui.card} style={{ marginTop: 16, display: "grid", gap: 10 }} aria-label="Gửi email">
+    {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, display: "grid", gap: 10 }} aria-label="Gửi email">
       <h2 style={{ fontSize: 16 }}>Gửi “{mailing.title}” qua email</h2>
       <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="ketoan@congty.vn, doitac@abc.vn"/></label>
       <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={2000} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>

@@ -23,7 +23,8 @@ public sealed class SignedEvidenceService(
     ICurrentEmployee currentEmployee,
     Microsoft.Extensions.Options.IOptions<ScanOcrOptions> ocrOptions,
     FileProtectionService protection,
-    IOcrStagingStore staging)
+    IOcrStagingStore staging,
+    ScanSimilarity? similarity = null)
 {
     public const string EvidenceEntity = "CONTRACT_SIGNED_EVIDENCE";
     private const string DocumentEntity = "CONTRACT_DOCUMENTS";
@@ -687,12 +688,20 @@ public sealed class SignedEvidenceService(
         var employeeId = currentEmployee.EmployeeId;
         var now = DateTime.UtcNow;
         var sha256 = ScanDuplicates.Hash(content);
-        await ScanDuplicates.EnsureNewAsync(db, fileName, sha256, cancellationToken);
+        await ScanDuplicates.EnsureNewAsync(db, fileName, sha256, employeeId, false, contract.DocumentId, cancellationToken);
+        var candidates = from link in db.ContractDocumentFiles.AsNoTracking()
+                         join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
+                         where link.ContractDocumentId == contract.DocumentId && file.FileStorageStoragekey.StartsWith("signed-evidence/")
+                         orderby file.FileStorageUploadeddate descending
+                         select new ScanSimilarity.Candidate(file.FileStorageStoragekey, file.FileStorageFilename);
+        var profile = similarity == null ? null : await similarity.CheckAsync(content, fileName, candidates, cancellationToken);
+        similarity?.RequireConfirmation();
         // A new key every time: the bytes of a stored evidence are never overwritten.
         // The stored copy is encrypted; OCR reads a plain copy that is deleted once it is read.
         var (storedBytes, fileKey) = protection.Protect(content);
         var storageKey = $"signed-evidence/{contract.DocumentId}/{versionId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, storedBytes, cancellationToken);
+        if (similarity != null) await similarity.IndexAsync(storageKey, profile);
         long? stagedFileId = null;
         try
         {

@@ -42,6 +42,11 @@ export async function customerApiForm<T>(path: string, form: FormData): Promise<
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     if (response.status === 400) csrfToken = undefined;
+    if (response.status === 409 && error?.code === "scan_similar" && !form.has("confirmSimilar")) {
+      if (!window.confirm(error.message + "\n\nBạn vẫn muốn lưu?")) throw new CustomerApiError(409, "Đã hủy lưu tài liệu tương tự.");
+      form.set("confirmSimilar", "true");
+      return customerApiForm<T>(path, form);
+    }
     throw new CustomerApiError(response.status, error?.message ?? "Không thể tải bản scan lên. Vui lòng thử lại.", error?.code);
   }
   return response.json();

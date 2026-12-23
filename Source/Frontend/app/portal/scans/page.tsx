@@ -11,10 +11,10 @@ import Pager, { byDate, DateSortHeader, usePaged, type DateOrder } from "@/compo
 import { toast } from "@/components/ui/sonner";
 import { REMEMBER_MINUTES, touchFileKey, useRememberedFileKey } from "@/lib/remembered-file-key";
 import PortalHeader from "@/components/portal/portal-header";
-import { customerApi, customerApiForm, handleAuthError, type CustomerSession } from "@/services/customer-api";
+import { CustomerApiError, customerApi, customerApiForm, handleAuthError, type CustomerSession } from "@/services/customer-api";
 import { imagesToPdf } from "@/lib/images-to-pdf";
 
-type Scan = { fileId: string; kind: string; fileName: string; contractCode: string | null; contractName: string | null; uploadedAt: string; matchedBy: string; ready: boolean; status: string };
+type Scan = { documentId?: string | null; fileId: string; kind: string; fileName: string; contractCode: string | null; contractName: string | null; uploadedAt: string; matchedBy: string; ready: boolean; status: string };
 type KeyStatus = { hasKey: boolean };
 type CustomerContract = { documentId: string; documentCode: string | null; documentName: string; customerName: string; contractStatus: string; totalAmount: number; versionNo: number | null; signedOnline: boolean; paperEvidenceStatus: string | null };
 
@@ -26,11 +26,25 @@ const statusText: Record<string, string> = { PendingReview: "Đang xử lý", Ac
 /** Customer scans, upload and tracking for the customer's own contracts. */
 export default function CustomerScansPage() {
   const router = useRouter();
+  const scanPanel = useRef<HTMLElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null); const fileInput = useRef<HTMLInputElement>(null); const keyInput = useRef<HTMLInputElement>(null);
   const [session, setSession] = useState<CustomerSession | null>(null);
   const [scans, setScans] = useState<Scan[] | null>(null); const [contracts, setContracts] = useState<CustomerContract[] | null>(null);
   const [keyStatus, setKeyStatus] = useState<KeyStatus | null>(null); const [key, setKey, remembered, forget] = useRememberedFileKey(); const [showKey, setShowKey] = useState(false);
+  const [status, setStatus] = useState("");
+  const [presence, setPresence] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [query, setQuery] = useState(""); const [selected, setSelected] = useState<CustomerContract | null>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const panel = scanPanel.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [selected]);
   const [files, setFiles] = useState<File[]>([]); const [scanOrder, setScanOrder] = useState<DateOrder>("newest");
   const [loadingContract, setLoadingContract] = useState<string | null>(null); const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
@@ -51,7 +65,7 @@ export default function CustomerScansPage() {
   }, [router]);
 
   async function chooseContract(contract: CustomerContract) {
-    setError(""); setNotice(""); setFiles([]); setSelected(contract);
+    setError(""); setNotice(""); setFiles([]); setSelected({ ...contract });
   }
 
   async function open(scan: Scan, download = false) {
@@ -96,15 +110,47 @@ export default function CustomerScansPage() {
       await customerApiForm(`/scans/contracts/${selected.documentId}/scans`, form);
       setFiles([]); setNotice("Đã lưu bản scan vào hợp đồng của bạn.");
       await refresh();
-    } catch (e) { if (handleAuthError(e, router.replace)) setError((e as Error).message); }
-    finally { setUploading(false); }
+    } catch (e) {
+      const match = e instanceof CustomerApiError && e.code?.match(/^scan_exact:(\d+)$/);
+      const existing = match && scans?.find(scan => scan.fileId === match[1]);
+      if (existing && window.confirm((e as Error).message + "\nXem bản đã có?")) await open(existing);
+      else if (handleAuthError(e, router.replace)) setError((e as Error).message);
+    } finally { setUploading(false); }
   }
 
-  const visibleScans = byDate((scans ?? []).filter(scan => `${scan.fileName} ${scan.contractCode ?? ""} ${scan.contractName ?? ""}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi"))),
+  const term = query.trim().toLocaleLowerCase("vi");
+  const filtered = !!(term || status || presence || from || to);
+  const matches = (value: string) => value.toLocaleLowerCase("vi").includes(term);
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const inRange = (scan: Scan) => {
+    const date = day.format(new Date(scan.uploadedAt));
+    return (!from || date >= from) && (!to || date <= to);
+  };
+  const idsByCode = new Map((contracts ?? []).filter(c => c.documentCode).map(c => [c.documentCode, c.documentId]));
+  const documentOf = (scan: Scan) => scan.documentId ?? idsByCode.get(scan.contractCode) ?? "";
+  const linked = new Map<string, Scan[]>();
+  for (const scan of scans ?? []) {
+    const id = documentOf(scan);
+    if (id) linked.set(id, [...(linked.get(id) ?? []), scan]);
+  }
+  const visibleContracts = (contracts ?? []).filter(contract => {
+    const related = linked.get(contract.documentId) ?? [];
+    const hasScan = !!contract.paperEvidenceStatus || related.length > 0;
+    if (status && contract.contractStatus !== status) return false;
+    if (presence && hasScan !== (presence === "yes")) return false;
+    const nameMatches = matches((contract.documentCode ?? "") + " " + contract.documentName);
+    if (!from && !to && nameMatches) return true;
+    return related.some(scan => inRange(scan) && (nameMatches || matches(scan.fileName)));
+  });
+  const visibleIds = new Set(visibleContracts.map(contract => contract.documentId));
+  const visibleScans = byDate((scans ?? []).filter(scan =>
+    presence !== "no" && (!status || visibleIds.has(documentOf(scan))) && inRange(scan)
+    && matches([scan.fileName, scan.contractCode, scan.contractName].join(" "))),
     scan => scan.uploadedAt, scanOrder);
-  const visibleContracts = (contracts ?? []).filter(contract => `${contract.documentCode ?? ""} ${contract.documentName}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
-  // Two lists on one page: 5 rows each keeps both in view. A new search or order starts at page 1.
-  const scanPage = usePaged(visibleScans, `${query}|${scanOrder}`, 5); const contractPage = usePaged(visibleContracts, query, 5);
+  const filterKey = JSON.stringify([query, status, presence, from, to, scanOrder]);
+  const scanPage = usePaged(visibleScans, filterKey, 5);
+  const contractPage = usePaged(visibleContracts, filterKey, 5);
+
 
   return <><PortalHeader name={session?.name}/><div className={s.page} style={{ maxWidth: 1100, margin: "0 auto" }}>
     <DocumentTabs active="scans"/><div className={s.titleRow}><div><h1 style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6 }}><FileScan/>Bản scan hợp đồng</h1><p className={s.muted}>Bản giấy của hợp đồng đã ký với công ty: chọn hợp đồng bên dưới để tải lên hoặc chụp, rồi tìm và xem lại tại đây.</p></div>
@@ -115,15 +161,34 @@ export default function CustomerScansPage() {
       <label className={s.label} style={{ flex: "1 1 260px" }}>Key xem bản scan<div style={{ display: "flex", gap: 8 }}><input ref={keyInput} type={showKey ? "text" : "password"} autoComplete="off" spellCheck={false} maxLength={64} className={ui.field} value={key} onChange={e => setKey(e.target.value)} style={{ fontFamily: "monospace" }}/><button type="button" className={s.iconButton} aria-label={showKey ? "Ẩn key" : "Hiện key"} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div>{remembered && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Key được nhớ trong tab này {REMEMBER_MINUTES} phút kể từ lần dùng cuối. <button type="button" onClick={forget} style={{ border: 0, background: "none", padding: 0, color: "var(--primary)", cursor: "pointer", fontSize: 11 }}>Quên key ngay</button></div>}</label>
       <Link href="/portal/file-key" className={ui.secondaryButton}><KeyRound size={16}/>Đổi / quên key</Link></section>}
 
-    <section className={ui.card} style={{ marginTop: 18 }}><div className={s.toolbar} style={{ border: 0, padding: 0 }}><Search size={17} aria-hidden="true"/><input className={ui.field} aria-label="Tìm hợp đồng và bản scan" placeholder="Tìm theo mã, tên hợp đồng hoặc tên tệp" value={query} onChange={e => setQuery(e.target.value)}/><span className={s.muted} style={{ whiteSpace: "nowrap" }}>{visibleContracts.length + visibleScans.length} kết quả</span></div></section>
+    <section className={ui.card} style={{ marginTop: 18 }}><div className={s.toolbar} style={{ border: 0, padding: 0 }}><Search size={17} aria-hidden="true"/><input className={ui.field} aria-label="Tìm hợp đồng và bản scan" placeholder="Tìm theo mã, tên hợp đồng hoặc tên tệp" value={query} onChange={e => setQuery(e.target.value)}/><span className={s.muted} style={{ whiteSpace: "nowrap" }}>{visibleContracts.length + visibleScans.length} kết quả</span></div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end", marginTop: 12 }}>
+        <label>Trạng thái hợp đồng<select className={ui.field} value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">Tất cả</option>
+          {[...new Set(contracts?.map(c => c.contractStatus))].map(key => <option key={key} value={key}>{contractStatusText[key] ?? key}</option>)}
+        </select></label>
+        <label>Bản scan<select className={ui.field} value={presence} onChange={e => setPresence(e.target.value)}>
+          <option value="">Tất cả</option><option value="yes">Đã có bản scan</option><option value="no">Chưa có bản scan</option>
+        </select></label>
+        <label>Ngày lưu từ<input type="date" className={ui.field} max={to} value={from} onChange={e => setFrom(e.target.value)}/></label>
+        <label>Đến ngày<input type="date" className={ui.field} min={from} value={to} onChange={e => setTo(e.target.value)}/></label>
+        <label>Sắp xếp bản scan<select className={ui.field} value={scanOrder} onChange={e => setScanOrder(e.target.value as DateOrder)}>
+          <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option>
+        </select></label>
+        <button className={ui.secondaryButton} onClick={() => {
+          setQuery(""); setStatus(""); setPresence(""); setFrom(""); setTo(""); setScanOrder("newest");
+        }}>Xóa bộ lọc</button>
+      </div>
+      {from && to && from > to && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+    </section>
 
     <section style={{ marginTop: 28 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Hợp đồng của bạn</h2><p className={s.muted}>Bấm “Thêm bản scan” ở hợp đồng cần lưu bản giấy.</p></div><span className={s.badge}>{contracts?.length ?? 0} hợp đồng</span></div>
-      {!contracts ? <p className={s.muted}>Đang tải hợp đồng…</p> : visibleContracts.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>{query.trim() ? "Không có hợp đồng phù hợp" : "Bạn chưa có hợp đồng nào với công ty nên chưa tải bản scan được"}</strong>{!query.trim() && <p>Muốn lưu tài liệu riêng, kể cả hợp đồng với đối tác khác? <Link href="/portal/vault">Mở Kho lưu trữ riêng</Link></p>}</div> : <section className={ui.card}><div className={s.tableWrap}><table className={s.table}><thead><tr><th>Hợp đồng</th><th>Trạng thái</th><th>Phiên bản</th><th>Bản scan</th><th/></tr></thead><tbody>{contractPage.rows.map(contract => <tr key={contract.documentId}>
-        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td>{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</td><td>{contract.versionNo ?? "—"}</td><td>{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
+      {!contracts ? <p className={s.muted}>Đang tải hợp đồng…</p> : visibleContracts.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>{filtered ? "Không có hợp đồng phù hợp" : "Bạn chưa có hợp đồng nào với công ty nên chưa tải bản scan được"}</strong>{!filtered && <p>Muốn lưu tài liệu riêng, kể cả hợp đồng với đối tác khác? <Link href="/portal/vault">Mở Kho lưu trữ riêng</Link></p>}</div> : <section className={ui.card}><div className={s.tableWrap}><table className={s.table}><thead><tr><th>Hợp đồng</th><th>Trạng thái</th><th>Phiên bản</th><th>Bản scan</th><th/></tr></thead><tbody>{contractPage.rows.map(contract => <tr key={contract.documentId}>
+        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td>{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</td><td>{contract.versionNo ?? "—"}</td><td>{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : linked.has(contract.documentId) ? "Đã có bản scan" : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
       </tr>)}</tbody></table></div><Pager {...contractPage} label="hợp đồng"/></section>}
     </section>
 
-    {selected && <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><div className={s.titleRow}><div><span className={s.eyebrow}>Bản scan của bạn</span><h2 style={{ fontSize: 19, fontWeight: 650, marginTop: 5 }}>{selected.documentCode ?? "Hợp đồng"} · {selected.documentName}</h2></div><button className={s.iconButton} onClick={() => setSelected(null)} aria-label="Đóng">×</button></div>
+    {selected && <section ref={scanPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 18, padding: 20 }}><div className={s.titleRow}><div><span className={s.eyebrow}>Bản scan của bạn</span><h2 style={{ fontSize: 19, fontWeight: 650, marginTop: 5 }}>{selected.documentCode ?? "Hợp đồng"} · {selected.documentName}</h2></div><button className={s.iconButton} onClick={() => setSelected(null)} aria-label="Đóng">×</button></div>
       <div style={{ display: "grid", gap: 14, maxWidth: 680 }}><p className={s.muted}>Bản scan được lưu ngay trong hợp đồng để bạn tìm kiếm và xem lại.</p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="button" className={ui.secondaryButton} disabled={uploading} onClick={() => cameraInput.current?.click()}><Camera size={16}/>Chụp bản scan</button><button type="button" className={ui.secondaryButton} disabled={uploading} onClick={() => fileInput.current?.click()}><FileUp size={16}/>Chọn PDF / ảnh</button>
           <input ref={cameraInput} hidden type="file" accept="image/jpeg,image/png" capture="environment" onChange={setPicked}/><input ref={fileInput} hidden type="file" accept="application/pdf,image/jpeg,image/png" multiple onChange={setPicked}/></div>

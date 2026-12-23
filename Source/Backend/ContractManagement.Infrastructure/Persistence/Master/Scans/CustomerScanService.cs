@@ -17,7 +17,7 @@ public sealed record CustomerFileKeyStatusDto(bool HasKey, DateTime? SetAt, stri
 
 /// <summary>A scan on the portal. <see cref="Ready"/>: the customer's key can open it now.</summary>
 public sealed record CustomerScanDto(
-    string FileId, string Kind, string FileName, string? ContractCode, string? ContractName, DateTime UploadedAt, string MatchedBy, bool Ready, string Status);
+    string FileId, string Kind, string FileName, string? ContractCode, string? ContractName, DateTime UploadedAt, string MatchedBy, bool Ready, string Status, string? DocumentId = null);
 
 public sealed record CustomerScanFile(string FileName, string ContentType, byte[] Content);
 public sealed record CustomerScanUploadResult(string FileId, string FileName, DateTime UploadedAt);
@@ -44,7 +44,8 @@ public sealed class CustomerScanService(
     IEmailTransport email,
     IOptions<SmtpEmailOptions> smtp,
     IHostEnvironment environment,
-    ILogger<CustomerScanService> logger)
+    ILogger<CustomerScanService> logger,
+    ScanSimilarity? similarity = null)
 {
     private const string Active = FileProtectionService.ActiveStatus;
     private static readonly PasswordHasher<Customer> Passwords = new();
@@ -183,7 +184,7 @@ public sealed class CustomerScanService(
                 from file in db.ContractDocumentFiles.AsNoTracking()
                 join document in db.ContractDocuments on file.ContractDocumentId equals document.ContractDocumentId
                 where fileIds.Contains(file.FileStorageFileid)
-                select new { file.FileStorageFileid, document.ContractDocumentCode, document.ContractDocumentName })
+                select new { file.FileStorageFileid, document.ContractDocumentId, document.ContractDocumentCode, document.ContractDocumentName })
             .ToListAsync(cancellationToken);
         var contracts = await db.Contracts.AsNoTracking()
             .Where(c => c.FileStorageFileid != null && fileIds.Contains(c.FileStorageFileid.Value))
@@ -212,7 +213,7 @@ public sealed class CustomerScanService(
                     document?.ContractDocumentCode ?? contract?.ContractCode ?? codes.FirstOrDefault(c => c.FileStorageFileid == m.FileId)?.ContractScanKeywordValue,
                     document?.ContractDocumentName ?? contract?.ContractName,
                     DateTime.SpecifyKind(file.FileStorageUploadeddate, DateTimeKind.Utc), m.MatchedBy,
-                    key is not null && (granted.Contains(m.FileId) || protection.ServerKeepsRecoveryKey), m.Status);
+                    key is not null && (granted.Contains(m.FileId) || protection.ServerKeepsRecoveryKey), m.Status, document?.ContractDocumentId.ToString());
             })
             .OrderByDescending(scan => scan.UploadedAt)
             .ToList();
@@ -234,10 +235,23 @@ public sealed class CustomerScanService(
             : throw new ArgumentException("Chỉ hỗ trợ tệp PDF, JPG hoặc PNG.");
         var safeName = Path.GetFileName(fileName);
         var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+        var own = from link in db.ContractDocumentFiles.AsNoTracking()
+                  join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
+                  join doc in CustomerScans.SentToCustomer(db, customerId) on link.ContractDocumentId equals doc.ContractDocumentId
+                  where file.FileStorageUploadedbycustomerid == customerId && file.FileStorageStoragekey.StartsWith("customer-contract-scans/")
+                  select file;
+        var twin = await own.FirstOrDefaultAsync(f => f.FileStorageSha256 == sha, cancellationToken);
+        if (twin != null)
+            throw new InternalAppException(409, $"Tệp này đã có trong bản scan hợp đồng của bạn dưới tên “{twin.FileStorageFilename}”.", "scan_exact:" + twin.FileStorageFileid);
+        var candidates = own.OrderByDescending(f => f.FileStorageUploadeddate)
+            .Select(f => new ScanSimilarity.Candidate(f.FileStorageStoragekey, f.FileStorageFilename));
+        var profile = similarity == null ? null : await similarity.CheckAsync(content, fileName, candidates, cancellationToken);
+        similarity?.RequireConfirmation();
         var (storedBytes, fileKey) = protection.Protect(content);
         var now = DateTime.UtcNow;
         var storageKey = $"customer-contract-scans/{customerId}/{documentId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, storedBytes, cancellationToken);
+        if (similarity != null) await similarity.IndexAsync(storageKey, profile);
         try
         {
             // Inside the execution strategy: a retrying SQL connection does not allow a transaction opened by hand.

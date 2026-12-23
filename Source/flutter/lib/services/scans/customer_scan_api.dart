@@ -1,3 +1,4 @@
+import 'scan_confirmation.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -206,6 +207,19 @@ class CustomerScanApi {
     dynamic data;
     try { data = response.body.isEmpty ? null : jsonDecode(response.body); } catch (_) {}
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 409 && data is Map) {
+        final code = data['code']?.toString() ?? '';
+        final message = data['message']?.toString() ?? failure;
+        if (code == 'scan_similar' && !fields.containsKey('confirmSimilar')) {
+          if (!await confirmScan(message)) throw const CustomerScanException('Đã hủy lưu tài liệu tương tự.');
+          return _multipart(path, file, {...fields, 'confirmSimilar': 'true'}, failure);
+        }
+        final trash = RegExp(r'^vault_trash:(\d+)$').firstMatch(code);
+        if (path == '/vault' && trash != null && await confirmScan(message, restore: true)) {
+          await vaultRestore(trash.group(1)!);
+          return null;
+        }
+      }
       if (response.statusCode == 400) _csrf = null;
       throw CustomerScanException(data is Map ? '${data['message'] ?? failure}' : failure, response.statusCode);
     }

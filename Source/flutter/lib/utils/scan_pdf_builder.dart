@@ -4,6 +4,8 @@ import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+typedef DraftReceipt = ({String scope, String token});
+
 /// Khổ trang của PDF: A4, Letter, hoặc vừa đúng ảnh từng trang.
 enum ScanPageSize {
   a4('A4'),
@@ -19,7 +21,16 @@ class ScanDocument {
   final List<Uint8List> pages;
   final String name;
   final ScanPageSize pageSize;
-  const ScanDocument(this.pages, {this.name = '', this.pageSize = ScanPageSize.a4});
+  final bool useServerOcr;
+  final DraftReceipt? draftReceipt;
+  static const maxPages = 60;
+
+  static String? checkCount(int current, int adding) {
+    if (current + adding <= maxPages) return null;
+    final available = math.max(0, maxPages - current);
+    return 'Mỗi bản scan tối đa $maxPages trang. Bạn có thể thêm $available trang. Hãy tách phần còn lại thành PDF khác.';
+  }
+  const ScanDocument(this.pages, {this.name = '', this.pageSize = ScanPageSize.a4, this.useServerOcr = false, this.draftReceipt});
 
   /// Tên dùng làm tên tệp: bỏ các ký tự không hợp lệ.
   String get fileName {
@@ -116,20 +127,24 @@ OcrPages prepareOcrPages(ScanDocument document) {
     ScanPageSize.letter => (11.0, 8.5 / 11.0),
     ScanPageSize.fit => (11.69, 0.0),
   };
+  // Read dimensions before allocating any output sheets. Keeping every
+  // decoded page alive at once exhausts memory on long contracts.
+  var longest = 1;
+  for (final page in document.pages) {
+    final info = img.findDecoderForData(page)?.startDecode(page);
+    if (info == null) throw const FormatException('Không đọc được ảnh trang scan.');
+    longest = math.max(longest, math.max(info.width, info.height));
+  }
   if (document.pageSize == ScanPageSize.fit) {
-    // The pictures go as they are; the largest sets the resolution, so it is as long as an A4 page.
-    var longest = 1;
-    for (final page in document.pages) {
-      final info = img.JpegDecoder().startDecode(page);
-      longest = math.max(longest, info == null ? 0 : math.max(info.width, info.height));
-    }
     return OcrPages(document.pages, (longest / longInches).round().clamp(72, 600));
   }
-  final pictures = [for (final page in document.pages) img.bakeOrientation(img.decodeImage(page) ?? (throw const FormatException('Không đọc được ảnh trang scan.')))];
-  final height = pictures.map((p) => math.max(p.width, p.height)).reduce(math.max).clamp(1000, 3508);
+  final height = longest.clamp(1000, 3508);
   final width = (height * aspect).round();
   final pages = <Uint8List>[];
-  for (final picture in pictures) {
+  for (final page in document.pages) {
+    final decoded = img.decodeImage(page);
+    if (decoded == null) throw const FormatException('Không đọc được ảnh trang scan.');
+    final picture = img.bakeOrientation(decoded);
     final scale = math.min(width / picture.width, height / picture.height);
     final fitted = img.copyResize(picture, width: math.max(1, (picture.width * scale).round()), height: math.max(1, (picture.height * scale).round()),
         interpolation: img.Interpolation.average);

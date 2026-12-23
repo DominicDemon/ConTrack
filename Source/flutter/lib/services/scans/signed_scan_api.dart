@@ -1,13 +1,15 @@
 import 'package:http/http.dart' as http;
-
 import '../../models/scans/signed_scan_dto.dart';
 import '../../utils/app_date_utils.dart';
 import 'internal_api_client.dart';
 
 /// The part of the paper-signing flow done on a phone (Master_Database_HuongDan F18,
-/// input step): list, upload, open the copies sent, follow the check. Reviewing stays on the web.
+/// input step): list, upload, follow the check. Review decisions stay on the web.
 class SignedScanApi {
   static InternalApiClient get _client => InternalApiClient.instance;
+
+  static Future<http.Response> file(String id, String? key, bool save) =>
+      _client.download('/signed-evidence/$id/file${save ? '?download=true' : ''}', fileKey: key);
 
   static Future<void> login({required String username, required String password}) async {
     await _client.postJson('/auth/login', {'username': username, 'password': password});
@@ -37,10 +39,6 @@ class SignedScanApi {
   static Future<SignedContractOverview> overview(String documentId) async => SignedContractOverview.fromJson(
         await _client.get('/contract-documents/$documentId/signed-evidence') as Map<String, dynamic>,
       );
-
-  /// The signed copy itself; an encrypted one needs the employee's file key.
-  static Future<http.Response> file(String evidenceId, {String? fileKey}) =>
-      _client.download('/signed-evidence/$evidenceId/file', fileKey: fileKey);
 
   /// Saves the signed copy; the server reads it with OCR on its own afterwards.
   static Future<SignedContractOverview> upload(

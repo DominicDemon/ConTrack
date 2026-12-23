@@ -1,7 +1,8 @@
+import 'scan_file_actions.dart';
+
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
-import 'scan_file_viewer.dart';
 import 'signed_contract_detail_page.dart';
 import '../../widgets/app_ui.dart';
 
@@ -48,15 +49,16 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
     if (mounted) _load();
   }
 
-  Future<void> _open(CustomerScan scan) async {
+  bool _opening = false;
+  Future<void> _open(CustomerScan scan, bool save) async {
     if (_key.text.trim().isEmpty) { setState(() => _error = 'Nhập key xem bản scan của bạn.'); return; }
-    setState(() => _error = null);
+    setState(() { _error = null; _opening = true; });
     try {
-      final response = await CustomerScanApi.instance.open(scan.fileId, _key.text.trim());
+      final response = await CustomerScanApi.instance.open(scan.fileId, _key.text.trim(), download: save);
       if (!mounted) return;
-      await ScanFileViewerPage.open(context,
-          bytes: response.bodyBytes, fileName: scan.fileName, contentType: response.headers['content-type'] ?? 'application/octet-stream');
+      await presentScan(context, scan.fileName, save, response);
     } on CustomerScanException catch (e) { if (mounted) setState(() => _error = e.message); }
+    finally { if (mounted) setState(() => _opening = false); }
   }
 
 
@@ -114,7 +116,7 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
           Row(children: [const Icon(Icons.description_outlined), const SizedBox(width: 10), Expanded(child: Text(scan.fileName, style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis)), _Status(ready: scan.ready, status: scan.status)]),
           const SizedBox(height: 8), Text('${scan.contractCode ?? 'Hợp đồng'}${scan.contractName == null ? '' : ' · ${scan.contractName}'}', style: TextStyle(color: muted)),
           const SizedBox(height: 4), Text('Lưu ngày ${_date(scan.uploadedAt)}', style: TextStyle(fontSize: 12, color: muted)),
-          if (scan.ready) Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _hasKey == true ? () => _open(scan) : null, icon: const Icon(Icons.visibility_outlined), label: const Text('Xem bản scan'))),
+          if (scan.ready) ScanFileActions(enabled: _hasKey == true && !_opening, open: (save) => _open(scan, save)),
         ])))),
       ])));
   }

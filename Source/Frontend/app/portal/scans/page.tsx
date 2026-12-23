@@ -1,4 +1,5 @@
 "use client";
+import { saveScan } from "../save-scan";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -53,17 +54,20 @@ export default function CustomerScansPage() {
     setError(""); setNotice(""); setFiles([]); setSelected(contract);
   }
 
-  async function open(scan: Scan) {
+  async function open(scan: Scan, download = false) {
     setError("");
     // Shown at the top right, next to where the customer is looking, and the cursor goes to the key field.
     if (!key.trim()) { toast.warning("Nhập key xem bản scan của bạn trước khi mở."); keyInput.current?.focus(); return; }
     setLoadingContract(scan.fileId);
-    const tab = window.open("", "_blank");
+    const tab = download ? null : window.open("", "_blank");
     try {
-      const response = await fetch(`/api/customer/scans/${scan.fileId}/file`, { credentials: "same-origin", cache: "no-store", headers: { "X-File-Key": key.trim() } });
+      const response = await fetch(`/api/customer/scans/${scan.fileId}/file${download ? "?download=true" : ""}`, { credentials: "same-origin", cache: "no-store", headers: { "X-File-Key": key.trim() } });
       if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw new Error(body?.message ?? "Không mở được bản scan."); }
       touchFileKey(key);
-      const url = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      if (download) return saveScan(blob, scan.fileName);
+      const url = URL.createObjectURL(blob);
+      if (tab) tab.opener = null;
       if (tab) tab.location.assign(url); else window.location.assign(url);
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) { tab?.close(); toast.error((e as Error).message); keyInput.current?.focus(); } finally { setLoadingContract(null); }
@@ -130,7 +134,8 @@ export default function CustomerScansPage() {
     <section style={{ marginTop: 30 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Bản scan hợp đồng</h2><p className={s.muted}>Tìm kiếm bản scan bạn đã tải lên và bản scan được chia sẻ cho bạn.</p></div><span className={s.badge}>{visibleScans.length} bản scan</span></div>
       {scans && scans.length > 0 && <section className={ui.card}>
         {visibleScans.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>Không tìm thấy bản scan phù hợp</strong></div> : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Bản scan</th><th>Hợp đồng</th><DateSortHeader label="Ngày lưu" order={scanOrder} onChange={setScanOrder}/><th>Trạng thái</th><th/></tr></thead><tbody>{scanPage.rows.map(scan => <tr key={scan.fileId}>
-          <td><strong style={{ overflowWrap: "anywhere" }}>{scan.fileName}</strong><div className={s.muted} style={{ fontSize: 11 }}>{scan.kind === "customer-upload" ? "Bạn đã tải lên" : scan.kind === "evidence" ? "Bản scan hợp đồng" : "Được chia sẻ"}</div></td><td>{scan.contractCode ?? "—"}{scan.contractName && <div className={s.muted} style={{ fontSize: 11 }}>{scan.contractName}</div>}</td><td className={s.muted}>{when(scan.uploadedAt)}</td><td><span className={`${s.badge} ${scan.status === "Rejected" ? s.warning : ""}`}>{statusText[scan.status] ?? (scan.ready ? "Sẵn sàng xem" : "Đang chờ cấp quyền")}</span></td><td>{scan.ready && <button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan)}>{loadingContract === scan.fileId ? "Đang mở…" : "Xem"}</button>}</td>
+          <td><strong style={{ overflowWrap: "anywhere" }}>{scan.fileName}</strong><div className={s.muted} style={{ fontSize: 11 }}>{scan.kind === "customer-upload" ? "Bạn đã tải lên" : scan.kind === "evidence" ? "Bản scan hợp đồng" : "Được chia sẻ"}</div></td><td>{scan.contractCode ?? "—"}{scan.contractName && <div className={s.muted} style={{ fontSize: 11 }}>{scan.contractName}</div>}</td><td className={s.muted}>{when(scan.uploadedAt)}</td><td><span className={`${s.badge} ${scan.status === "Rejected" ? s.warning : ""}`}>{statusText[scan.status] ?? (scan.ready ? "Sẵn sàng xem" : "Đang chờ cấp quyền")}</span></td><td>{scan.ready && <><button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan)}>{loadingContract === scan.fileId ? "…" : "Xem"}</button>
+          <button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan, true)}>Tải về</button></>}</td>
         </tr>)}</tbody></table><Pager {...scanPage} label="bản scan"/></div>}</section>}
       {scans?.length === 0 && <div className={s.empty}><FileScan size={42}/><strong>Chưa có bản scan nào</strong><p>Bản scan khách hàng gửi sẽ hiển thị tại đây.</p></div>}
     </section>

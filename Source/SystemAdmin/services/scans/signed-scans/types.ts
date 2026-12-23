@@ -75,6 +75,26 @@ export interface PaperCopies {
   sentDate: string | null;
   returned: number;
   returnedDate: string | null;
+  /** Days after sentDate by which the copies are expected back (7 unless changed). */
+  returnDays: number;
+  /** Papers sent with the contract (invoice, power of attorney…). */
+  items: PaperItem[] | null;
+}
+
+export interface PaperItem {
+  name: string;
+  sent: number;
+  expectedReturn: number;
+  returned: number;
+}
+
+/** A document attached to the contract (handover record, appendix…) with its own paper copies. */
+export interface AttachedPaper {
+  documentId: string;
+  documentCode: string | null;
+  documentName: string;
+  contractStatus: string;
+  paperCopies: PaperCopies | null;
 }
 
 export interface SignedVersion {
@@ -164,6 +184,8 @@ export interface SignedEvidenceOverview {
   /** Paper-signing steps already done for the current version (kept on the server). */
   paperSteps?: PaperStep[];
   paperCopies: PaperCopies | null;
+  /** Documents attached to this contract that the user may open. */
+  attachments?: AttachedPaper[];
 }
 
 export type PaperStep = "TAX_CHECKED" | "PRINTED" | "SIGNED_ON_PAPER";
@@ -295,7 +317,7 @@ export interface SignedEvidenceApi {
   reject(evidenceId: string, reason: string): Promise<SignedEvidenceOverview>;
   supersede(evidenceId: string, file: File, reason: string): Promise<SignedEvidenceOverview>;
   /** fileKey: the employee's 12-character key, needed for an encrypted scan. */
-  downloadFile(evidenceId: string, fileKey?: string): Promise<DownloadedScanFile>;
+  downloadFile(evidenceId: string, fileKey?: string, download?: boolean): Promise<DownloadedScanFile>;
   retryKeywords(evidenceId: string, fileKey?: string): Promise<ScanKeywordState>;
   addKeyword(evidenceId: string, input: AddScanKeywordInput): Promise<ScanKeyword>;
   removeKeyword(evidenceId: string, keywordId: string): Promise<void>;

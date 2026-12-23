@@ -1,13 +1,14 @@
+import 'scan_file_actions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/scans/signed_scan_dto.dart';
 import '../../services/scans/searchable_pdf.dart';
+import '../../services/scans/scan_draft.dart';
 import '../../services/scans/internal_api_client.dart';
 import '../../services/scans/signed_scan_api.dart';
 import '../../services/session.dart';
 import '../../utils/app_toast.dart';
 import '../../widgets/app_ui.dart';
-import 'scan_file_viewer.dart';
 import 'scan_review_page.dart';
 
 Color _statusColor(String status) => switch (status) {
@@ -106,7 +107,16 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
   SignedContractOverview? _overview;
   String? _error;
   bool _busy = false;
-  String? _opening;
+  bool _opening = false;
+
+  Future<void> _open(SignedEvidenceItem item, bool save) async {
+    setState(() => _opening = true);
+    try {
+      await staffFile(context, item.fileName, save, (key) => SignedScanApi.file(item.evidenceId, key, save));
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
   bool get _scannerAvailable => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
@@ -126,7 +136,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
     final overview = _overview;
     if (overview?.currentVersion == null) return;
     try {
-      final document = await ScanReviewPage.scan(context, title: 'Bản ký giấy', name: 'ban-ky-${overview!.documentCode ?? overview.documentId}');
+      final document = await ScanReviewPage.scan(context, title: 'Bản ký giấy', draftKey: 'signed/${overview!.documentId}/${overview.currentVersion!.versionId}', name: 'ban-ky-${overview.documentCode ?? overview.documentId}');
       if (document == null || !mounted) return;
       final signDate = await showDatePicker(context: context, helpText: 'Ngày ký ghi trên bản giấy',
           initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
@@ -135,7 +145,8 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
       final pdf = await SearchablePdf.build(document);
       if (pdf.withoutTextBecause != null && mounted) AppToast.error(context, SearchablePdf.noTextNotice(pdf.withoutTextBecause!));
       final file = ScanFile(bytes: pdf.bytes, fileName: '${document.fileName}.pdf', contentType: 'application/pdf');
-      final updated = await SignedScanApi.upload(overview.documentId, versionId: overview.currentVersion!.versionId, signDate: signDate, file: file);
+      final updated = await ScanDraftStore.upload(document.draftReceipt, () => SignedScanApi.upload(
+        overview.documentId, versionId: overview.currentVersion!.versionId, signDate: signDate, file: file));
       if (!mounted) return;
       setState(() => _overview = updated);
       AppToast.success(context, 'Đã gửi bản ký giấy để kiểm tra.');
@@ -145,18 +156,6 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
       if (mounted) AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _open(SignedEvidenceItem evidence) async {
-    if (_opening != null) return;
-    setState(() => _opening = evidence.evidenceId);
-    try {
-      await openStaffScan(context, fileName: evidence.fileName, download: (key) => SignedScanApi.file(evidence.evidenceId, fileKey: key));
-    } on InternalApiException catch (e) {
-      if (mounted) AppToast.error(context, e.message);
-    } finally {
-      if (mounted) setState(() => _opening = null);
     }
   }
 
@@ -187,13 +186,12 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
           Text('Bản ký đã gửi', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           if (o.evidences.isEmpty) const EmptyState(icon: Icons.document_scanner_outlined, title: 'Chưa có bản ký nào', message: 'Quét bản giấy đã ký và đóng dấu để gửi kiểm tra.'),
-          ...o.evidences.map((e) => Card(margin: const EdgeInsets.only(bottom: 10), clipBehavior: Clip.antiAlias, child: ListTile(
-            onTap: () => _open(e),
-            leading: _opening == e.evidenceId
-                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.picture_as_pdf_outlined),
+          ...o.evidences.map((e) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
             title: Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}\nBấm để xem'),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}'),
+              ScanFileActions(enabled: !_opening && !_busy, open: (save) => _open(e, save)),
+            ]),
             trailing: StatusPill(SignedScanLabels.evidenceStatus(e.status), _statusColor(e.status)),
           ))),
         ],

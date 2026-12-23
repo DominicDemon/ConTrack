@@ -140,7 +140,7 @@ public static class CustomerPortalEndpoints
         api.MapGet("/scans/{fileId:long}/file", async (long fileId, HttpContext c, CustomerScanService scans, CancellationToken ct) =>
         {
             var file = await scans.OpenAsync(Current(c).Id, fileId, c.Request.Headers["X-File-Key"].FirstOrDefault(), ct);
-            c.Response.Headers.CacheControl = "no-store";
+            ScanEndpoints.RecordFileAccess(c, "Customer", Current(c).Id, "scans", fileId);
             return Results.File(file.Content, file.ContentType, file.FileName);
         });
         // The customer's own vault (022): documents they keep with us; no employee can open them.
@@ -173,7 +173,7 @@ public static class CustomerPortalEndpoints
         api.MapGet("/vault/{id:long}/file", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>
         {
             var file = await vault.OpenAsync(Current(c).Id, id, c.Request.Headers["X-File-Key"].FirstOrDefault(), ct);
-            c.Response.Headers.CacheControl = "no-store";
+            ScanEndpoints.RecordFileAccess(c, "Customer", Current(c).Id, "vault", id);
             return Results.File(file.Content, file.ContentType, file.FileName);
         });
         api.MapPost("/vault/{id:long}/reread", async (long id, HttpContext c, CustomerVaultService vault, CancellationToken ct) =>

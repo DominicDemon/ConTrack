@@ -23,6 +23,10 @@ class SearchablePdf {
   /// Used to export a scan and to upload one, so it is never larger than the server takes ([ScanPdfBuilder.maxBytes]):
   /// a PDF with text that would be is made again of the pictures alone, compressed until it fits.
   static Future<ExportedPdf> build(ScanDocument document) async {
+    final warning = ScanDocument.checkCount(0, document.pages.length);
+    if (warning != null) throw FormatException(warning);
+    // Saving a scan locally must never send its images to the server by default.
+    if (!document.useServerOcr) return ExportedPdf(await compute(buildDocumentPdf, document));
     String reason;
     try {
       final pages = await compute(prepareOcrPages, document);

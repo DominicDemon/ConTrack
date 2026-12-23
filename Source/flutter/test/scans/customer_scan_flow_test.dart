@@ -6,7 +6,6 @@ import 'package:dtc_digitizingcontract/pages/scans/customer_contract_scan_captur
 import 'package:dtc_digitizingcontract/pages/home_page.dart';
 import 'package:dtc_digitizingcontract/pages/login_page.dart';
 import 'package:dtc_digitizingcontract/pages/scans/signed_contract_detail_page.dart';
-import 'package:dtc_digitizingcontract/pages/scans/scan_file_viewer.dart';
 import 'package:dtc_digitizingcontract/pages/scans/signed_contract_list_page.dart';
 import 'package:dtc_digitizingcontract/services/scans/customer_scan_api.dart';
 import 'package:dtc_digitizingcontract/utils/scan_pdf_builder.dart';
@@ -246,7 +245,7 @@ void main() {
     expect(find.text('ban-scan-mua.pdf'), findsOneWidget);
     expect(find.text('Chờ cấp quyền'), findsOneWidget);
     // Without a key no scan can be opened.
-    final view = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Xem bản scan'));
+    final view = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Xem'));
     expect(view.onPressed, isNull);
     await finish(tester);
   });
@@ -263,19 +262,19 @@ void main() {
     await tester.tap(find.text('Bản scan'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(TextButton, 'Xem bản scan'));
+    await tester.tap(find.widgetWithText(TextButton, 'Xem'));
     await tester.pumpAndSettle();
     expect(find.text('Nhập key xem bản scan của bạn.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'khoa-cua-toi');
-    await tester.tap(find.widgetWithText(TextButton, 'Xem bản scan'));
+    await tester.tap(find.widgetWithText(TextButton, 'Xem'));
     await tester.pumpAndSettle();
 
     final opened = server.requests.lastWhere((r) => r.url.path.endsWith('/scans/7/file'));
     expect(opened.headers['X-File-Key'], 'khoa-cua-toi');
-    expect(find.byType(ScanFileViewerPage), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(RememberedFileKey.value, 'khoa-cua-toi');
-    await tester.tap(find.byType(CloseButton));
+    await tester.pageBack();
     await tester.pumpAndSettle();
     await finish(tester);
   });

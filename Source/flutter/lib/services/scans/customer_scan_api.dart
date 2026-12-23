@@ -116,7 +116,7 @@ class CustomerScanApi {
   Future<dynamic> _request(String path, {String method = 'GET', Object? body}) async {
     await _ready();
     if (method != 'GET' && _csrf == null) _csrf = '${(await _request('/auth/csrf'))['token']}';
-    final headers = {..._headers, if (body != null) 'Content-Type': 'application/json; charset=utf-8', if (_csrf != null) 'X-CSRF-TOKEN': _csrf!};
+    final headers = {..._headers, if (body != null) 'Content-Type': 'application/json; charset=utf-8', 'X-CSRF-TOKEN': ?_csrf};
     final request = http.Request(method, _url(path))..headers.addAll(headers);
     if (body != null) request.body = jsonEncode(body);
     final response = await _http.send(request).then(http.Response.fromStream);
@@ -196,7 +196,7 @@ class CustomerScanApi {
 
   Future<dynamic> _multipart(String path, ScanFile file, Map<String, String> fields, String failure) async {
     await _ready();
-    if (_csrf == null) _csrf = '${(await _request('/auth/csrf'))['token']}';
+    _csrf ??= '${(await _request('/auth/csrf'))['token']}';
     final request = http.MultipartRequest('POST', _url(path))
       ..headers.addAll({..._headers, 'X-CSRF-TOKEN': _csrf!})
       ..fields.addAll(fields)
@@ -231,7 +231,7 @@ class CustomerScanApi {
     return response;
   }
 
-  Future<http.Response> open(String fileId, String key) => _withKey('/scans/$fileId/file', key, failure: 'Không mở được bản scan.');
+  Future<http.Response> open(String fileId, String key, {bool download = false}) => _withKey('/scans/$fileId/file${download ? '?download=true' : ''}', key, failure: 'Không mở được bản scan.');
 
   // The customer's own vault: documents only they can open.
   Future<List<VaultItem>> vault({String? query, String? category, bool trash = false}) async {
@@ -250,7 +250,7 @@ class CustomerScanApi {
   Future<void> vaultPurge(String id) => _request('/vault/trash/$id', method: 'DELETE');
   Future<void> vaultAddKeyword(String id, String type, String value) => _request('/vault/$id/keywords', method: 'POST', body: {'type': type, 'value': value});
   Future<void> vaultRemoveKeyword(String id, String keywordId) => _request('/vault/$id/keywords/$keywordId', method: 'DELETE');
-  Future<http.Response> vaultOpen(String id, String key) => _withKey('/vault/$id/file', key);
+  Future<http.Response> vaultOpen(String id, String key, {bool download = false}) => _withKey('/vault/$id/file${download ? '?download=true' : ''}', key);
   Future<void> vaultReread(String id, String key) => _withKey('/vault/$id/reread', key, method: 'POST', failure: 'Không đọc lại được.');
   Future<List<String>> vaultEmail(String id, String key, List<String> recipients, String? note) async {
     final response = await _withKey('/vault/$id/email', key, method: 'POST', body: {'recipients': recipients, 'note': note}, failure: 'Không gửi được email.');

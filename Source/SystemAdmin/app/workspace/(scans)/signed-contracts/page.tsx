@@ -8,7 +8,8 @@ export default function SignedContractsPage() {
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Bản ký giấy</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Hợp đồng ký trên giấy (khách doanh nghiệp): in hợp đồng đã thống nhất, hai bên ký và đóng dấu, rồi scan và tải lên tại đây.
-          Hành chính kiểm tra chữ ký, con dấu và xác nhận để ghi nhận hợp đồng đã ký. Hợp đồng ký online không nằm trong danh sách này.
+          Hành chính kiểm tra chữ ký, con dấu và xác nhận để ghi nhận hợp đồng đã ký. Hợp đồng cá nhân đã ký OTP có thể lưu thêm bản
+          đóng dấu đỏ: mở từ màn Theo dõi sau ký, bấm Tải bản đóng dấu.
         </p>
       </div>
       <ContractList />

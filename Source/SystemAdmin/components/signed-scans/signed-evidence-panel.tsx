@@ -1,7 +1,9 @@
 "use client";
+import { downloadBlob } from "./download-blob";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Printer, RefreshCw, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Paperclip, Printer, RefreshCw, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,24 +22,14 @@ import { ScanKeywordsSection } from "./scan-keywords-section";
 import { SIGNING_PERMISSIONS } from "@/services/scans/auth";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
-import { PaperCopiesCard } from "./paper-copies-card";
+import { PaperCopiesCard, PaperCopiesStatus } from "./paper-copies-card";
+import { contractHref } from "./contract-list";
 import { SignedEvidenceCard } from "./signed-evidence-card";
 import { SupersedeEvidenceForm, UploadEvidenceForm } from "./signed-evidence-forms";
 import { ContractStatusBadge } from "./status-badge";
 
 /** How often the panel asks again while OCR is still reading a file. */
 const POLL_MS = 2000;
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; overview: SignedEvidenceOverview };
 
@@ -84,6 +76,7 @@ export function SignedEvidencePanel({
   const { ensureKey, withFileKey } = useFileKey();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [missing, setMissing] = useState<string[]>([]);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
@@ -155,7 +148,7 @@ export function SignedEvidencePanel({
         await ensureKey();
         preview = window.open("about:blank", "_blank");
       }
-      const { blob, fileName } = await withFileKey((key) => signedEvidenceApi.downloadFile(evidence.evidenceId, key), {
+      const { blob, fileName } = await withFileKey((key) => signedEvidenceApi.downloadFile(evidence.evidenceId, key, download), {
         beforeAsk: () => preview?.close(),
         afterAsk: () => {
           if (wantsPreview) preview = window.open("about:blank", "_blank");
@@ -171,7 +164,13 @@ export function SignedEvidencePanel({
       }
     } catch (error) {
       preview?.close();
-      if (!(error instanceof FileKeyCancelled)) toast.error(await blobErrorMessage(error, "Không tải được tệp bản ký."));
+      if (!(error instanceof FileKeyCancelled)) {
+        const message = await blobErrorMessage(error, "Không tải được tệp bản ký.");
+        if (message.includes("Không tìm thấy tệp của bản ký")) {
+          setMissing(ids => [...ids, evidence.evidenceId]);
+        }
+        toast.error(message);
+      }
     } finally {
       setOpeningId(null);
     }
@@ -270,15 +269,27 @@ export function SignedEvidencePanel({
   const pending = data.evidences.some((evidence) => evidence.status === "PendingReview");
   const paperSteps = data.contractStatus === "PendingSignature" && !accepted && !pending;
   const working = data.evidences.filter((evidence) => evidence.status === "PendingReview" || evidence.status === "Accepted");
-  const method = data.signedOnline ? "Ký online (OTP)" : accepted ? "Ký giấy, bằng chứng hợp lệ" : "Chưa ghi nhận";
+  // Signed by OTP: the printed copy with the red seal may be filed afterwards; it changes neither the date nor the status.
+  const stampedCopy = data.signedOnline && data.contractStatus === "Signed";
+  const method = data.signedOnline ? (accepted ? "Ký online (OTP), đã lưu bản đóng dấu" : "Ký online (OTP)")
+    : accepted ? "Ký giấy, bằng chứng hợp lệ" : "Chưa ghi nhận";
 
   return (
     <div className="space-y-6">
-      {data.signedOnline ? (
+      {stampedCopy && (canUploadScan || accepted || pending) ? (
+        <Alert className="border-emerald-500/30 bg-emerald-500/5">
+          <CheckCircle2 className="size-4 text-emerald-600" />
+          <AlertTitle>Hợp đồng đã ký OTP · Bản in đóng dấu đỏ</AlertTitle>
+          <AlertDescription>
+            In bản đã ký ở màn Theo dõi sau ký (Xem bản đã ký), đóng dấu đỏ rồi tải bản scan lên để Hành chính xác nhận. Bản đóng dấu chỉ
+            lưu thêm vào hồ sơ: ngày ký, hạn thanh toán và trạng thái hợp đồng không đổi.
+          </AlertDescription>
+        </Alert>
+      ) : data.signedOnline ? (
         <Alert className="border-emerald-500/30 bg-emerald-500/5">
           <CheckCircle2 className="size-4 text-emerald-600" />
           <AlertTitle>Hợp đồng ký online</AlertTitle>
-          <AlertDescription>Hợp đồng đang hoặc đã ký online bằng OTP nên không lưu bản ký giấy.</AlertDescription>
+          <AlertDescription>{data.uploadBlockedReason ?? "Hợp đồng đang ký online bằng OTP."}</AlertDescription>
         </Alert>
       ) : canUploadScan ? (
         <Alert className="border-blue-500/30 bg-blue-500/5">
@@ -344,12 +355,41 @@ export function SignedEvidencePanel({
         />
       )}
 
+      {!!data.attachments?.length && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Paperclip className="size-5 text-primary" />
+              Biên bản, văn bản đi kèm
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {data.attachments.map((attachment) => (
+                <li key={attachment.documentId} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <Link href={contractHref(attachment.documentId)} className="font-medium text-primary hover:underline">
+                      {attachment.documentCode ?? attachment.documentName}
+                    </Link>
+                    {attachment.documentCode && <p className="truncate text-sm text-muted-foreground">{attachment.documentName}</p>}
+                  </div>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <ContractStatusBadge status={attachment.contractStatus} />
+                    <PaperCopiesStatus copies={attachment.paperCopies} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       {canUploadScan && data.currentVersion && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileUp className="size-5 text-primary" />
-              Tải bản ký giấy
+              {stampedCopy ? "Tải bản đóng dấu đỏ" : "Tải bản ký giấy"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -409,6 +449,7 @@ export function SignedEvidencePanel({
           <SignedEvidenceCard
             evidence={evidence}
             opening={openingId === evidence.evidenceId}
+            missing={missing.includes(evidence.evidenceId)}
             canReview={can(SIGNING_PERMISSIONS.review)}
             onOpen={(item, download) => void open(item, download)}
             onAccept={(item, input) =>

@@ -688,6 +688,32 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
                 Row(false, "1", "", "", "1", "", ""),
                 Row(false, "Cộng", "", "", "", "", ""), Row(false, "Thuế VAT", "", "", "", "", ""),
                 Row(true, "Tổng cộng", "", "", "", "", ""), Row(false, "Bằng chữ", "", "", "", "", ""));
+            // Bên A / Bên B as a bordered table: a label cell, then its value across the rest of the row (or Điện thoại | value | Fax: | value).
+            int[] partyWidths = [1900, 3300, 900, 2900];
+            TableCell PartyCell(int span, string text, bool bold = false)
+            {
+                var width = partyWidths.Skip(partyWidths.Length - span).Sum();
+                var props = new TableCellProperties(new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa });
+                if (span > 1) props.Append(new GridSpan { Val = span });
+                return new TableCell(props, Line(text, bold, JustificationValues.Left));
+            }
+            TableRow Pair(string label, string value, bool bold = false) => new(
+                new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[0].ToString(), Type = TableWidthUnitValues.Dxa }), Line(label, false, JustificationValues.Left)),
+                PartyCell(3, value, bold));
+            Table Party(params TableRow[] rows) => new([new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(BorderValues.Single)),
+                new TableGrid(partyWidths.Select(w => new GridColumn { Width = w.ToString() })), .. rows]);
+            var partyA = Party(
+                Pair("Địa chỉ", ""),
+                new TableRow(
+                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[0].ToString(), Type = TableWidthUnitValues.Dxa }), Line("Điện thoại", false, JustificationValues.Left)),
+                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[1].ToString(), Type = TableWidthUnitValues.Dxa }), Line("", false, JustificationValues.Left)),
+                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[2].ToString(), Type = TableWidthUnitValues.Dxa }), Line("Fax:", false, JustificationValues.Left)),
+                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[3].ToString(), Type = TableWidthUnitValues.Dxa }), Line("", false, JustificationValues.Left))),
+                Pair("Mã số thuế", ""), Pair("Đại diện", "", true), Pair("Chức vụ", "", true),
+                Pair("Tài khoản số", ""), Pair("Tại ngân hàng", ""), Pair("Email", ""));
+            var partyB = Party(
+                Pair("Địa chỉ", "{{PROVIDER_ADDRESS}}"), Pair("Mã số thuế", "{{PROVIDER_TAX_CODE}}"),
+                Pair("Đại diện", "{{PROVIDER_REPRESENTATIVE_NAME}}", true));
             TableCell Signer(params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), .. lines]);
             var signatures = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(none)),
                 new TableGrid(new GridColumn { Width = "4500" }, new GridColumn { Width = "4500" }),
@@ -705,12 +731,8 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
                 Line("- Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;"),
                 Line("- Nhu cầu và khả năng của hai bên."),
                 Line("Hôm nay, chúng tôi gồm:"),
-                Line("Bên A: {{CUSTOMER_COMPANY}}", true), Line("Địa chỉ: {{CUSTOMER_ADDRESS}}"), Line("Điện thoại: {{CUSTOMER_CONTACT_PHONE}}"),
-                Line("Fax: {{CUSTOMER_FAX}}"), Line("Mã số thuế: {{CUSTOMER_TAX_CODE}}"), Line("Đại diện: {{CUSTOMER_CONTACT_NAME}}"),
-                Line("Chức vụ: {{CUSTOMER_CONTACT_TITLE}}"), Line("Tài khoản số: {{CUSTOMER_BANK_ACCOUNT_NUMBER}}"),
-                Line("Tại ngân hàng: {{CUSTOMER_BANK_NAME}}"), Line("Email: {{CUSTOMER_EMAIL}}"),
-                Line("Bên B: {{PROVIDER_LEGAL_NAME}}", true), Line("Địa chỉ: {{PROVIDER_ADDRESS}}"), Line("Mã số thuế: {{PROVIDER_TAX_CODE}}"),
-                Line("Đại diện: {{PROVIDER_REPRESENTATIVE_NAME}}"),
+                Line("Bên A:", true), partyA,
+                Line("Bên B: {{PROVIDER_LEGAL_NAME}}", true), partyB,
                 Line("Hai bên thống nhất ký kết hợp đồng với các điều khoản sau đây:"),
                 Line("Điều 1: Nội dung hợp đồng", true), Line(""),
                 Line("Điều 2: Giá trị hợp đồng và thanh toán", true), items,

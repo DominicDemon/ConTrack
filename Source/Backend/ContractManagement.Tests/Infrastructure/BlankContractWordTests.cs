@@ -26,9 +26,13 @@ public class BlankContractWordTests
         var filled = InternalWordDocument.Blocks(InternalWordDetails.FillParty(bytes, new Dictionary<string, string> {
             ["CUSTOMER_COMPANY"] = "CÔNG TY BA SAO", ["CUSTOMER_FAX"] = "024 3569 0588", ["CUSTOMER_BANK_NAME"] = "VCB" }, clearMissing: true)).Select(b => b.Text).ToList();
         Assert.Contains("Bên A: CÔNG TY BA SAO", filled);
-        Assert.Contains("Fax: 024 3569 0588", filled);
-        Assert.Contains("Tại ngân hàng: VCB", filled);
-        Assert.Contains("Chức vụ:", filled);                       // no value: the placeholder is cleared, the label stays
+        // Bên A is a table like a real contract: each label cell is followed by its value cell.
+        string After(string label) => filled[filled.IndexOf(label) + 1];
+        Assert.Equal("024 3569 0588", After("Fax:"));
+        Assert.Equal("VCB", After("Tại ngân hàng"));
+        Assert.Equal("", After("Chức vụ"));                        // no value: the cell stays empty, the label stays
+        Assert.DoesNotContain(filled, t => t.Contains("{{CUSTOMER_") && !t.Contains("CONTACT_NAME")); // only the signer line keeps one
         Assert.Contains("Bên B: {{PROVIDER_LEGAL_NAME}}", filled);  // Bên B is left to Fill
+        Assert.Contains("{{PROVIDER_ADDRESS}}", filled);
     }
 }

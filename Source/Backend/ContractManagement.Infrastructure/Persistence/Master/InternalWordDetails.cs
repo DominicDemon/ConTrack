@@ -224,6 +224,8 @@ public static class InternalWordDetails
                         .TakeWhile(b => b.Cell == block.Cell + 1);
                 valueBlocks = candidates.ToList();
                 var parts = valueBlocks.Select(b => Clean(b.Text)).ToList();
+                // "Bên A:" followed straight by its table: the name goes after the colon.
+                if (heading.Success && parts.Count == 0) { hits.Add(new PartyHit(key, "", block, [])); continue; }
                 if (parts.Count == 0 || parts.Any(t => labelPattern.IsMatch(t) || boundary.IsMatch(t)))
                 {
                     notes.Add($"Kiểm tra vị trí điền thông tin sau “{text}”.");

@@ -65,6 +65,8 @@ export interface ContractListItem {
   /** The newest paper evidence that is not replaced, if any. */
   paperEvidenceStatus: SignedEvidenceStatus | null;
   paperCopies: PaperCopies | null;
+  /** BUSINESS signs on paper; PERSON signed by OTP and filed its printed copy with the red seal. */
+  partyType: "BUSINESS" | "PERSON";
 }
 
 /** Paper copies of a contract, totals so far; null on a contract = not tracked. Dates are yyyy-MM-dd. */

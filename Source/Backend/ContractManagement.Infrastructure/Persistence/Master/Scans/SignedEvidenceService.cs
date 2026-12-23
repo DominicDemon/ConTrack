@@ -127,6 +127,13 @@ public sealed class SignedEvidenceService(
                 group => ((SignedEvidenceStatus)group.MaxBy(row => row.Evidence.ContractSignedEvidenceId)!
                     .Evidence.ContractSignedEvidenceStatus).ToString());
 
+        var businessIds = (await db.ContractDynamicValues.AsNoTracking()
+                .Where(value => ids.Contains(value.ContractDocumentId) && versionIds.Contains(value.ContractVersionId)
+                    && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business))
+                .Select(value => new { value.ContractDocumentId, value.ContractVersionId }).ToListAsync(cancellationToken))
+            .Where(value => contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId))
+            .Select(value => value.ContractDocumentId).ToHashSet();
+
         // A contract still being signed by OTP takes no copy yet; once both parties signed, its stamped copy is due.
         return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId)
                 || (fullyOnline.Contains(versionId) && row.Status == (int)ContractDocumentStatus.Signed)).Select(row =>
@@ -142,7 +149,12 @@ public sealed class SignedEvidenceService(
                 version?.ContractVersionVersionNo,
                 version is not null && online.Contains(version.ContractVersionId),
                 latest.GetValueOrDefault(row.DocumentId),
-                row.PaperCopies);
+                row.PaperCopies)
+            {
+                PartyType = businessIds.Contains(row.DocumentId)
+                    ? ContractManagement.Domain.Internal.InternalDraftPolicy.Business
+                    : ContractManagement.Domain.Internal.InternalDraftPolicy.Person,
+            };
         }).ToList();
     }
 

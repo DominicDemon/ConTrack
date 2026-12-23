@@ -27,7 +27,11 @@ public sealed record ContractListItemDto(
     long? VersionNo,
     bool SignedOnline,
     string? PaperEvidenceStatus,
-    PaperCopiesDto? PaperCopies = null);
+    PaperCopiesDto? PaperCopies = null)
+{
+    /// <summary>BUSINESS (signs on paper) or PERSON (signs by OTP; listed once its stamped copy is filed).</summary>
+    public string PartyType { get; init; } = ContractManagement.Domain.Internal.InternalDraftPolicy.Business;
+}
 
 /// <summary>Paper copies of a contract; null on the contract = not tracked. Also the body of POST paper-copies (totals so far).</summary>
 /// <param name="ReturnDays">Days after <paramref name="SentDate"/> by which the copies are expected back.</param>

@@ -48,7 +48,7 @@ public sealed class SignedEvidenceContractsTests
         var list = await service.ListContractsAsync(default);
         var overview = await service.GetOverviewAsync(1, default);
 
-        Assert.Single(list);
+        Assert.Equal("BUSINESS", Assert.Single(list).PartyType);
         Assert.Equal(1, overview.DocumentId);
         // The draft names no entity: the customer's first one.
         Assert.Equal("Công ty Cổ phần ABC", overview.CustomerName);
@@ -183,6 +183,8 @@ public sealed class SignedEvidenceContractsTests
         Assert.Equal(new DateOnly(2026, 11, 25), db.ContractPaymentMilestones.Single().ContractPaymentMilestoneDuedate);
         Assert.Contains(db.AuditLogs, log => log.ActionType == SignedEvidenceService.StampedCopyAction);
         Assert.False((await service.GetOverviewAsync(1, default)).CanUpload);
+        // Once filed, the stamped copy lists the contract on Bản ký giấy, marked as a person.
+        Assert.Equal("PERSON", Assert.Single(await service.ListContractsAsync(default)).PartyType);
     }
 
     [Fact]

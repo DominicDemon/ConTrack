@@ -73,6 +73,13 @@ export interface DepartmentStaffDto {
   activeTicketCount?: number;
 }
 
+/** A department a wrongly addressed ticket can go to; without a head it cannot receive tickets. */
+export interface TicketTransferTargetDto {
+  departmentId: number;
+  departmentName: string;
+  headName?: string | null;
+}
+
 export interface TicketDto {
   ticketSupportId: number;
   customerId?: number | null;

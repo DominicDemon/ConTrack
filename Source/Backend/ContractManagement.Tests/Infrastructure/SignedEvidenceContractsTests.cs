@@ -129,19 +129,31 @@ public sealed class SignedEvidenceContractsTests
         var waiting = await service.GetOverviewAsync(1, default);
         Assert.False(waiting.CanUpload);
         Assert.Contains("Chờ hai bên ký xong", waiting.UploadBlockedReason);
+        Assert.Empty(await service.ListContractsAsync(default));
         await Assert.ThrowsAsync<ContractManagement.Application.Features.Internal.InternalAppException>(
             () => service.UploadAsync(1, 10, new DateOnly(2026, 12, 1), "scan.pdf", [1], default));
 
         // Both signed and the contract is signed: the printed copy with the red seal may be filed.
         db.ContractElectronicSignatures.Local.Single(s => s.ContractElectronicPartytype == 2).ContractElectronicStatus = 1;
         db.ContractDocuments.Local.Single().ContractDocumentStatus = 4;
+        // As the OTP signing does: its signed PDF (file role 1) gets an evidence row with status 1. It is no paper scan.
+        db.FileStorages.Add(new FileStorage { FileStorageFileid = 6, FileStorageObjectid = 1, FileStorageObjecttype = "CONTRACT_SIGNING",
+            FileStorageFiletype = "FULLY_SIGNED_PDF", FileStorageFilename = "signed.pdf", FileStorageFilepath = "signed.pdf", FileStorageStoragekey = "signed.pdf",
+            FileStorageContenttype = "application/pdf", FileStorageFilesize = 1, FileStorageSha256 = "s" });
+        db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentFileId = 6, ContractDocumentId = 1, ContractVersionId = 10,
+            FileStorageFileid = 6, ContractDocumentFileRole = 1, IsPrimary = true });
+        db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractSignedEvidenceId = 6, ContractDocumentFileId = 6, Rowversion = [1],
+            ContractSignedEvidenceSigndate = new DateOnly(2026, 11, 20), UploadedByEmployeeid = 5, ContractSignedEvidenceStatus = 1 });
         db.SaveChanges();
         var signed = await service.GetOverviewAsync(1, default);
         Assert.True(signed.SignedOnline);
         Assert.True(signed.CanUpload);
         Assert.Null(signed.UploadBlockedReason);
-        // A stamped copy is not a paper signing: the queue still leaves the contract out until a scan is filed.
-        Assert.Empty(await service.ListContractsAsync(default));
+        // The stamped copy is required: the contract waits in the paper queue, still signed online, with nothing filed.
+        var queued = Assert.Single(await service.ListContractsAsync(default));
+        Assert.True(queued.SignedOnline);
+        Assert.Equal("Signed", queued.ContractStatus);
+        Assert.Null(queued.PaperEvidenceStatus);
 
         // Accepting the filed copy keeps the OTP signing date, the payment due date and the status.
         var signDate = new DateTime(2026, 11, 20, 3, 0, 0);
@@ -164,7 +176,8 @@ public sealed class SignedEvidenceContractsTests
         await service.AcceptAsync(7, "Đã đối chiếu bản in", default);
 
         db.ChangeTracker.Clear();
-        Assert.Equal((int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.Accepted, db.ContractSignedEvidences.Single().ContractSignedEvidenceStatus);
+        Assert.Equal((int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.Accepted, db.ContractSignedEvidences.Single(e => e.ContractSignedEvidenceId == 7).ContractSignedEvidenceStatus);
+        Assert.True(db.ContractDocumentFiles.Single(f => f.ContractDocumentFileId == 6).IsPrimary);
         Assert.Equal(4, db.ContractDocuments.Single().ContractDocumentStatus);
         Assert.Equal(signDate, db.ContractVersions.Single().ContractVersionSigndate);
         Assert.Equal(new DateOnly(2026, 11, 25), db.ContractPaymentMilestones.Single().ContractPaymentMilestoneDuedate);

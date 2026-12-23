@@ -49,6 +49,12 @@ void main() {
     expect(flat.any((p) => p.b - p.r > 170), isTrue);
     expect(alignText(flat), same(flat));
   });
+  test('The editor does not turn an already oriented page twice in Align', () {
+    final sideways = img.copyRotate(lines(), angle: -90);
+    final edited = renderScanPage(ScanPageEdit(img.encodeJpg(sideways),
+        filter: ScanFilter.align, orientationResolved: true, turns: 1));
+    expect(img.decodeJpg(edited)!.width, 300);
+  });
   test('Correct sideways text and apply manual turns last', () {
     final sideways = img.copyRotate(lines(), angle: -90);
     expect(estimateTextAlignment(sideways).sideways, isTrue);

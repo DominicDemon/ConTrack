@@ -190,6 +190,114 @@ public static class SupportTicketEmailTemplate
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
 
+    /// <summary>To the head of the department a wrongly addressed ticket was passed to.</summary>
+    public static EmailMessage BuildTransferToHeadEmail(
+        string recipient,
+        SupportTicketDto ticket,
+        string fromDepartment,
+        string fromHeadName,
+        string reason,
+        string systemAdminTicketUrl)
+    {
+        var subject = $"[{ApplicationBranding.Name} Support] Ticket {ticket.TicketCode} được chuyển tới {ticket.Department}";
+        var (vnTime, utcTime) = FormatTimestamps(DateTime.UtcNow);
+        var headName = string.IsNullOrWhiteSpace(ticket.DepartmentHeadName) ? "Trưởng phòng" : ticket.DepartmentHeadName!;
+        var customerLabel = ticket.CreatedByName ?? ticket.TenantName;
+        var message = $"Lý do chuyển: {reason}\n\nNội dung khách hàng gửi:\n{ticket.TicketDescription}";
+
+        var textBody = $"""
+            YÊU CẦU HỖ TRỢ ĐƯỢC CHUYỂN TỚI PHÒNG BAN CỦA BẠN
+
+            Xin chào {headName},
+
+            {fromHeadName} ({fromDepartment}) đã chuyển yêu cầu hỗ trợ sau tới {ticket.Department}:
+
+            - Mã Ticket: {ticket.TicketCode}
+            - Tiêu đề: {ticket.TicketSubject}
+            - Khách hàng: {customerLabel}
+            - Mức độ ưu tiên: {GetPriorityLabel(ticket.TicketPriority)}
+            - Thời gian chuyển: {vnTime} GMT+7 ({utcTime} UTC)
+
+            {message}
+
+            Vui lòng mở yêu cầu để phân công xử lý:
+            {systemAdminTicketUrl}
+
+            Trân trọng,
+            Hệ thống Thông báo Tự động {ApplicationBranding.Name}
+            """;
+
+        var htmlBody = BuildHtmlLayout(
+            subject: subject,
+            bannerTitle: "YÊU CẦU ĐƯỢC CHUYỂN PHÒNG BAN",
+            bannerSubtitle: $"Mã Ticket: #{ticket.TicketCode} • {fromDepartment} → {ticket.Department}",
+            greetingHtml: $"Xin chào <strong>{WebUtility.HtmlEncode(headName)}</strong>,",
+            introHtml: $"<strong>{WebUtility.HtmlEncode(fromHeadName)}</strong> ({WebUtility.HtmlEncode(fromDepartment)}) đã chuyển yêu cầu hỗ trợ sau tới phòng ban của bạn. Vui lòng phân công xử lý:",
+            ticket: ticket,
+            senderDisplayName: customerLabel,
+            messageTitle: "Lý do chuyển và nội dung yêu cầu",
+            messageContent: message,
+            attachmentSummary: null,
+            vnTime: vnTime,
+            utcTime: utcTime,
+            ctaText: "Mở Ticket Để Phân Công",
+            ctaUrl: systemAdminTicketUrl,
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi một yêu cầu hỗ trợ được chuyển phòng ban.");
+
+        return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
+    }
+
+    /// <summary>To the customer: where the ticket went, who has it now, and which department to choose next time.</summary>
+    public static EmailMessage BuildTransferToCustomerEmail(
+        string recipient,
+        SupportTicketDto ticket,
+        string fromDepartment,
+        string reason,
+        string customerPortalTicketUrl)
+    {
+        var subject = $"[{ApplicationBranding.Name} Support] Yêu cầu hỗ trợ {ticket.TicketCode} đã được chuyển sang {ticket.Department}";
+        var (vnTime, utcTime) = FormatTimestamps(DateTime.UtcNow);
+        var customerName = string.IsNullOrWhiteSpace(ticket.CreatedByName) ? "Quý khách" : ticket.CreatedByName!;
+        var receiver = string.IsNullOrWhiteSpace(ticket.DepartmentHeadName) ? ticket.Department : $"Trưởng phòng {ticket.DepartmentHeadName} ({ticket.Department})";
+        var message = $"Phòng ban bạn đã chọn: {fromDepartment}\nPhòng ban phụ trách: {ticket.Department}\nNgười tiếp nhận: {receiver}\nLý do chuyển: {reason}"
+            + $"\n\nBạn không cần gửi lại yêu cầu. Lần sau với nội dung tương tự, vui lòng chọn {ticket.Department} để được xử lý nhanh hơn.";
+
+        var textBody = $"""
+            YÊU CẦU HỖ TRỢ ĐÃ ĐƯỢC CHUYỂN PHÒNG BAN
+
+            Xin chào {customerName},
+
+            Yêu cầu hỗ trợ {ticket.TicketCode} ({ticket.TicketSubject}) của bạn được gửi tới {fromDepartment}, nhưng nội dung này do {ticket.Department} phụ trách nên chúng tôi đã chuyển giúp bạn.
+
+            {message}
+
+            Xem chi tiết trên Cổng khách hàng {ApplicationBranding.Name}:
+            {customerPortalTicketUrl}
+
+            Trân trọng,
+            Bộ phận Hỗ trợ Khách hàng {ApplicationBranding.Name}
+            """;
+
+        var htmlBody = BuildHtmlLayout(
+            subject: subject,
+            bannerTitle: "YÊU CẦU ĐÃ ĐƯỢC CHUYỂN PHÒNG BAN",
+            bannerSubtitle: $"Mã Ticket: #{ticket.TicketCode} • {ticket.Department}",
+            greetingHtml: $"Xin chào <strong>{WebUtility.HtmlEncode(customerName)}</strong>,",
+            introHtml: $"Yêu cầu của bạn được gửi tới <strong>{WebUtility.HtmlEncode(fromDepartment)}</strong>, nhưng nội dung này do <strong>{WebUtility.HtmlEncode(ticket.Department)}</strong> phụ trách nên chúng tôi đã chuyển giúp bạn:",
+            ticket: ticket,
+            senderDisplayName: customerName,
+            messageTitle: "Thông tin chuyển phòng ban",
+            messageContent: message,
+            attachmentSummary: null,
+            vnTime: vnTime,
+            utcTime: utcTime,
+            ctaText: "Xem Chi Tiết Trên Cổng Khách Hàng",
+            ctaUrl: customerPortalTicketUrl,
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi yêu cầu hỗ trợ của bạn được chuyển phòng ban.");
+
+        return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
+    }
+
     private static string BuildHtmlLayout(
         string subject,
         string bannerTitle,

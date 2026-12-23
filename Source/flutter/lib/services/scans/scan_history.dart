@@ -10,6 +10,13 @@ class ScanHistory {
   int _at = -1;
   bool get canUndo => _at > 0;
   bool get canRedo => _at + 1 < _states.length;
+  // The editor cannot restore a document with no pages. Only explicit
+  // deletion may empty it, with a restore action on the empty screen.
+  bool canStepWithPages({required bool redo}) {
+    if (redo ? !canRedo : !canUndo) return false;
+    return _states[_at + (redo ? 1 : -1)].pages.isNotEmpty;
+  }
+
   Set<ScanPhoto> get retained => {
     for (final state in _states)
       for (final page in state.pages) page.photo,

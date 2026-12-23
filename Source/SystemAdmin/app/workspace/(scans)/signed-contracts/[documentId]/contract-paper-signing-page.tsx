@@ -13,16 +13,15 @@ import type { SignedEvidenceOverview } from "@/services/scans/signed-scans";
 export function ContractPaperSigningPage({ documentId }: { documentId: string }) {
   const router = useRouter();
   const [overview, setOverview] = useState<SignedEvidenceOverview | null>(null);
-  // A contract signed by OTP is opened from Theo dõi sau ký (its stamped copy): back goes there, not to the paper queue.
-  const fromAfterSigning = overview?.signedOnline === true;
+  // Opened from the paper queue or from Theo dõi sau ký (a person's stamped copy): back returns where the user came from.
+  const goBack = () => (window.history.length > 1 ? router.back() : router.push("/workspace/signed-contracts"));
 
   return (
     <>
       <div>
-        <Button variant="ghost" className="mb-2 -ml-3 text-muted-foreground"
-          onClick={() => router.push(fromAfterSigning ? "/workspace/contracts/after-signing" : "/workspace/signed-contracts")}>
+        <Button variant="ghost" className="mb-2 -ml-3 text-muted-foreground" onClick={goBack}>
           <ArrowLeft className="mr-2 size-4" />
-          {fromAfterSigning ? "Quay lại Theo dõi sau ký" : "Quay lại danh sách"}
+          Quay lại
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">

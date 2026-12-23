@@ -435,6 +435,24 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     await _run(() => StaffTicketApi.assign(t.id, staffIds: result.ids, priority: result.priority, note: result.note), 'Đã phân công xử lý.');
   }
 
+  /// The customer chose the wrong department: pass the ticket on. This department cannot open it afterwards.
+  Future<void> _transfer(TicketModel t) async {
+    final result = await showModalBottomSheet<({TransferTarget target, String reason})>(
+      context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true,
+      builder: (_) => _TransferSheet(ticket: t),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await StaffTicketApi.transfer(t.id, departmentId: result.target.departmentId, reason: result.reason);
+      if (!mounted) return;
+      AppToast.success(context, 'Đã chuyển sang ${result.target.name}. Trưởng phòng ${result.target.headName} và khách hàng đã được thông báo.');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) { AppToast.error(context, _message(e)); setState(() => _busy = false); }
+    }
+  }
+
   Future<void> _report(TicketModel t) async {
     final result = await showModalBottomSheet<({bool resolved, String text})>(
       context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true,
@@ -485,6 +503,11 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
           const SizedBox(height: 10),
           Text(t.subject, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
+          if (_isCustomer && t.messages.any((m) => m.type == 'TRANSFER')) _Panel(title: 'Yêu cầu đã được chuyển phòng ban', icon: Icons.swap_horiz, children: [
+            Text(t.messages.lastWhere((m) => m.type == 'TRANSFER').content),
+            const SizedBox(height: 8),
+            Text('Bạn không cần gửi lại. Lần sau với nội dung tương tự, hãy chọn ${t.department ?? 'phòng ban này'}.', style: const TextStyle(fontWeight: FontWeight.w600)),
+          ]),
           if (t.resolution != null) ...[
             Container(
               padding: const EdgeInsets.all(14),
@@ -519,6 +542,11 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
             if (!_isCustomer) _InfoRow('Người phụ trách', t.assignedEmployeeName),
             _InfoRow('Ngày gửi', _date(t.createdAt)),
             if (t.resolvedAt != null) _InfoRow('Ngày hoàn thành', _date(t.resolvedAt!)),
+          ]),
+          if (!_isCustomer && !t.isResolved && t.viewerIsHead) _Panel(title: 'Khách hàng gửi nhầm phòng ban?', icon: Icons.swap_horiz, children: [
+            const Text('Chuyển yêu cầu sang phòng phụ trách. Trưởng phòng mới và khách hàng đều nhận thông báo.'),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _transfer(t), icon: const Icon(Icons.swap_horiz), label: const Text('Chuyển phòng ban')),
           ]),
           if (!_isCustomer && internal.isNotEmpty) _Panel(title: 'Lịch sử xử lý nội bộ', icon: Icons.history, children: [
             for (final m in internal) _MessageTile(message: m),
@@ -617,6 +645,72 @@ class _AssignSheetState extends State<_AssignSheet> {
         const SizedBox(height: 16),
         FilledButton.icon(onPressed: staff == null ? null : _submit, icon: const Icon(Icons.send),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), label: const Text('Phân công')),
+      ]),
+    );
+  }
+}
+
+/// The head picks the department in charge and writes why; the customer reads the reason too.
+class _TransferSheet extends StatefulWidget {
+  final TicketModel ticket;
+  const _TransferSheet({required this.ticket});
+  @override
+  State<_TransferSheet> createState() => _TransferSheetState();
+}
+
+class _TransferSheetState extends State<_TransferSheet> {
+  List<TransferTarget>? _targets;
+  TransferTarget? _target;
+  String? _error;
+  final _reason = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    StaffTicketApi.transferTargets(widget.ticket.id).then((rows) {
+      if (!mounted) return;
+      final targets = rows.map(TransferTarget.fromJson).toList();
+      final ready = targets.where((t) => t.headName != null).toList();
+      setState(() { _targets = targets; _target = ready.length == 1 ? ready.first : null; });
+    }).catchError((Object e) {
+      if (mounted) setState(() { _targets = const []; _error = _message(e); });
+    });
+  }
+
+  @override
+  void dispose() { _reason.dispose(); super.dispose(); }
+
+  void _submit() {
+    final target = _target;
+    if (target == null) { setState(() => _error = 'Chọn phòng ban sẽ tiếp nhận yêu cầu.'); return; }
+    if (_reason.text.trim().length < 5) { setState(() => _error = 'Nhập lý do chuyển phòng ban (ít nhất 5 ký tự).'); return; }
+    Navigator.pop(context, (target: target, reason: _reason.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final targets = _targets;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        const Text('Chuyển phòng ban', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('Yêu cầu đang ở ${widget.ticket.department ?? 'phòng bạn'}. Sau khi chuyển, phòng bạn không còn xem được yêu cầu này.', style: TextStyle(color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 12),
+        if (targets == null) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+        for (final t in targets ?? const <TransferTarget>[]) Padding(padding: const EdgeInsets.only(bottom: 8), child: _ChoiceTile(
+          selected: _target == t, icon: Icons.apartment, title: t.name,
+          subtitle: t.headName == null ? 'Chưa có Trưởng phòng để tiếp nhận' : 'Trưởng phòng: ${t.headName}',
+          onTap: () { if (t.headName != null) setState(() => _target = t); },
+        )),
+        const SizedBox(height: 8),
+        TextField(controller: _reason, minLines: 2, maxLines: 4, maxLength: 500, textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Lý do chuyển (khách hàng sẽ đọc được)', alignLabelWithHint: true, border: OutlineInputBorder())),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: scheme.error))),
+        const SizedBox(height: 16),
+        FilledButton.icon(onPressed: targets == null ? null : _submit, icon: const Icon(Icons.swap_horiz),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), label: const Text('Chuyển yêu cầu')),
       ]),
     );
   }
@@ -815,6 +909,7 @@ class _MessageTile extends StatelessWidget {
         'ASSIGNMENT' => ('Phân công', _cyan),
         'STAFF_COMPLETION' => ('Báo cáo hoàn thành', _green),
         'STAFF_REPORT' => ('Đề xuất chuyển người xử lý', _amber),
+        'TRANSFER' => ('Chuyển phòng ban', _amber),
         'INTERNAL_NOTE' => ('Ghi chú nội bộ', _purple),
         _ => null,
       };

@@ -25,8 +25,8 @@ import { StatusBadge } from "./status-badge";
 export const contractHref = (documentId: string) => `/workspace/signed-contracts/${documentId}`;
 
 /**
- * Where a contract stands in paper signing. The server lists only contracts signed on paper: waiting for their copy,
- * or with one. "Chờ ký" alone would read as "go and sign"; the paper is often signed already and only the scan is missing.
+ * Where a contract stands in paper signing. The server lists contracts signed on paper, and a person's contracts signed
+ * by OTP, which must still file their printed copy with the red seal: waiting for their copy, or with one. "Chờ ký" alone would read as "go and sign"; the paper is often signed already and only the scan is missing.
  */
 type Step = "review" | "upload" | "resend" | "accepted" | "other";
 
@@ -43,8 +43,13 @@ const stepOf = (item: ContractListItem): Step => {
   if (item.paperEvidenceStatus === "Accepted") return "accepted";
   if (item.paperEvidenceStatus === "Rejected") return "resend";
   if (item.contractStatus === "PendingSignature") return "upload";
+  // A person's contract signed by OTP: the stamped copy is still due.
+  if (item.signedOnline && item.contractStatus === "Signed") return "upload";
   return "other";
 };
+
+/** Signed by OTP: the copy filed here is the printed contract with the red seal, not the signing itself. */
+const stampedCopy = (item: ContractListItem) => item.signedOnline && item.contractStatus === "Signed";
 
 type Filter = "todo" | "review" | "upload" | "accepted" | "copies" | "overdue" | "all";
 const FILTERS: { value: Filter; label: string; steps: Step[] }[] = [
@@ -69,8 +74,9 @@ const inFilter = (filter: Filter, item: ContractListItem, party: Party = "") =>
 
 function StepBadge({ item }: { item: ContractListItem }) {
   const step = STEPS[stepOf(item)];
+  const hint = stampedCopy(item) && stepOf(item) === "upload" ? "Đã ký OTP: in bản đã ký, đóng dấu đỏ, rồi scan và tải lên." : step.hint;
   return (
-    <span title={step.hint}>
+    <span title={hint}>
       <StatusBadge tone={step.tone}>{step.label}</StatusBadge>
     </span>
   );
@@ -220,7 +226,7 @@ export function ContractList() {
                   {rows.map((item) => (
                     <TableRow key={item.documentId} className="cursor-pointer" onClick={() => router.push(contractHref(item.documentId))}>
                       <TableCell className="font-semibold">{item.documentCode ?? "Chưa cấp mã"}</TableCell>
-                      <TableCell className="max-w-64 whitespace-normal">{item.documentName}</TableCell>
+                      <TableCell className="max-w-64 whitespace-normal">{item.documentName}{stampedCopy(item) && <span className="block text-xs text-muted-foreground">{item.paperEvidenceStatus === "Accepted" ? "Ký OTP · đã có bản đóng dấu đỏ" : "Ký OTP · cần bản đóng dấu đỏ"}</span>}</TableCell>
                       <TableCell className="max-w-64 whitespace-normal">{item.customerName}</TableCell>
                       <TableCell><StatusBadge tone="neutral">{PARTY_LABEL[item.partyType]}</StatusBadge></TableCell>
                       <TableCell className="text-right font-semibold text-primary tabular-nums">{formatMoney(item.totalAmount)}</TableCell>

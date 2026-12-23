@@ -32,9 +32,9 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Key của tôi", icon: LockKeyhole, href: "/workspace/my-key", permissions: ["contract.signed_evidence.view", "contract.scanned.view"] },
   { label: "Quản lý key", icon: KeyRound, href: "/workspace/encryption-keys", permissions: ["system.encryption_key.manage"] },
   { label: "Khách hàng", icon: Contact, href: "/workspace/customers", permissions: ["customer.manage", "customer.manage.all"] },
-  { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["draft.write"] },
   // Sản phẩm và dịch vụ (/workspace/catalog) is hidden from the menu and the overview for now; the page still works by its URL.
   // To show it again: { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] }
+  { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["draft.write"] },
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 

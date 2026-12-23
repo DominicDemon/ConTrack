@@ -410,6 +410,11 @@ public static class InternalHost
         tickets.MapGet("/{id:int}/staff", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetDepartmentStaffAsync(id, TicketActor(c).Id, ct)));
         tickets.MapPost("/{id:int}/assign", async (int id, AssignTicketToStaffRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             Found(await s.AssignToStaffAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
+        // A ticket the customer sent to the wrong department: its head passes it on, the new head and the customer are told.
+        tickets.MapGet("/{id:int}/transfer-targets", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.GetTransferTargetsAsync(id, TicketManager(c).Id, ct)));
+        tickets.MapPost("/{id:int}/transfer", async (int id, TransferTicketDepartmentRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.TransferToDepartmentAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
         tickets.MapPost("/{id:int}/staff-complete", async (int id, StaffCompleteTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(input.Resolution)) throw new ArgumentException("Vui lòng nhập phương án/kết quả xử lý.");

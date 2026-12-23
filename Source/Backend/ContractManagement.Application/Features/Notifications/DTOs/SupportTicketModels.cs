@@ -166,6 +166,22 @@ public sealed class AssignTicketToStaffRequestDto
     public string? Note { get; set; }
 }
 
+/// <summary>A ticket sent to the wrong department goes to this one.</summary>
+public sealed class TransferTicketDepartmentRequestDto
+{
+    public int DepartmentId { get; set; }
+    /// <summary>Why; the new head and the customer both read it.</summary>
+    public string? Reason { get; set; }
+}
+
+public sealed class TicketTransferTargetDto
+{
+    public int DepartmentId { get; set; }
+    public string DepartmentName { get; set; } = string.Empty;
+    /// <summary>Who would receive it; null when the department has no active head (it cannot be chosen then).</summary>
+    public string? HeadName { get; set; }
+}
+
 public sealed class StaffCompleteTicketRequestDto
 {
     public string Resolution { get; set; } = string.Empty;

@@ -54,6 +54,8 @@ class SessionService {
 
   static Future<AppSession> signIn(String account, String password) async {
     final id = account.trim();
+    // The file key remembered on this phone belongs to whoever was signed in before.
+    RememberedFileKey.forget();
     CustomerScanException? asCustomer;
     if (looksLikePhone(id)) {
       try {

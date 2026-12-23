@@ -27,10 +27,13 @@ public static class OnlyOfficeEndpoints
     {
         // shortcut: files live in this process's memory, so one backend instance only; move to shared storage when scaled out.
         api.MapGet("/onlyoffice/files/{key}", (string key, IMemoryCache cache) =>
-            cache.TryGetValue(OnlyOfficeConverter.CachePrefix + key, out object? cached) && cached is CachedFile file
-                ? Results.File(file.Bytes, file.ContentType, file.FileName)
-                : cached is byte[] bytes ? Results.File(bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                : Results.NotFound());
+            cache.Get(OnlyOfficeConverter.CachePrefix + key) switch
+            {
+                CachedFile file => Results.File(file.Bytes, file.ContentType, file.FileName),
+                // Word files being converted to PDF (OnlyOfficeConverter) are stored as plain bytes.
+                byte[] bytes => Results.File(bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                _ => Results.NotFound(),
+            });
         // Edits are read back with downloadAs, so the save callback only has to acknowledge.
         api.MapPost("/onlyoffice/callback/{key}", (string key) => Results.Ok(new { error = 0 }));
 
@@ -61,6 +64,8 @@ public static class OnlyOfficeEndpoints
             return Results.Ok(new { base64 = Convert.ToBase64String(buffer.ToArray()) });
         });
     }
+
+    public static string Sign(object payload, string secret) => OnlyOfficeConverter.Sign(payload, secret);
 
     public static void MapCustomer(RouteGroupBuilder customerApi, IConfiguration configuration, IHostEnvironment environment) =>
         customerApi.MapPost("/onlyoffice/session", (SessionInput input, HttpContext c, IMemoryCache cache) =>
@@ -96,7 +101,7 @@ public static class OnlyOfficeEndpoints
             : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
         var title = Path.GetFileNameWithoutExtension(input.FileName ?? "") is { Length: > 0 } name ? name + extension : "mau-van-ban" + extension;
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        cache.Set("onlyoffice:" + key, new CachedFile(bytes, title, contentType), TimeSpan.FromHours(8));
+        cache.Set(OnlyOfficeConverter.CachePrefix + key, new CachedFile(bytes, title, contentType), TimeSpan.FromHours(8));
         var edit = !readOnly;
         var config = new
         {
@@ -115,6 +120,4 @@ public static class OnlyOfficeEndpoints
     }
 
     private sealed record CachedFile(byte[] Bytes, string FileName, string ContentType);
-
-    public static string Sign(object payload, string secret) => OnlyOfficeConverter.Sign(payload, secret);
 }

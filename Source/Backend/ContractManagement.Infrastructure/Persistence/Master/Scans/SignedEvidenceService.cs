@@ -90,16 +90,22 @@ public sealed class SignedEvidenceService(
     /// </summary>
     public async Task<IReadOnlyList<ContractListItemDto>> ListContractsAsync(CancellationToken cancellationToken)
     {
-        // Only a business signs on paper (a person signs online, even before the director has started the signing):
-        // the party type is read from the content snapshot, as the other contract screens filter it.
+        // A business signs on paper (the party type is read from the content snapshot, as the other contract screens
+        // filter it). A person signs by OTP, then files the printed copy with the red seal: once both parties signed,
+        // the contract waits here too until Hành chính accepts that copy.
         var business = ContractManagement.Domain.Internal.InternalDraftPolicy.PartyTypeMarker(ContractManagement.Domain.Internal.InternalDraftPolicy.Business)!;
         var contracts = await Contracts()
             .Where(row => (row.Status == (int)ContractDocumentStatus.PendingSignature
                     && db.ContractDynamicValues.Any(value => value.ContractDocumentId == row.DocumentId && value.ContractVersionId == row.CurrentVersionId
                         && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business)))
+                || (row.Status == (int)ContractDocumentStatus.Signed
+                    && db.ContractElectronicSignatures.Any(signature => signature.ContractVersionId == row.CurrentVersionId)
+                    && !db.ContractElectronicSignatures.Any(signature => signature.ContractVersionId == row.CurrentVersionId
+                        && signature.ContractElectronicStatus != (int)ElectronicSignatureStatus.Signed))
                 || (from evidence in db.ContractSignedEvidences
                     join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
-                    where documentFile.ContractDocumentId == row.DocumentId && documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+                    where documentFile.ContractDocumentId == row.DocumentId
+                        && documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                     select evidence.ContractSignedEvidenceId).Any())
             .OrderByDescending(row => row.DocumentId).Take(200).ToListAsync(cancellationToken);
         var ids = contracts.Select(row => row.DocumentId).ToList();
@@ -108,6 +114,11 @@ public sealed class SignedEvidenceService(
             .Where(version => versionIds.Contains(version.ContractVersionId))
             .ToDictionaryAsync(version => version.ContractVersionId, cancellationToken);
         var online = await SignedOnlineVersionsAsync(versionIds, cancellationToken);
+        var fullyOnline = new HashSet<long>();
+        foreach (var versionId in online)
+        {
+            if (await SignedFullyOnlineAsync(versionId, cancellationToken)) fullyOnline.Add(versionId);
+        }
         var latest = (await EvidenceRows(documentIds: ids).ToListAsync(cancellationToken))
             .Where(row => row.Evidence.ContractSignedEvidenceStatus != (int)SignedEvidenceStatus.Superseded)
             .GroupBy(row => row.DocumentId)
@@ -123,8 +134,9 @@ public sealed class SignedEvidenceService(
             .Where(value => contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId))
             .Select(value => value.ContractDocumentId).ToHashSet();
 
-        // A contract signed (or being signed) online is listed only once its printed copy with the red seal was filed.
-        return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId) || latest.ContainsKey(row.DocumentId)).Select(row =>
+        // A contract still being signed by OTP takes no copy yet; once both parties signed, its stamped copy is due.
+        return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId)
+                || (fullyOnline.Contains(versionId) && row.Status == (int)ContractDocumentStatus.Signed)).Select(row =>
         {
             var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
             return new ContractListItemDto(
@@ -1078,7 +1090,8 @@ public sealed class SignedEvidenceService(
         IReadOnlyCollection<long>? fileIds = null) =>
         from evidence in db.ContractSignedEvidences.AsNoTracking()
         join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
-        // Only scans filed on this screen: older OTP signings also recorded their signed PDF here, never to be read or checked.
+        // Only paper scans: the OTP signing also writes an evidence row (status 1) for its signed PDF, which would
+        // otherwise read as a scan waiting for review and block filing the stamped copy.
         where documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
             && (documentIds == null || documentIds.Contains(documentFile.ContractDocumentId))
             && (evidenceId == null || evidence.ContractSignedEvidenceId == evidenceId)

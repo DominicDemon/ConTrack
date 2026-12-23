@@ -19,6 +19,14 @@ class StaffTicketApi {
         'staffEmployeeId': staffIds.first, 'staffEmployeeIds': staffIds, 'priority': priority, 'note': note,
       }) as Map<String, dynamic>;
 
+  /// The other departments a ticket sent to the wrong one can go to, with the head who would receive it.
+  static Future<List<Map<String, dynamic>>> transferTargets(int id) async =>
+      ((await _client.get('/tickets/$id/transfer-targets')) as List).whereType<Map<String, dynamic>>().toList();
+
+  /// The department head passes the ticket on; the new head and the customer are told.
+  static Future<void> transfer(int id, {required int departmentId, required String reason}) async =>
+      await _client.postJson('/tickets/$id/transfer', {'departmentId': departmentId, 'reason': reason});
+
   /// The employee in charge reports back to the head: handled (COMPLETED) or could not be (UNRESOLVED).
   static Future<Map<String, dynamic>> complete(int id, String resolution, {required bool resolved}) async =>
       await _client.postJson('/tickets/$id/staff-complete', {'resolution': resolution, 'reportType': resolved ? 'COMPLETED' : 'UNRESOLVED'}) as Map<String, dynamic>;

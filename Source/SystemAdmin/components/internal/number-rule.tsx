@@ -17,7 +17,9 @@ function example(rule: Rule, owner: string) {
   return [rule.companyCode || (owner === "0" ? "DTC" : "FPT"), owner === "0" ? "HĐKT" : rule.typeCode || "KD", get("year") + get("month") + (rule.includeDay ? get("day") : ""), "01"].join("-");
 }
 
-export default function NumberRule({ owner, customerId, manage, selected, choose, openSetup, resolveOwner, onResolved }: {
+/** compact: shown inside another field (the draft's Số hợp đồng), so without its own title. */
+export default function NumberRule({ owner, customerId, manage, selected, choose, openSetup, resolveOwner, onResolved, compact = false }: {
+  compact?: boolean;
   resolveOwner?: () => Promise<OwnerIdentity | undefined>; onResolved?: (identity: OwnerIdentity) => void;
   owner: string; customerId?: string; manage?: boolean; selected?: boolean; choose?: () => void; openSetup?: boolean;
 }) {
@@ -73,7 +75,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
     <label className={s.label}>Phần ngày trong số hợp đồng<select className={ui.field} value={draft.includeDay ? "day" : "month"} onChange={e => setDraft({...draft,includeDay:e.target.value==="day"})}><option value="month">Năm-tháng</option><option value="day">Năm-tháng-ngày</option></select></label>
   </>;
   return <div className={s.fields}>
-    {!choose ? <strong>{owner === "0" ? "Quy tắc số hợp đồng công ty" : `Quy tắc ${side}`}</strong> : (owner === "0" || rule) &&
+    {!choose ? !compact && <strong>{owner === "0" ? "Quy tắc số hợp đồng công ty" : `Quy tắc ${side}`}</strong> : (owner === "0" || rule) &&
       <label><input type="radio" name="number-source" checked={!!selected} onChange={() => { setSavedNotice(false); choose(); }}/>
         {owner === "0" ? " Dùng số theo công ty mình (Bên B)" : " Dùng số theo khách hàng (Bên A)"}</label>}
     {rule && <span className={s.muted}>Dạng số: {example(rule, owner)}</span>}

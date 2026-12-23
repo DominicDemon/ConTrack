@@ -11,14 +11,15 @@ export function PartyEditor({ content, change, useDraftFields }: Props & {useDra
   const [retry, setRetry] = useState(0);
   const [partyError, setPartyError] = useState("");
   const [businesses, setBusinesses] = useState<BusinessOption[]>([]), [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", taxCode: "", address: "", representative: "", phone: "", email: "" }), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ name: "", taxCode: "", address: "", representative: "", representativeTitle: "", phone: "", fax: "", email: "", bankAccountNumber: "", bankName: "" }), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
   // Auto-picks the only company once; later picks ask first (select).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { let active = true; setBusinesses([]); setAdding(false); setError(""); if (!content.customerId || content.partyType !== "BUSINESS") return; internalApi<BusinessOption[]>(`/customers/${content.customerId}/businesses`).then(x => { if(active) { setBusinesses(x); setError(""); if (x.length === 1 && !content.customerBusinessId) apply(x[0]); } }).catch(e => { if(active) setError(e.message); }); return () => { active = false; }; }, [content.customerId,content.partyType,retry]);
   /** Bên A becomes the chosen company: its name, tax code, address, representative, phone and email (the contact person stays). */
   function apply(b: BusinessOption) {
     change(c => ({ ...c, partyType: "BUSINESS", customerBusinessId: b.id, fields: { ...c.fields, CUSTOMER_COMPANY: b.name, CUSTOMER_TAX_CODE: b.taxCode, CUSTOMER_ADDRESS: b.address,
-      CUSTOMER_CONTACT_NAME: b.representative, CUSTOMER_CONTACT_PHONE: b.phone ?? "", CUSTOMER_EMAIL: b.email ?? "" } }));
+      CUSTOMER_CONTACT_NAME: b.representative, CUSTOMER_CONTACT_PHONE: b.phone ?? "", CUSTOMER_EMAIL: b.email ?? "",
+      CUSTOMER_CONTACT_TITLE: b.representativeTitle ?? "", CUSTOMER_FAX: b.fax ?? "", CUSTOMER_BANK_ACCOUNT_NUMBER: b.bankAccountNumber ?? "", CUSTOMER_BANK_NAME: b.bankName ?? "" } }));
   }
   function select(b: BusinessOption) {
     if (content.customerBusinessId && !window.confirm("Đổi sang công ty đã chọn? Nội dung điều khoản viết cố định cần được kiểm tra lại.")) return;
@@ -39,7 +40,7 @@ export function PartyEditor({ content, change, useDraftFields }: Props & {useDra
   async function create() { const customerId=content.customerId; setBusy(true); setError(""); try { const b = await internalApi<BusinessOption>(`/customers/${content.customerId}/businesses`, "POST", form); if(currentCustomer.current!==customerId) return; setBusinesses(bs => [...bs,b]); setAdding(false); select(b); } catch(e) { if(currentCustomer.current===customerId) setError((e as Error).message); } finally { setBusy(false); } }
   return <div className={s.lineItem}><label className={s.label}>Bên giao dịch<select aria-label="Loại bên giao dịch" className={ui.field} disabled={!content.customerId || busy} value={content.partyType ?? ""} onChange={e => void chooseType(e.target.value)}><option value="">Chọn cá nhân hoặc doanh nghiệp</option><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option></select></label>
     {content.partyType === "BUSINESS" && (!useDraftFields || businesses.length > 0) && <><label className={s.label}>Tên công ty<select className={ui.field} value={content.customerBusinessId ?? ""} onChange={e => { const b=businesses.find(x => x.id===e.target.value); if(b) select(b); }}><option value="">Chọn công ty</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name} — {b.taxCode}</option>)}</select></label><button type="button" className={ui.secondaryButton} onClick={() => setAdding(!adding)}>Thêm công ty</button>
-      {adding && <div className={s.fields}>{([['name','Tên công ty'],['taxCode','Mã số thuế'],['address','Địa chỉ'],['representative','Người đại diện công ty'],['phone','SĐT công ty'],['email','Email công ty']] as const).map(([key,label]) => <label className={s.label} key={key}>{label}<input className={ui.field} value={form[key]} onChange={e => setForm({...form,[key]:e.target.value})}/></label>)}<button type="button" className={ui.primaryButton} disabled={busy} onClick={() => void create()}>Lưu công ty</button></div>}</>}
+      {adding && <div className={s.fields}>{([['name','Tên công ty'],['address','Địa chỉ'],['phone','SĐT công ty'],['fax','Fax'],['taxCode','Mã số thuế'],['representative','Người đại diện công ty'],['representativeTitle','Chức vụ người đại diện'],['bankAccountNumber','Tài khoản số'],['bankName','Tại ngân hàng'],['email','Email công ty']] as const).map(([key,label]) => <label className={s.label} key={key}>{label}<input className={ui.field} value={form[key]} onChange={e => setForm({...form,[key]:e.target.value})}/></label>)}<button type="button" className={ui.primaryButton} disabled={busy} onClick={() => void create()}>Lưu công ty</button></div>}</>}
     {partyError && <div role="alert" className={ui.error}>{partyError}</div>}
     {content.partyType === "BUSINESS" && error && <div role="alert" className={ui.error}>{error}<button type="button" className={ui.secondaryButton} onClick={()=>setRetry(n=>n+1)}>Tải lại danh sách công ty</button></div>}
   </div>;

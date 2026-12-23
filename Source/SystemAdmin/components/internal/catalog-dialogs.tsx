@@ -29,6 +29,8 @@ function useSave<T>(onSaved: (result: T) => void) {
   return { busy, error, save };
 }
 
+const emptyCompany = { name: "", taxCode: "", address: "", representative: "", representativeTitle: "", phone: "", fax: "", email: "", bankAccountNumber: "", bankName: "" };
+
 export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/crm/customers" }: {
   customer: CustomerRow | null; onClose: () => void; onSaved: (row: CustomerRow) => void; createUrl?: string;
 }) {
@@ -39,7 +41,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
   const [createForm, setCreateForm] = useState(newCustomer);
   const [businesses, setBusinesses] = useState<BusinessOption[] | null>(null);
   const [adding, setAdding] = useState(false); const [addBusy, setAddBusy] = useState(false); const [addError, setAddError] = useState("");
-  const [company, setCompany] = useState({ name: "", taxCode: "", address: "", representative: "", phone: "", email: "" });
+  const [company, setCompany] = useState(emptyCompany);
   const { busy, error, save } = useSave(onSaved);
   const creating = customer === null;
   const business = partyType !== "PERSON";
@@ -51,7 +53,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
     try {
       const added = await internalApi<BusinessOption>(`/crm/customers/${customer.id}/businesses`, "POST", company);
       setBusinesses(list => [...(list ?? []), added]); setAdding(false);
-      setCompany({ name: "", taxCode: "", address: "", representative: "", phone: "", email: "" });
+      setCompany(emptyCompany);
     } catch (e) { setAddError((e as Error).message); } finally { setAddBusy(false); }
   }
   return <FormDialog title={creating ? "Thêm khách hàng" : `Sửa ${customer.name}`} busy={busy} error={error} ready={ready} submit={creating ? "Thêm khách hàng" : "Lưu thay đổi"} onClose={onClose}
@@ -76,7 +78,9 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
       : <ul className="grid gap-1">{businesses.map(b => <li key={b.id}>{b.name} <span className="text-muted-foreground">· MST {b.taxCode}{b.representative && ` · Đại diện: ${b.representative}`}</span></li>)}</ul>}
       {business && <Button type="button" variant="outline" className="w-fit" disabled={busy || addBusy} onClick={() => setAdding(v => !v)}>{adding ? "Đóng" : partyType === "GROUP" ? "Thêm công ty con" : "Thêm công ty"}</Button>}
       {adding && <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
-        {([["name", "Tên công ty *", 1000], ["taxCode", "Mã số thuế *", 20], ["representative", "Người đại diện công ty *", 200], ["address", "Địa chỉ *", 1000], ["phone", "SĐT công ty", 20], ["email", "Email công ty", 255]] as const)
+        {([["name", "Tên công ty *", 1000], ["address", "Địa chỉ *", 1000], ["phone", "SĐT công ty", 20], ["fax", "Fax", 50], ["taxCode", "Mã số thuế *", 20],
+          ["representative", "Người đại diện công ty *", 200], ["representativeTitle", "Chức vụ người đại diện", 200], ["bankAccountNumber", "Tài khoản số", 50],
+          ["bankName", "Tại ngân hàng", 500], ["email", "Email công ty", 255]] as const)
           .map(([key, label, max]) => <label key={key} className={field}>{label}<Input maxLength={max} value={company[key]} disabled={addBusy} onChange={e => setCompany({ ...company, [key]: e.target.value })}/></label>)}
         {addError && <p role="alert" className={`${ui.error} sm:col-span-2`}>{addError}</p>}
         <Button type="button" className="w-fit" disabled={addBusy || !company.name.trim() || !company.taxCode.trim() || !company.representative.trim() || !company.address.trim()} onClick={() => void addCompany()}>{addBusy ? "Đang lưu…" : "Lưu công ty"}</Button>

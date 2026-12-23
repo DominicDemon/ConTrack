@@ -11,6 +11,8 @@ public static class DraftCompletionPolicy
     public static readonly DraftField[] PartyFields = [new("CUSTOMER_CONTACT_NAME", "Người đại diện", true),
         new("CUSTOMER_COMPANY", "Tên công ty", true), new("CUSTOMER_CONTACT_PHONE", "SĐT", true),
         new("CUSTOMER_ADDRESS", "Địa chỉ", true), new("CUSTOMER_EMAIL", "Email"), new("CUSTOMER_TAX_CODE", "Mã số thuế"),
+        new("CUSTOMER_CONTACT_TITLE", "Chức vụ"), new("CUSTOMER_FAX", "Fax"), new("CUSTOMER_BANK_ACCOUNT_NUMBER", "Tài khoản số"),
+        new("CUSTOMER_BANK_NAME", "Tại ngân hàng"),
         new("PROVIDER_LEGAL_NAME", "Tên pháp lý công ty", true), new("PROVIDER_REPRESENTATIVE_NAME", "Đại diện công ty", true),
         new("PROVIDER_ADDRESS", "Địa chỉ công ty", true), new("PROVIDER_TAX_CODE", "Mã số thuế công ty", true)];
     public static readonly string[] ComputedKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "PAYMENT_SCHEDULE", "ITEM_LIST", "CONTRACT_NAME", "EFFECTIVE_DATE", "EXPIRE_DATE", "CONTRACT_NUMBER", "PAYMENT_METHOD"];

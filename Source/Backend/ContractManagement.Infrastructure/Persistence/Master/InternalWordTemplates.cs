@@ -330,7 +330,10 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var bytes = InternalWordDocument.RestoreParagraphLook(Prepare(input.Document, actor));
         input.Content.Terms = source.Terms.ToList();
         (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
-        var values = PrintValues(input.Content, source).Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
+        var print = PrintValues(input.Content, source);
+        // Bên A's lines take the draft's values even where the template wrote sample text instead of {{…}}.
+        bytes = InternalWordDetails.FillParty(bytes, print, clearMissing: input.Content.CustomerId > 0);
+        var values = print.Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
         bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
         var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, OfficeFingerprint, extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddHours(8))));
         return new(Convert.ToBase64String(bytes), token, items, input.Content.VatPercent);
@@ -477,8 +480,15 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         return await Render(content, content.TemplateSnapshot!, pdf, ct);
     }
 
+    /// <summary>The Word of a template that has none: the blank contract, made once per process (its zip dates differ per build).</summary>
+    public const string BlankWordKey = "contrack-blank-contract.docx";
+    private static readonly Lazy<byte[]> BlankWord = new(InternalWordDocument.BlankContract);
+    public static TemplateDefinition WithBlankWord(TemplateDefinition template) => template with { WordStorageKey = BlankWordKey,
+        WordSha256 = Hash(BlankWord.Value), Terms = Sections(InternalWordDocument.Blocks(BlankWord.Value)) };
+
     public async Task<byte[]> ReadWord(TemplateDefinition template, CancellationToken ct)
     {
+        if (template.WordStorageKey == BlankWordKey) return BlankWord.Value.ToArray();
         if (template.WordStorageKey is null || Path.GetFileName(template.WordStorageKey) != template.WordStorageKey)
             throw new ArgumentException("Mẫu này không có bản Word.");
         var bytes = await storage.ReadAsync(Path.Combine(storage.Root, template.WordStorageKey), ct);

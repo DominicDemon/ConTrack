@@ -342,7 +342,8 @@ export default function DraftEditor({ id }: { id?: string }) {
     const customerForm: CustomerInput = business ? { partyType: groupCustomer ? "GROUP" : "BUSINESS", groupName: groupCustomer ? groupName : "",
       name: f.CUSTOMER_LIAISON_NAME || "", phone: f.CUSTOMER_LIAISON_PHONE || "", email: f.CUSTOMER_LIAISON_EMAIL || "", contactTitle: f.CUSTOMER_LIAISON_TITLE || "",
       company: f.CUSTOMER_COMPANY || "", taxCode: f.CUSTOMER_TAX_CODE || "", address: f.CUSTOMER_ADDRESS || "",
-      representative: f.CUSTOMER_CONTACT_NAME || "", companyPhone: f.CUSTOMER_CONTACT_PHONE || "", companyEmail: f.CUSTOMER_EMAIL || "" }
+      representative: f.CUSTOMER_CONTACT_NAME || "", companyPhone: f.CUSTOMER_CONTACT_PHONE || "", companyEmail: f.CUSTOMER_EMAIL || "",
+      representativeTitle: f.CUSTOMER_CONTACT_TITLE || "", fax: f.CUSTOMER_FAX || "", bankAccountNumber: f.CUSTOMER_BANK_ACCOUNT_NUMBER || "", bankName: f.CUSTOMER_BANK_NAME || "" }
       : { partyType: "PERSON", name: f.CUSTOMER_CONTACT_NAME || f.CUSTOMER_COMPANY || "", phone: f.CUSTOMER_CONTACT_PHONE || "",
         company: "", taxCode: "", address: f.CUSTOMER_ADDRESS || "", email: f.CUSTOMER_EMAIL || "" };
     if (customerBusy) return;
@@ -409,7 +410,10 @@ export default function DraftEditor({ id }: { id?: string }) {
         onChange={e => { const mode = e.target.value === "VI_EN" ? "VI_EN" : null; change(c => ({ ...c, languageMode: mode })); }}>
         <option value="VI">Tiếng Việt</option><option value="VI_EN">Song ngữ Anh – Việt (tiếng Anh trước, tiếng Việt in nghiêng)</option></select></Field>
       <Field label="Tên hợp đồng" required><input required maxLength={1000} className={ui.field} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm…" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
-      <Field label="Số hợp đồng"><p>{content.contractNumber || record?.code || "Cấp khi lưu hợp đồng mới"}</p>{template.wordStorageKey && <span className={s.muted} style={{ fontWeight: 400 }}>Hệ thống tự sinh và tự điền vào dòng “Số: …” đầu văn bản; không cần nhập tay.</span>}</Field>
+      {/* A div, not Field's label: the rule below has its own button and inputs. */}
+      <div className={s.label}><span>Số hợp đồng</span><p>{content.contractNumber || record?.code || "Cấp khi lưu hợp đồng mới"}</p>{template.wordStorageKey && <span className={s.muted} style={{ fontWeight: 400 }}>Hệ thống tự sinh và tự điền vào dòng “Số: …” đầu văn bản; không cần nhập tay.</span>}
+        {/* Every contract takes the company's number (Bên B); numbering by Bên A's rule is no longer offered. */}
+        {!id && <NumberRule owner="0" compact/>}</div>
       {content.partyType === "BUSINESS" && <div className={s.columns}>
         <Field label="Số bản in giấy"><NumberInput className={ui.field} min={1} value={copies.printed} onValueChange={n => editCopies(n ?? 1, copies.expected ?? 1)}/></Field>
         <Field label="Số bản khách gửi lại"><NumberInput className={ui.field} min={0} max={copies.printed ?? undefined} disabled={copies.printed == null} value={copies.expected} onValueChange={n => editCopies(copies.printed ?? 1, n ?? 0)}/></Field>
@@ -474,9 +478,15 @@ export default function DraftEditor({ id }: { id?: string }) {
         {groupCustomer && <Field label="Tên tổng công ty" required><input className={ui.field} maxLength={500} value={groupName} onChange={e => setGroupName(e.target.value)}/></Field>}</>
         : renewal ? <p>{renewal.customerName}</p> : <PartyEditor key={numberSetup.businessId || "customer-party"} content={content} change={change} useDraftFields={!id}/>}
       {content.partyType === "BUSINESS" && <ContactPerson content={content} editing={creatingCustomer} setField={setField}/>}
+    </div></section>
+    {/* What Bên A of the contract says: the company and its representative (or the person), apart from who we work with. */}
+    <section id="customer-party-fields" tabIndex={-1} className={s.section}>
+      <h2>{content.partyType === "BUSINESS" ? "Công ty và người đại diện · ghi vào hợp đồng" : "Thông tin khách hàng · ghi vào hợp đồng"}</h2><div className={s.fields}>
       {template.fields.filter(f => f.key.startsWith("CUSTOMER_") && !f.key.startsWith("CUSTOMER_LIAISON_")
         // The company comes from the Tên công ty dropdown once one is chosen.
-        && !(f.key === "CUSTOMER_COMPANY" && content.partyType === "BUSINESS" && content.customerBusinessId && !creatingCustomer)).map(partyField)}
+        && !(f.key === "CUSTOMER_COMPANY" && content.partyType === "BUSINESS" && content.customerBusinessId && !creatingCustomer)
+        && !(COMPANY_ONLY.includes(f.key) && content.partyType !== "BUSINESS" && !creatingCustomer && !content.fields[f.key]?.trim()))
+        .sort((a, b) => partyRank(a.key) - partyRank(b.key)).map(partyField)}
       {(!id && (creatingCustomer || content.partyType === "BUSINESS")) && [
         { key: "CUSTOMER_CONTACT_NAME", label: content.partyType === "BUSINESS" ? "Người đại diện công ty" : "Họ và tên" },
         { key: "CUSTOMER_TAX_CODE", label: "Mã số thuế" }, { key: "CUSTOMER_EMAIL", label: "Email" }
@@ -487,10 +497,6 @@ export default function DraftEditor({ id }: { id?: string }) {
         <button type="button" className={ui.secondaryButton} disabled={numberSetup.busy} onClick={setupCustomerNumber}>Dùng thông tin Bên A cho pháp nhân</button>}
       {numberSetup.error && <p className={ui.error} role="alert">{numberSetup.error}</p>}
     </div></section>
-    {!id && <section className={s.section}><h2>Số hợp đồng</h2><p>Chờ cấp số khi lưu nháp</p>
-      {/* Every contract takes the company's number (Bên B); numbering by Bên A's rule is no longer offered. */}
-      <NumberRule owner="0"/>
-    </section>}
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
@@ -548,10 +554,19 @@ export default function DraftEditor({ id }: { id?: string }) {
 }
 
 /** Bên A labels by party: a business names its company and representative; old templates still carry "Tên bên khách hàng". */
+/** Bên A in the order a contract's party block lists it; a key not listed keeps its place after these. */
+const PARTY_ORDER = ["CUSTOMER_COMPANY", "CUSTOMER_ADDRESS", "CUSTOMER_CONTACT_PHONE", "CUSTOMER_FAX", "CUSTOMER_TAX_CODE", "CUSTOMER_CONTACT_NAME",
+  "CUSTOMER_CONTACT_TITLE", "CUSTOMER_BANK_ACCOUNT_NUMBER", "CUSTOMER_BANK_NAME", "CUSTOMER_EMAIL"];
+const partyRank = (key: string) => { const i = PARTY_ORDER.indexOf(key); return i < 0 ? PARTY_ORDER.length : i; };
+/** A company's fax and representative's title mean nothing for a person, unless the draft already has them. */
+const COMPANY_ONLY = ["CUSTOMER_FAX", "CUSTOMER_CONTACT_TITLE"];
+
 function partyLabel(key: string, business: boolean): string | undefined {
   const labels: Record<string, [string, string]> = {
     CUSTOMER_COMPANY: ["Tên công ty", "Tên khách hàng"], CUSTOMER_CONTACT_NAME: ["Người đại diện công ty", "Họ và tên"],
     CUSTOMER_CONTACT_PHONE: ["SĐT công ty", "Số điện thoại"], CUSTOMER_EMAIL: ["Email công ty", "Email"], CUSTOMER_ADDRESS: ["Địa chỉ công ty", "Địa chỉ"],
+    CUSTOMER_CONTACT_TITLE: ["Chức vụ người đại diện", "Chức vụ"], CUSTOMER_FAX: ["Fax", "Fax"],
+    CUSTOMER_BANK_ACCOUNT_NUMBER: ["Tài khoản số", "Tài khoản số"], CUSTOMER_BANK_NAME: ["Tại ngân hàng", "Tại ngân hàng"],
   };
   return labels[key]?.[business ? 0 : 1];
 }

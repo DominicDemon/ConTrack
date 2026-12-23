@@ -120,6 +120,21 @@ public sealed class CustomerLookupTests
     }
 
     [Fact]
+    public async Task TheCompanyCarriesTheRestOfBenA_TitleFaxAndBankAccount()
+    {
+        await using var db = Seed();
+        var repo = Repo(db);
+        var created = await repo.CreateCustomer(new CustomerInput("Lê Liên Hệ", "0915550011", "lh@x.vn", "Công ty Ba Sao", "0109990011", "Hà Nội", "BUSINESS",
+            Representative: "Nguyễn Thành Ý", RepresentativeTitle: "Giám đốc", Fax: "(+84-4) 3 569-0588", BankAccountNumber: "131986829",
+            BankName: "Ngân hàng TMCP Á Châu"), 1, default);
+        var f = created.Fields;
+        Assert.Equal(("Giám đốc", "(+84-4) 3 569-0588", "131986829", "Ngân hàng TMCP Á Châu"),
+            (f["CUSTOMER_CONTACT_TITLE"], f["CUSTOMER_FAX"], f["CUSTOMER_BANK_ACCOUNT_NUMBER"], f["CUSTOMER_BANK_NAME"]));
+        var added = await repo.CreateBusiness(created.Id, new("Công ty Bốn Sao", "0109990012", "Đà Nẵng", "Võ Đại Diện", BankName: "VCB"), 1, default);
+        Assert.Equal(("VCB", ""), (added.BankName, added.Fax));
+    }
+
+    [Fact]
     public void WithoutAContactPersonTheContractPhoneAndEmailAreUsed()
     {
         var fields = new Dictionary<string, string> { ["CUSTOMER_CONTACT_PHONE"] = "0912000111", ["CUSTOMER_EMAIL"] = "a@x.vn" };

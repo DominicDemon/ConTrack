@@ -33,7 +33,9 @@ public class DatabaseTemplateTests
         Assert.Empty(empty.Terms);
         Assert.Empty(await repository.TemplateLibrary(true, default, 2));
 
-        var template = Assert.Single(templates);
+        // A new draft opens it as the blank contract in OnlyOffice; the SQL definition itself is unchanged.
+        Assert.Equal(InternalWordTemplates.BlankWordKey, Assert.Single(templates).WordStorageKey);
+        var template = Assert.Single(await repository.TemplateLibrary(false, default));
         Assert.Equal(1, template.Id);
         Assert.Equal(["SCOPE", "PAYMENT"], template.Terms.Select(t => t.Key));
         Assert.All(template.Terms, t => Assert.Equal("", t.Content));

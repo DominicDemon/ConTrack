@@ -7,6 +7,7 @@ const field = "grid gap-2 text-sm font-medium";
 export const newCustomer = (): CustomerInput => ({
   name: "", phone: "", email: "", company: "", taxCode: "", address: "",
   groupName: "", contactTitle: "", representative: "", companyPhone: "", companyEmail: "",
+  representativeTitle: "", fax: "", bankAccountNumber: "", bankName: "",
 });
 
 export const PARTY_TYPE_LABELS: Record<CustomerPartyType, string> = { PERSON: "Cá nhân", BUSINESS: "Doanh nghiệp", GROUP: "Tổng công ty" };
@@ -69,20 +70,32 @@ export function CustomerCreateFields({ value, onChange, busy, emailRequired = fa
           <label className={`${field} sm:col-span-2`}>{value.partyType === "GROUP" ? "Tên công ty con *" : "Tên công ty *"}
             <input className={ui.field} maxLength={1000} value={value.company} onChange={e => set({ company: e.target.value })}/>
           </label>
-          <label className={field}>Mã số thuế *
-            <input className={ui.field} maxLength={20} value={value.taxCode} onChange={e => set({ taxCode: e.target.value })}/>
-          </label>
-          <label className={field}>Người đại diện công ty *
-            <input className={ui.field} maxLength={200} value={value.representative ?? ""} onChange={e => set({ representative: e.target.value })}/>
+          <label className={`${field} sm:col-span-2`}>Địa chỉ công ty
+            <input className={ui.field} maxLength={1000} value={value.address} onChange={e => set({ address: e.target.value })}/>
           </label>
           <label className={field}>SĐT công ty
             <input className={ui.field} type="tel" maxLength={20} value={value.companyPhone ?? ""} onChange={e => set({ companyPhone: e.target.value })}/>
           </label>
+          <label className={field}>Fax
+            <input className={ui.field} maxLength={50} value={value.fax ?? ""} onChange={e => set({ fax: e.target.value })}/>
+          </label>
+          <label className={field}>Mã số thuế *
+            <input className={ui.field} maxLength={20} value={value.taxCode} onChange={e => set({ taxCode: e.target.value })}/>
+          </label>
           <label className={field}>Email công ty
             <input className={ui.field} type="email" maxLength={255} value={value.companyEmail ?? ""} onChange={e => set({ companyEmail: e.target.value })}/>
           </label>
-          <label className={`${field} sm:col-span-2`}>Địa chỉ công ty
-            <input className={ui.field} maxLength={1000} value={value.address} onChange={e => set({ address: e.target.value })}/>
+          <label className={field}>Người đại diện công ty *
+            <input className={ui.field} maxLength={200} value={value.representative ?? ""} onChange={e => set({ representative: e.target.value })}/>
+          </label>
+          <label className={field}>Chức vụ người đại diện
+            <input className={ui.field} maxLength={200} value={value.representativeTitle ?? ""} onChange={e => set({ representativeTitle: e.target.value })}/>
+          </label>
+          <label className={field}>Tài khoản số
+            <input className={ui.field} maxLength={50} value={value.bankAccountNumber ?? ""} onChange={e => set({ bankAccountNumber: e.target.value })}/>
+          </label>
+          <label className={field}>Tại ngân hàng
+            <input className={ui.field} maxLength={500} value={value.bankName ?? ""} onChange={e => set({ bankName: e.target.value })}/>
           </label>
         </div>
       </>}

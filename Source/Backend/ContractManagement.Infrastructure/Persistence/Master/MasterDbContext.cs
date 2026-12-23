@@ -1023,6 +1023,18 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.CustomerBusinessRepresentativeName)
                 .HasMaxLength(500)
                 .HasColumnName("customer_business_representative_name");
+            entity.Property(e => e.CustomerBusinessRepresentativeTitle)
+                .HasMaxLength(200)
+                .HasColumnName("customer_business_representative_title");
+            entity.Property(e => e.CustomerBusinessFax)
+                .HasMaxLength(50)
+                .HasColumnName("customer_business_fax");
+            entity.Property(e => e.CustomerBusinessBankAccountNumber)
+                .HasMaxLength(50)
+                .HasColumnName("customer_business_bank_account_number");
+            entity.Property(e => e.CustomerBusinessBankName)
+                .HasMaxLength(500)
+                .HasColumnName("customer_business_bank_name");
             entity.Property(e => e.CustomerBusinessType)
                 .HasMaxLength(100)
                 .IsUnicode(false)

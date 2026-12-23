@@ -655,6 +655,76 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// The Word a contract made without a Word template starts from: the template's terms become free text typed in OnlyOffice.
+    /// Bên A lists every line of its block ("Label: {{KEY}}", which FillParty fills), Bên B the company's party fields, an items
+    /// table ReadItemsTable reads (STT | Tên | Đơn vị | Số lượng | Đơn giá | Thành tiền, then Cộng / VAT / Tổng cộng / Bằng chữ)
+    /// and the two signers' names. Only keys of PartyFields and computed values, so the draft's checks accept it.
+    /// </summary>
+    public static byte[] BlankContract()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.AddNewPart<StyleDefinitionsPart>().Styles = new Styles(new DocDefaults(
+                new RunPropertiesDefault(new RunPropertiesBaseStyle(ContractFonts(DraftContent.ContractFont), new FontSize { Val = "26" }, new FontSizeComplexScript { Val = "26" })),
+                new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "120", Line = "276", LineRule = LineSpacingRuleValues.Auto }))));
+            Paragraph Line(string text, bool bold = false, JustificationValues? align = null)
+            {
+                var run = new Run(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+                if (bold) run.PrependChild(new RunProperties(new Bold()));
+                return new Paragraph(new ParagraphProperties(new Justification { Val = align ?? JustificationValues.Both }), run);
+            }
+            var none = BorderValues.Nil;
+            TableBorders Borders(BorderValues v) => new(new TopBorder { Val = v, Size = 4 }, new LeftBorder { Val = v, Size = 4 }, new BottomBorder { Val = v, Size = 4 },
+                new RightBorder { Val = v, Size = 4 }, new InsideHorizontalBorder { Val = v, Size = 4 }, new InsideVerticalBorder { Val = v, Size = 4 });
+            TableCell Cell(int width, params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa }), .. lines]);
+            int[] widths = [600, 3100, 1000, 1000, 1500, 1800];
+            TableRow Row(bool bold, params string[] cells) => new(cells.Select((text, i) => Cell(widths[i], Line(text, bold, i == 1 ? JustificationValues.Left : JustificationValues.Center))));
+            var items = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(BorderValues.Single)),
+                new TableGrid(widths.Select(w => new GridColumn { Width = w.ToString() })),
+                Row(true, "STT", "Tên sản phẩm, dịch vụ", "Đơn vị", "Số lượng", "Đơn giá", "Thành tiền"),
+                Row(false, "1", "", "", "1", "", ""),
+                Row(false, "Cộng", "", "", "", "", ""), Row(false, "Thuế VAT", "", "", "", "", ""),
+                Row(true, "Tổng cộng", "", "", "", "", ""), Row(false, "Bằng chữ", "", "", "", "", ""));
+            TableCell Signer(params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), .. lines]);
+            var signatures = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(none)),
+                new TableGrid(new GridColumn { Width = "4500" }, new GridColumn { Width = "4500" }),
+                new TableRow(
+                    Signer(Line("ĐẠI DIỆN BÊN A", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("{{CUSTOMER_CONTACT_NAME}}", true, JustificationValues.Center)),
+                    Signer(Line("ĐẠI DIỆN BÊN B", true, JustificationValues.Center), Line("(Ký, ghi rõ họ tên, đóng dấu)", false, JustificationValues.Center),
+                        Line("", false, JustificationValues.Center), Line("", false, JustificationValues.Center), Line("{{PROVIDER_REPRESENTATIVE_NAME}}", true, JustificationValues.Center))));
+            main.Document = new Document(new Body(
+                Line("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", true, JustificationValues.Center),
+                Line("Độc lập - Tự do - Hạnh phúc", true, JustificationValues.Center),
+                Line("HỢP ĐỒNG", true, JustificationValues.Center),
+                Line("Số: {{CONTRACT_NUMBER}}", false, JustificationValues.Center),
+                Line("Căn cứ:"),
+                Line("- Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;"),
+                Line("- Nhu cầu và khả năng của hai bên."),
+                Line("Hôm nay, chúng tôi gồm:"),
+                Line("Bên A: {{CUSTOMER_COMPANY}}", true), Line("Địa chỉ: {{CUSTOMER_ADDRESS}}"), Line("Điện thoại: {{CUSTOMER_CONTACT_PHONE}}"),
+                Line("Fax: {{CUSTOMER_FAX}}"), Line("Mã số thuế: {{CUSTOMER_TAX_CODE}}"), Line("Đại diện: {{CUSTOMER_CONTACT_NAME}}"),
+                Line("Chức vụ: {{CUSTOMER_CONTACT_TITLE}}"), Line("Tài khoản số: {{CUSTOMER_BANK_ACCOUNT_NUMBER}}"),
+                Line("Tại ngân hàng: {{CUSTOMER_BANK_NAME}}"), Line("Email: {{CUSTOMER_EMAIL}}"),
+                Line("Bên B: {{PROVIDER_LEGAL_NAME}}", true), Line("Địa chỉ: {{PROVIDER_ADDRESS}}"), Line("Mã số thuế: {{PROVIDER_TAX_CODE}}"),
+                Line("Đại diện: {{PROVIDER_REPRESENTATIVE_NAME}}"),
+                Line("Hai bên thống nhất ký kết hợp đồng với các điều khoản sau đây:"),
+                Line("Điều 1: Nội dung hợp đồng", true), Line(""),
+                Line("Điều 2: Giá trị hợp đồng và thanh toán", true), items,
+                Line("Tổng giá trị hợp đồng (đã gồm VAT): {{TOTAL_AMOUNT}} VND."), Line("Lịch thanh toán: {{PAYMENT_SCHEDULE}}."),
+                Line("Điều 3: Quyền và nghĩa vụ của các bên", true), Line(""),
+                Line("Điều 4: Hiệu lực hợp đồng", true), Line("Hợp đồng có hiệu lực từ ngày {{EFFECTIVE_DATE}} đến ngày {{EXPIRE_DATE}}."),
+                Line("Hợp đồng được lập thành 02 bản có giá trị pháp lý như nhau, mỗi bên giữ 01 bản."),
+                signatures,
+                new SectionProperties(new PageSize { Width = 11906, Height = 16838 },
+                    new PageMargin { Top = 1134, Bottom = 1134, Left = 1701, Right = 1134, Header = 708, Footer = 708, Gutter = 0 })));
+        }
+        return stream.ToArray();
+    }
+
     private static string? AlignName(JustificationValues? value) =>
         value == JustificationValues.Center ? "center" : value == JustificationValues.Right || value == JustificationValues.End ? "right"
         : value == JustificationValues.Both || value == JustificationValues.Distribute ? "justify"

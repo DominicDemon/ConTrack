@@ -10,7 +10,6 @@ import { readItemsTable, type AddedRow } from "./word-items-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Maximize2, Minimize2 } from "lucide-react";
 import styles from "./template-workspace.module.css";
 import { contentForServer, internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
@@ -50,9 +49,6 @@ const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đ�
   ["PAYMENT_METHOD", "Phương thức thanh toán"], ["PAYMENT_SCHEDULE", "Lịch thanh toán"], ["ITEM_LIST", "Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)"],
   ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"]];
 // Backend DraftCompletionPolicy.PartyFields.
-const PARTY_VALUES: [string, string][] = [["CUSTOMER_COMPANY", "Tên bên khách hàng"], ["CUSTOMER_CONTACT_NAME", "Người đại diện khách hàng"],
-  ["CUSTOMER_ADDRESS", "Địa chỉ khách hàng"], ["CUSTOMER_CONTACT_PHONE", "SĐT khách hàng"], ["CUSTOMER_EMAIL", "Email khách hàng"], ["CUSTOMER_TAX_CODE", "Mã số thuế khách hàng"],
-  ["PROVIDER_LEGAL_NAME", "Tên pháp lý công ty"], ["PROVIDER_REPRESENTATIVE_NAME", "Đại diện công ty"], ["PROVIDER_ADDRESS", "Địa chỉ công ty"], ["PROVIDER_TAX_CODE", "Mã số thuế công ty"]];
 type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string; placeholderCount?: number; hasItemsTable?: boolean };
 export function wordBlob(base64: string, type: string) {
   return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
@@ -100,18 +96,9 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     finally { setBusy(false); }
   }
   const endpoint = draft ? `/contract-drafts/${draft.id}/word` : inline ? (inline.renewalId ? `/contract-drafts/from-renewal/${inline.renewalId}/word` : `/contract-drafts/from-template/${inline.templateId}/word`) : editTemplate ? `/template-library/${editTemplate.id}` : "/contract-templates/word";
-  const [mobile, setMobile] = useState(false);
-  const [tab, setTab] = useState("edit");
   const [previewCurrent, setPreviewCurrent] = useState(false);
   /** The draft's PDF, opened from the Word toolbar once it is up to date. */
   const [previewOpen, setPreviewOpen] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 850px)");
-    const update = () => setMobile(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
   const [open, setOpen] = useState(!!editTemplate || !!startOpen);
   // Thiết lập tham số hợp đồng, set while the template is made or edited and saved with it.
   const [format, setFormat] = useState<ContractFormat | null>(null);
@@ -151,7 +138,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   // sourceToken / filledFor: a draft's file, the token of the file it was opened from and the draft data it was filled with.
   const [office, setOffice] = useState<{ id: number; fileName: string; base64: string; sourceToken?: string; filledFor?: string } | null>(null);
   const [officeFailed, setOfficeFailed] = useState("");
-  const [copied, setCopied] = useState("");
   const officeEditor = useRef<OnlyOfficeHandle>(null);
   /** Typed in OnlyOffice since the draft's data was last filled in: refilling would lose it, so it is only offered then. */
   const wordEdited = useRef(false);
@@ -165,8 +151,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   // Full screen: the Word pane takes the whole dialog. Everything else is hidden or collapsed, never moved, so OnlyOffice's iframe never reloads.
   const [full, setFull] = useState(false);
   const fullScreen = full && useOffice && !!office;
-  const previewPanel = useRef<ImperativePanelHandle>(null);
-  useEffect(() => { if (fullScreen) previewPanel.current?.collapse(); else previewPanel.current?.expand(); }, [fullScreen]);
   const [tableRows, setTableRows] = useState(2);
   const [tableColumns, setTableColumns] = useState(3);
 
@@ -280,7 +264,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       setPreview({ url: URL.createObjectURL(wordBlob(result.pdfBase64, "application/pdf")), token: result.previewToken });
       setPreviewCurrent(true);
       if (inline && inline.receipt.current !== undefined) inline.receipt.current = result.previewToken;
-      if (showPreview) setTab("preview");
+      void showPreview; // the print opens from Xem trước, never by itself
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   /**
@@ -338,11 +322,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       setBusy(false);
       await extract(new File([wordBlob(base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")], office.fileName), true);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  }
-  async function copyValue(key: string) {
-    if (!key) return;
-    try { await navigator.clipboard.writeText("{{" + key + "}}"); setCopied(key); }
-    catch { setError("Trình duyệt không cho chép. Gõ tay {{" + key + "}} vào văn bản."); }
   }
   async function activate() {
     if (otherCategory || !preview || !previewCurrent || !confirmed) return;
@@ -614,20 +593,14 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       <Button type="button" variant="outline" aria-pressed={fullScreen} onClick={() => setFull(value => !value)}>
         {fullScreen ? <><Minimize2 size={16}/>Thu nhỏ</> : <><Maximize2 size={16}/>Toàn màn hình</>}</Button>
       {/* A draft has no preview pane: the PDF a draft saves with is made from here, and opened from the link. */}
-      {inline ? <>
-        <Button type="button" variant="outline" disabled={busy || officeDown} onClick={() => void refreshFromOffice()}>Cập nhật bản xem trước</Button>
-        <Button type="button" variant="outline" disabled={busy || !preview || !previewCurrent} onClick={() => setPreviewOpen(true)}>Xem trước</Button>
-        <span className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật." : "Cập nhật bản xem trước trước khi lưu nháp."}</span>
-      </> : <label className={styles.toolField}>Chép trường dữ liệu <select className={styles.select} disabled={busy} value="" onChange={e => void copyValue(e.target.value)}>
-        <option value="">Chọn trường rồi Ctrl+V vào văn bản</option>
-        {documentType === 1 && <optgroup label="Hợp đồng">{CONTRACT_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>}
-        <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
-        {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
-      </select></label>}
+      {/* No preview pane: the print is made from here and shown in a dialog (Xem trước), for drafts and templates alike. */}
+      <Button type="button" variant="outline" disabled={busy || officeDown || (!inline && !extraction)}
+        onClick={() => void (inline || (useOffice && office) ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>
+      <Button type="button" variant="outline" disabled={busy || !preview || !previewCurrent} onClick={() => setPreviewOpen(true)}>Xem trước</Button>
+      <span className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật."
+        : inline ? "Cập nhật bản xem trước trước khi lưu nháp." : extraction ? "Cập nhật bản xem trước để kiểm tra trước khi lưu." : ""}</span>
       {stale && !busy && wordEdited.current && <><span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…) sau khi bạn sửa trong Word.</span>
         <Button type="button" variant="outline" onClick={refillDraftOffice}>Điền lại dữ liệu</Button></>}
-      {/* Only the result of copying a field is said here; the buttons speak for themselves. */}
-      {!inline && <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : ""}</span>}
     </div>
     {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
@@ -642,15 +615,13 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <Button type="button" variant="outline" className="w-fit" disabled={busy} onClick={retryOffice}>Thử lại</Button>
   </div>;
   const editPane = officeDown ? <section className={styles.pane} aria-label="Khung soạn thảo">{officeDownPanel}</section> : useOffice && officePane ? officePane : editor;
-  const previewPane = <section className={styles.pane} aria-label="Khung xem trước">
-    <div className={styles.toolbar}><strong>Bản in từ Word</strong>
-      {extraction && <Button type="button" variant="outline" disabled={busy || officeDown} onClick={() => void (useOffice && office ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>}
-      <p className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật." : extraction ? "Cập nhật bản xem trước để kiểm tra các thay đổi." : "Bố cục, ảnh và đường viền được lấy từ file Word."}</p>
-    </div>
-    <div className={styles.scroll}>
-      {preview ? <><a href={preview.url} target="_blank" rel="noreferrer">Mở PDF</a><WordPdfViewer key={preview.url} url={preview.url}/></> : <p className={styles.empty}>{busy ? "Đang chuyển Word sang bản xem trước…" : extraction ? "Chưa có bản in. Bấm Cập nhật bản xem trước để thử lại." : "Chọn file Word để xem bản in tại đây."}</p>}
-    </div>
-  </section>;
+  /** The print, opened from Xem trước once it is up to date: for drafts and templates alike. */
+  const previewDialog = <Dialog open={previewOpen && !!preview && previewCurrent} onOpenChange={setPreviewOpen}>
+    <DialogContent style={{width:"min(960px, 94vw)",maxWidth:"94vw",height:"92dvh",display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <DialogHeader><DialogTitle>{inline ? "Xem trước hợp đồng" : "Xem trước mẫu"}</DialogTitle><DialogDescription>Bản in theo nội dung Word lần cập nhật gần nhất.</DialogDescription></DialogHeader>
+      <div style={{flex:1,minHeight:0}}>{preview && <WordPdfViewer key={preview.url} url={preview.url} pageWidth={760} fill/>}</div>
+    </DialogContent>
+  </Dialog>;
   if (inline) return <>
     {partyWarnings.map(message => <p key={message} role="status">{message}</p>)}
     {error && <p role="alert">{error}</p>}
@@ -664,12 +635,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       after={insertedAfter} table={addTable} image={(at?: string)=>{imageAnchor.current=at ?? null; imageInput.current?.click();}}
       signers={{ a: inline.content.fields.CUSTOMER_CONTACT_NAME || inline.content.fields.CUSTOMER_COMPANY, b: inline.content.fields.PROVIDER_REPRESENTATIVE_NAME }}
       rows={wordTableRows} layouts={tableLayouts} itemsTable={itemsTable && { tableId: itemsTable.tableId, anchors: itemsTable.wordsAnchor ? new Set([...itemsTable.itemAnchors, itemsTable.wordsAnchor]) : itemsTable.itemAnchors }}/>}
-    <Dialog open={previewOpen && !!preview && previewCurrent} onOpenChange={setPreviewOpen}>
-      <DialogContent style={{width:"90vw",maxWidth:"90vw",height:"92dvh",display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <DialogHeader><DialogTitle>Xem trước hợp đồng</DialogTitle><DialogDescription>Bản in theo nội dung Word lần cập nhật gần nhất.</DialogDescription></DialogHeader>
-        <div style={{flex:1,minHeight:0,overflow:"auto"}}>{preview && <WordPdfViewer key={preview.url} url={preview.url}/>}</div>
-      </DialogContent>
-    </Dialog>
+    {previewDialog}
     <input type="file" aria-label="Ảnh chèn thêm" ref={imageInput} hidden accept="image/png,image/jpeg" onChange={e=>void addImage(e.target.files?.[0])}/>
   </>;
   return <>
@@ -704,10 +670,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
               <p className="text-sm text-muted-foreground">Lưu cùng mẫu khi bấm kích hoạt hoặc lưu thay đổi.</p></section>}
           </div>
         </details>}
-        <div className={styles.tabs} hidden={fullScreen}><Button type="button" variant={tab==="edit"?"default":"outline"} onClick={() => setTab("edit")}>Chỉnh mẫu</Button><Button type="button" variant={tab==="preview"?"default":"outline"} onClick={() => setTab("preview")}>Xem trước</Button></div>
-        <div className={styles.workspace}>{mobile ? <><div className={styles.mobilePane} hidden={tab!=="edit"}>{editPane}</div><div className={styles.mobilePane} hidden={tab!=="preview"}>{previewPane}</div></> :
-          <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung" hidden={fullScreen}>⋮</PanelResizeHandle><Panel ref={previewPanel} collapsible collapsedSize={0} defaultSize={38} minSize={25} onExpand={() => setFull(false)}>{previewPane}</Panel></PanelGroup>}
-        </div>
+        <div className={styles.workspace}>{editPane}</div>
+        {previewDialog}
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
         {error && <p role="alert" className="text-red-600">{error}</p>}
         <div className={styles.footer}>

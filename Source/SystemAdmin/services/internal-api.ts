@@ -33,12 +33,14 @@ export type CustomerOption = { id: string; name: string; phone: string; fields: 
 export type CustomerPartyType = "PERSON" | "BUSINESS" | "GROUP";
 /** name, phone, email: the account, i.e. the contact person (Người liên hệ) of a business or a group. company…companyEmail: its first company, the one a contract names. */
 export type CustomerInput = { name: string; phone: string; email: string; company: string; taxCode: string; address: string; partyType?: CustomerPartyType;
-  groupName?: string; contactTitle?: string; representative?: string; companyPhone?: string; companyEmail?: string };
+  groupName?: string; contactTitle?: string; representative?: string; companyPhone?: string; companyEmail?: string;
+  representativeTitle?: string; fax?: string; bankAccountNumber?: string; bankName?: string };
 export type ProductOption = { id: string; name: string; price: number; unit: string | null };
 export type EmployeeOption = { id: string; name: string };
 export type DraftItem = { productId: string | null; name: string; unit?: string; /** Own VAT rate; empty uses the contract rate. */ vatPercent?: number | null; /** Not taxed: VAT "/" (its rate is kept at 0). */ vatExempt?: boolean | null; quantity: number; unitPrice: number; discountPercent: number; discountAmount: number };
 export type DraftTotals = { subtotal: number; discount: number; vat: number; total: number };
-export type BusinessOption = { id: string; name: string; taxCode: string; address: string; representative: string; phone?: string; email?: string };
+export type BusinessOption = { id: string; name: string; taxCode: string; address: string; representative: string; phone?: string; email?: string;
+  representativeTitle?: string; fax?: string; bankAccountNumber?: string; bankName?: string };
 export type DraftMilestone = { key: string; title: string; termKey: string; percent: number; amount: number; anchor: "DATE" | "SIGNED" | "HANDOVER"; offsetDays: number; dueDate: string | null; condition: string };
 export type DraftContent = { /** A Word draft: false = its text has no items table, so no item is required. */ wordItemsTable?: boolean | null; officeOrigin?: boolean; /** A renewal the Sếp made: the Sếp sends and signs it, no Hành chính step. */ directorOrigin?: boolean; parentMilestoneKey?: string | null; parentMilestoneRequired?: boolean | null; numberingBusinessId?: string | null; contractNumber?: string | null; paymentMethod?: "BANK_TRANSFER" | "CASH" | "CASH_OR_TRANSFER" | null; formatVersion?: number; partyType?: string; customerBusinessId?: string | null; paymentMode?: "PERCENT" | "AMOUNT"; milestones?: DraftMilestone[]; templateId: string; customerId: string; name: string; fields: Record<string, string>; items: DraftItem[]; terms: DraftTerm[]; vatPercent: number; effectiveDate: string | null; expireDate: string | null; templateSnapshot: TemplateDefinition | null; totals: DraftTotals; missingFields: string[]; languageMode?: "VI_EN" | null; nameEn?: string | null; fieldsEn?: Record<string, string> | null };
 export type DraftIssue = { code: string; path: string; message: string };

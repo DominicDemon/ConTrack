@@ -35,7 +35,7 @@ public sealed class ContractProgressService(MasterDbContext db)
         {
             var search = filter.Search.Trim();
             // Also the customer's legal entities: their names and tax codes.
-            query = query.Where(x => x.doc.ContractDocumentName.Contains(search) || x.doc.ContractDocumentCode!.Contains(search) || x.CustomerDisplayName.Contains(search)
+            query = query.Where(x => x.doc.ContractDocumentName.Contains(search) || x.doc.ContractDocumentCode!.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(search)) || x.CustomerDisplayName.Contains(search)
                 || db.CustomerBusinesses.Any(b => b.CustomerId == x.doc.CustomerId && (b.CustomerBusinessCompanyTaxIdentifier.Contains(search) || b.CustomerBusinessLegalName.Contains(search))));
         }
         // Dates are stored in UTC; the filter is in Vietnam days (UTC+7).

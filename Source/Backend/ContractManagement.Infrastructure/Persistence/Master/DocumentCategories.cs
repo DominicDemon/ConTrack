@@ -98,9 +98,9 @@ public sealed class DocumentCategories(MasterDbContext db)
         c.Milestones = input.ItemPrices && input.Milestones;
         c.MilestonesRequired = c.Milestones ? input.MilestonesRequired : false;
         c.ParentMilestone = input.ParentMilestone;
-        // The code goes into the company contract number (DTC-KD-…); two types never share one.
+        // The code goes into the company contract number (DTC-HĐKT-…); two types never share one.
         var code = input.NumberCode?.Trim().ToUpperInvariant() ?? "";
-        if (!Regex.IsMatch(code, @"\A[A-Z0-9]{1,10}\z")) throw new ArgumentException("Mã loại trong số hợp đồng gồm 1–10 chữ cái A–Z hoặc chữ số.");
+        if (!Regex.IsMatch(code, @"\A[A-Z0-9Đ]{1,10}\z")) throw new ArgumentException("Mã loại trong số hợp đồng gồm 1–10 chữ cái A–Z, Đ hoặc chữ số.");
         if (await db.DocumentCategories.AnyAsync(x => x.NumberCode == code && x.DocumentCategoryId != c.DocumentCategoryId, ct))
             throw new ArgumentException("Mã loại này đã được loại văn bản khác dùng.");
         c.NumberCode = code;

@@ -40,7 +40,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]); const [products, setProducts] = useState<ProductOption[]>([]);
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [conflict, setConflict] = useState(false);
   const [dirty, setDirty] = useState(false); const dirtyRef = useRef(false); const form = useRef<HTMLFormElement>(null);
-  const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false); const [numberFormKey, setNumberFormKey] = useState(0); const [customerBusy, setCustomerBusy] = useState(false);
+  const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false); const [customerBusy, setCustomerBusy] = useState(false);
   const [customerSearch, setCustomerSearch] = useState(""); const [searching, setSearching] = useState(false); const [lookupError, setLookupError] = useState(""); const [loadAttempt, setLoadAttempt] = useState(0);
   const [wordInfo, setWordInfo] = useState("");
   /** Paper copies typed here and not saved yet; null = as saved, or 2 printed / 1 returned for a new contract. */
@@ -203,7 +203,6 @@ export default function DraftEditor({ id }: { id?: string }) {
   const missing = issues.map(i => i.message);
   function selectCustomer(customer: CustomerOption, businessId: string | null = null, justCreated = false) {
     setCreatingCustomer(false);
-    if (!justCreated) setNumberFormKey(k => k + 1);
     change(current => {
       const mergedFields = { ...current.fields };
       for (const [key, val] of Object.entries(customer.fields)) {
@@ -453,7 +452,6 @@ export default function DraftEditor({ id }: { id?: string }) {
           setCustomerCreateError("");
           setCreatingCustomer(!creatingCustomer);
           if (!creatingCustomer) {
-            setNumberFormKey(k => k + 1);
             change(c => ({ ...c, customerId: "", customerBusinessId: null, partyType: "PERSON",
               fields: c.customerId ? Object.fromEntries(Object.entries(c.fields).filter(([k]) => !k.startsWith("CUSTOMER_"))) : c.fields }));
           }
@@ -477,12 +475,9 @@ export default function DraftEditor({ id }: { id?: string }) {
       {numberSetup.error && <p className={ui.error} role="alert">{numberSetup.error}</p>}
     </div></section>
     {!id && <section className={s.section}><h2>Số hợp đồng</h2><p>Chờ cấp số khi lưu nháp</p>
-      <NumberRule owner="0" selected={!content.numberingBusinessId} choose={() => change(c => ({...c, numberingBusinessId:null}))}/>
-      {content.partyType === "BUSINESS" && <NumberRule key={numberFormKey}
-        resolveOwner={creatingCustomer ? createCustomer : setupCustomerNumber}
-        onResolved={(identity) => change(c => c.customerId === identity.customerId && c.customerBusinessId === identity.businessId ? {...c, numberingBusinessId:identity.businessId} : c)}
-        owner={content.customerBusinessId || ""} customerId={content.customerId} openSetup selected={!!content.customerBusinessId && content.numberingBusinessId === content.customerBusinessId}
-        choose={() => change(c => c.customerBusinessId === content.customerBusinessId && c.customerId === content.customerId ? {...c, numberingBusinessId:c.customerBusinessId} : c)}/>}    </section>}
+      {/* Every contract takes the company's number (Bên B); numbering by Bên A's rule is no longer offered. */}
+      <NumberRule owner="0"/>
+    </section>}
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}

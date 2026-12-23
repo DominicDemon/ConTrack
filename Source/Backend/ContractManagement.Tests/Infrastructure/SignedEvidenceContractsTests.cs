@@ -188,6 +188,43 @@ public sealed class SignedEvidenceContractsTests
     }
 
     [Fact]
+    public async Task ContractNumberWithĐ_MatchesTheScanWhereOcrReadItAsD()
+    {
+        await using var db = Seed(snapshot: """{"customerId":"1","customerBusinessId":4,"partyType":"BUSINESS"}""");
+        db.ContractDocuments.Local.Single().ContractDocumentCode = "DTC-HĐKT-20261223-01";
+        db.FileStorages.Add(new FileStorage { FileStorageFileid = 7, FileStorageObjectid = 1, FileStorageObjecttype = "CONTRACT_DOCUMENT",
+            FileStorageFiletype = "SIGNED_PAPER", FileStorageFilename = "scan.pdf", FileStorageFilepath = "scan.pdf", FileStorageStoragekey = "scan.pdf",
+            FileStorageContenttype = "application/pdf", FileStorageFilesize = 1, FileStorageSha256 = "x" });
+        db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentFileId = 7, ContractDocumentId = 1, ContractVersionId = 10,
+            FileStorageFileid = 7, ContractDocumentFileRole = ContractManagement.Domain.Internal.Scans.ContractDocumentFileRoles.SignedPaper });
+        db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractSignedEvidenceId = 7, ContractDocumentFileId = 7, Rowversion = [1],
+            ContractSignedEvidenceSigndate = new DateOnly(2026, 12, 23), UploadedByEmployeeid = 5,
+            ContractSignedEvidenceStatus = (int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.PendingReview });
+        db.OcrJobs.Add(new OcrJob { OcrJobId = 7, OcrBatchId = 1, FileStorageFileid = 7, PageCount = 1, ScannedAt = DateTime.UtcNow,
+            OcrJobProcessingStatus = ContractManagement.Domain.Internal.Scans.OcrJobStatuses.Success });
+        // The extractor strips diacritics, so the scan's number is stored with D.
+        db.ContractScanKeywords.Add(new ContractScanKeyword { FileStorageFileid = 7, ContractScanKeywordValue = "DTC-HDKT-20261223-01", ContractScanKeywordPagenumber = 1,
+            ContractScanKeywordType = (int)ContractManagement.Domain.Internal.Scans.ScanKeywordType.ContractCode,
+            ContractScanKeywordSource = (int)ContractManagement.Domain.Internal.Scans.ScanKeywordSource.Ocr, CreatedAt = DateTime.UtcNow });
+        db.SaveChanges();
+
+        var overview = await Service(db).GetOverviewAsync(1, default);
+
+        var check = Assert.Single(Assert.Single(overview.Evidences).ContentChecks, c => c.Field == "ContractCode");
+        Assert.Equal("Match", check.Result);
+    }
+
+    [Theory]
+    [InlineData("HDKT")]
+    [InlineData("hđkt")]
+    [InlineData("HĐKT")]
+    public void ContractNumberSearch_ReadsĐAsD(string typed)
+    {
+        // As the list queries compare: the stored number with Đ read as D, against the typed text read the same way.
+        Assert.Contains(ContractCodeText.Plain(typed).ToUpperInvariant(), ContractCodeText.Plain("DTC-HĐKT-20261223-01").ToUpperInvariant());
+    }
+
+    [Fact]
     public async Task Overview_ComparesWithTheLegalEntityChosenInTheContract()
     {
         await using var db = Seed(snapshot: """{"customerId":"1","customerBusinessId":4,"partyType":"BUSINESS"}""");

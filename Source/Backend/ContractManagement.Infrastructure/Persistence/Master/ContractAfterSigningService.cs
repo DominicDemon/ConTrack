@@ -51,7 +51,7 @@ public sealed class ContractAfterSigningService(MasterDbContext db)
         if (filter.DocumentId is { } document) query = query.Where(x => x.d.ContractDocumentId == document);
         if (filter.OwnerId is { } owner) query = query.Where(x => x.d.EmployeeId == owner);
         if (filter.Search?.Trim() is { Length: > 0 } term)
-            query = query.Where(x => x.d.ContractDocumentName.Contains(term) || x.d.ContractDocumentCode!.Contains(term) || x.Customer.Contains(term));
+            query = query.Where(x => x.d.ContractDocumentName.Contains(term) || x.d.ContractDocumentCode!.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(term)) || x.Customer.Contains(term));
         // One row per contract: its last signed version.
         var source = (await query.ToListAsync(ct)).GroupBy(x => x.d.ContractDocumentId)
             .Select(g => g.MaxBy(x => x.v.ContractVersionVersionNo)!).ToList();

@@ -53,7 +53,7 @@ public sealed class OnlineContractSearch(MasterDbContext db, ICurrentEmployee cu
         {
             foreach (var term in terms)
             {
-                hits.AddRange(await documents.Where(d => d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(term))
+                hits.AddRange(await documents.Where(d => d.ContractDocumentCode != null && d.ContractDocumentCode.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(term)))
                     .Select(d => new Hit(d.ContractDocumentId, nameof(ScanKeywordType.ContractCode), d.ContractDocumentCode!, ContractSource))
                     .Take(PerQuery).ToListAsync(ct));
             }

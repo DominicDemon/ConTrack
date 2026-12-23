@@ -14,7 +14,9 @@ public class DraftCompletionTests
         Assert.Contains("Lịch thanh toán",c.MissingFields);
         c.Milestones = [new("1","Đợt 1","UNKNOWN",50,Anchor:"DATE")];
         InternalDraftPolicy.Prepare(c,Template);
-        Assert.Contains(c.MissingFields,x => x.Contains("điều khoản"));
+        // The term is no longer chosen: an unknown one is replaced by the contract's payment term (or its first term).
+        Assert.DoesNotContain(c.MissingFields,x => x.Contains("điều khoản"));
+        Assert.Contains(c.Milestones[0].TermKey, c.Terms.Select(t => t.Key));
         Assert.Contains(c.MissingFields,x => x.Contains("ngày đến hạn"));
         Assert.Contains(c.MissingFields,x => x.Contains("100%"));
     }

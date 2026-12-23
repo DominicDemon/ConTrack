@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:math' as math;
 
 import 'paper_detector.dart';
@@ -195,4 +196,45 @@ class CaptureGate {
     }
     return true;
   }
+}
+
+/// The preview used for finding corners is too small to measure focus on
+/// fine print. Compare short and long gradients inside the detected sheet
+/// using the native Y plane. Skip inconclusive frames with too few edges.
+bool defocusedText(
+  Uint8List data,
+  int width,
+  int height,
+  int stride,
+  List<double> c,
+) {
+  if (width < 360 ||
+      height < 360 ||
+      stride < width ||
+      data.length < (height - 1) * stride + width ||
+      c.length != 8) {
+    return false;
+  }
+  int edges = 0, crisp = 0;
+  for (int row = 0; row < 88; row++) {
+    final v = .09 + .82 * (row + .5) / 88;
+    final left = c[0] + v * (c[6] - c[0]), top = c[1] + v * (c[7] - c[1]);
+    final dx = c[2] + v * (c[4] - c[2]) - left,
+        dy = c[3] + v * (c[5] - c[3]) - top;
+    for (int col = 0; col < 88; col++) {
+      final u = .09 + .82 * (col + .5) / 88;
+      final x = ((left + u * dx) * width).floor().clamp(4, width - 5);
+      final y = ((top + u * dy) * height).floor().clamp(4, height - 5);
+      final i = y * stride + x;
+      final across = (data[i - 4] - data[i + 4]).abs();
+      final down = (data[i - stride * 4] - data[i + stride * 4]).abs();
+      final wide = math.max(across, down);
+      if (wide < 32) continue;
+      edges++;
+      final d = across > down ? 1 : stride;
+      final fine = (data[i - d] - data[i + d]).abs();
+      if (fine >= 22 && fine * 2 >= wide) crisp++;
+    }
+  }
+  return edges >= 64 && crisp * 10 < edges;
 }

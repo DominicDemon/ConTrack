@@ -187,17 +187,35 @@ internal static class Program
                 ?? throw new InvalidOperationException("Không tìm thấy khay ADF. Hãy chọn driver HP (NET).");
             stage = "cấu hình hai mặt";
             feeder.SetProperty(Source, WiaPropertyValue.DUPLEX);
-            feeder.SetProperty(Pages, 2);
             feeder.SetProperty(Intent, intent);
             feeder.SetProperty(6147, dpi);
             feeder.SetProperty(6148, dpi);
             feeder.SetProperty(6151, (int)Math.Round(dpi * 210 / 25.4));
             feeder.SetProperty(6152, (int)Math.Round(dpi * 297 / 25.4));
-            if ((int)feeder.Properties[Pages].Value != 2 || ((int)feeder.Properties[Source].Value & Duplex) == 0)
+            // WIA_IPS_PAGES counts sides. ALL_PAGES lets the driver feed the stack
+            // without a sensor check between two sheets.
+            const int AllPages = 0;
+            int batchSize;
+            try
+            {
+                feeder.SetProperty(Pages, AllPages);
+                batchSize = (int)feeder.Properties[Pages].Value;
+            }
+            catch (WiaException ex) when (ex.ErrorCode == 0x80070057)
+            {
+                batchSize = 2;
+            }
+            if (batchSize != AllPages)
+            {
+                feeder.SetProperty(Pages, 2);
+                batchSize = (int)feeder.Properties[Pages].Value;
+                if (batchSize != 2) throw new InvalidOperationException("Driver không nhận số mặt cần quét.");
+            }
+            if (((int)feeder.Properties[Source].Value & Duplex) == 0)
                 throw new InvalidOperationException("Máy chưa nhận thiết lập hai mặt. Thử driver HP (NET).");
             bool Ready() => ((int)device.Properties[HandlingStatus].Value & FeedReady) != 0;
             bool feederReady = Ready();
-            if (check) { Send(new { name, source = Feeder | Duplex, dpi, intent, feederReady }); return; }
+            if (check) { Send(new { name, source = Feeder | Duplex, dpi, intent, feederReady, batchSize }); return; }
             if (!feederReady) throw new InvalidOperationException(NoPaper);
             var pages = new List<byte[]>();
             string? warning = null;
@@ -212,32 +230,42 @@ internal static class Program
                     transfer.PageScanned += (_, e) =>
                     {
                         using var input = e.Stream;
+                        if (pages.Count >= limit) { transfer.Cancel(); return; }
                         if (input.CanSeek) input.Position = 0;
                         using var bitmap = Image.FromStream(input);
                         using var output = new MemoryStream();
                         bitmap.Save(output, ImageFormat.Jpeg);
                         bytes += output.Length;
-                        if (pages.Count >= limit)
-                        {
-                            warning = "Đã chạm giới hạn số trang. Kiểm tra các mặt còn thiếu.";
-                            return;
-                        }
                         pages.Add(output.ToArray());
                         if (bytes > 36 * 1024 * 1024) bytes = FitPages(pages, limit);
+                        if (pages.Count == limit)
+                        {
+                            warning = "Đã đạt giới hạn trang. Kiểm tra giấy còn lại trong khay.";
+                            transfer.Cancel();
+                        }
                     };
-                    transfer.Download();
+                    try { transfer.Download(); }
+                    catch (WiaException ex) when (ex.ErrorCode == 0x80210003 && pages.Count > 0)
+                    {
+                        // Some drivers signal an empty feeder at the end of a successful batch.
+                        if (pages.Count % 2 != 0) warning = "Thiếu mặt sau của tờ cuối. Kiểm tra trước khi lưu.";
+                        break;
+                    }
                     if (warning != null) break;
-                    if (pages.Count != before + 2)
+                    if (pages.Count == before || (pages.Count - before) % 2 != 0)
                     {
                         warning = "Máy không trả đủ hai mặt. Kiểm tra các trang trước khi lưu.";
                         break;
                     }
+                    // A few drivers still end a transfer after one pair. Allow the
+                    // feeder sensor to settle before deciding there is no next sheet.
+                    for (int retry = 0; retry < 8 && !Ready(); retry++) Thread.Sleep(250);
                     if (!Ready()) break;
-                    if (pages.Count >= limit) warning = "Đã đạt giới hạn trang. Kiểm tra giấy còn lại trong khay.";
                 }
-                catch (Exception) when (pages.Count > 0)
+                catch (Exception ex) when (pages.Count > 0)
                 {
-                    warning = "Lượt quét đã dừng. Kiểm tra số trang và thứ tự hai mặt trước khi lưu.";
+                    uint code = ex is WiaException wia ? wia.ErrorCode : (uint)ex.HResult;
+                    warning ??= $"Quét dừng sau {pages.Count} mặt (0x{code:X8}). Kiểm tra giấy còn lại trong khay.";
                     break;
                 }
             }

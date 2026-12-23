@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, RefreshCw, ScanLine, CheckCircle2, Trash2, ArrowUp, ArrowDown } from "lucide-react";
+import { Loader2, RefreshCw, ScanLine, CheckCircle2, Trash2, ArrowUp, ArrowDown, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { scannerPagesToPdf } from "./images-to-pdf";
 
 type Device = { id: string; name: string };
-type Page = { url: string; number: number };
+type Page = { url: string; number: number; rotated: boolean };
 type Reply = { feederReady?: boolean | null; devices?: Device[]; pages?: string[]; warning?: string; error?: string };
 
 async function callScanner(action: string, settings = {}): Promise<Reply> {
@@ -44,7 +44,7 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
     setBusy({ list: "Đang tìm máy quét…", check: "Đang kết nối…", scan: "Đang quét tài liệu…", pdf: "Đang ghép PDF…" }[action]);
     try {
       if (action === "pdf") {
-        const file = await scannerPagesToPdf(pages.map(p => p.url), "ConTrack-" + Date.now() + ".pdf");
+        const file = await scannerPagesToPdf(pages, "ConTrack-" + Date.now() + ".pdf");
         if (file.size > 20 * 1024 * 1024) throw new Error("PDF vượt 20 MB. Bỏ bớt trang hoặc giảm DPI.");
         onFile(file);
         setPages([]);
@@ -63,13 +63,22 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
       } else {
         if (!result.pages?.length) throw new Error("Máy không trả về trang nào.");
         setIndex(0);
-        setPages(result.pages.map((data, i) => ({ number: i + 1, url: "data:image/jpeg;base64," + data })));
+        setPages(result.pages.map((data, i) => ({ number: i + 1, rotated: false, url: "data:image/jpeg;base64," + data })));
         setIssue(result.warning ?? "");
       }
     } catch (e) {
       setIssue(e instanceof Error ? e.message : "Không thể quét tài liệu.");
       if (action === "list") { setDevices([]); setId(""); }
     } finally { setBusy(""); }
+  }
+
+  function rotate(target: "current" | "backs" | "all") {
+    setPages(previous => previous.map((page, i) => {
+      // The original scan number identifies the back even after moving or deleting pages.
+      if (target === "current" && i !== index) return page;
+      if (target === "backs" && page.number % 2 !== 0) return page;
+      return { ...page, rotated: !page.rotated };
+    }));
   }
 
   function move(to: number) {
@@ -106,12 +115,25 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
             {pages.map((p, i) => <button key={p.number} type="button" aria-label={"Xem trang " + (i+1)}
               disabled={!!busy} aria-pressed={index === i} onClick={() => setIndex(i)}
               className="rounded-md border-2 border-transparent p-1 text-xs aria-pressed:border-primary">
-              <img loading="lazy" src={p.url} alt="" className="w-full rounded-sm"/>{i+1}
+              <img loading="lazy" src={p.url} style={{ transform: p.rotated ? "rotate(180deg)" : undefined }} alt="" className="w-full rounded-sm"/>{i+1}
             </button>)}
           </div>
-          <img src={current.url} alt={"Nội dung trang " + (index+1)} className="min-w-0 flex-1 object-contain"/>
+          <img src={current.url} style={{ transform: current.rotated ? "rotate(180deg)" : undefined }} alt={"Nội dung trang " + (index+1)} className="min-w-0 flex-1 object-contain"/>
         </div>
         <div className="flex flex-wrap gap-2">
+          {source !== "glass" && <>
+            <Button type="button" variant="outline" disabled={!!busy} onClick={() => rotate("current")}>
+              <RotateCw/>Xoay trang 180°
+            </Button>
+            {source === "duplex" && pages.some(p => p.number % 2 === 0) &&
+              <Button type="button" variant="outline" disabled={!!busy} onClick={() => rotate("backs")}>
+                Xoay các mặt sau 180°
+              </Button>}
+            {pages.length > 1 &&
+              <Button type="button" variant="outline" disabled={!!busy} onClick={() => rotate("all")}>
+                Xoay cả tập 180°
+              </Button>}
+          </>}
           <Button type="button" variant="outline" disabled={!!busy || !index} onClick={() => move(index-1)}><ArrowUp/>Lên</Button>
           <Button type="button" variant="outline" disabled={!!busy || index === pages.length-1} onClick={() => move(index+1)}><ArrowDown/>Xuống</Button>
           <Button type="button" variant="outline" disabled={!!busy} onClick={() => {

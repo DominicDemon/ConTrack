@@ -145,7 +145,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   // Rows and columns removed from the Word tables, and their dragged sizes.
   const [layouts, setLayouts] = useState<TableLayout[]>([]);
   const imageInput = useRef<HTMLInputElement>(null);
-  // Templates and contract drafts are written in OnlyOffice; a read-only draft and a missing Document Server keep the block editor.
+  // Templates and contract drafts are written in OnlyOffice; a read-only draft keeps the block view. Without a Document Server
+  // nothing is edited: the old block editor could not be saved either (its preview needs OnlyOffice too), so a retry is offered.
   // sourceToken / filledFor: a draft's file, the token of the file it was opened from and the draft data it was filled with.
   const [office, setOffice] = useState<{ id: number; fileName: string; base64: string; sourceToken?: string; filledFor?: string } | null>(null);
   const [officeFailed, setOfficeFailed] = useState("");
@@ -153,6 +154,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const officeEditor = useRef<OnlyOfficeHandle>(null);
   const useOffice = !officeFailed && (inline ? !inline.readOnly : !draft);
   const draftOffice = !!inline && useOffice;
+  const officeDown = !!officeFailed && (inline ? !inline.readOnly : !draft);
   // The draft data the Word text was filled with; when it changes, the text (Bên A…) is stale until filled again.
   // The items come from the Word items table itself, so they are not part of it.
   const draftData = inline ? JSON.stringify({ ...inline.content, terms: undefined, templateSnapshot: undefined, items: undefined, vatPercent: undefined, totals: undefined, missingFields: undefined }) : "";
@@ -304,10 +306,10 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       if (!draft && inline.receipt.current === undefined) inline.receipt.current = null;
     } catch (e) { setOfficeFailed((e as Error).message); } finally { setBusy(false); }
   }
-  function refillDraftOffice() {
-    if (!extraction || !window.confirm("Mở lại văn bản với thông tin hợp đồng hiện tại? Những gì đã sửa trong Word sẽ mất.")) return;
-    invalidate();
-    void openDraftOffice(extraction);
+  function retryOffice() {
+    setOfficeFailed("");
+    if (office) setOffice({ ...office, id: Date.now() });
+    else if (inline && extraction) void openDraftOffice(extraction);
   }
   /** Reads the document back from OnlyOffice and previews it: a draft through office-preview, a template through the same extract → preview path as an upload. */
   async function refreshFromOffice() {
@@ -586,7 +588,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
-  const stale = draftOffice && !!office?.filledFor && office.filledFor !== draftData;
   const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word"
     style={inline ? fullScreen ? { position: "fixed", inset: 0, zIndex: 50, height: "100dvh", background: "var(--background)" } : { height: "80vh" } : undefined}>
     <div className={styles.toolbar}>
@@ -598,8 +599,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
         {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
       </select></label>
-      {draftOffice && <Button type="button" variant="outline" disabled={busy} onClick={refillDraftOffice}>Điền lại dữ liệu</Button>}
-      {stale && <span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…). Bấm Điền lại dữ liệu để cập nhật văn bản.</span>}
       {/* Only the result of copying a field is said here; the buttons speak for themselves. */}
       <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : ""}</span>
     </div>
@@ -610,10 +609,15 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </div>
     </div>
   </section>;
-  const editPane = useOffice && officePane ? officePane : <>{officeFailed && !inline && !draft && <p role="alert" className="text-red-600">{officeFailed} Đang dùng trình soạn cũ.</p>}{editor}</>;
+  const officeDownPanel = <div role="alert" className="grid gap-2 rounded-md border border-red-300 bg-red-50 p-4 text-red-700">
+    <strong>Không mở được trình soạn thảo Word (ONLYOFFICE).</strong>
+    <span>{officeFailed} Máy chủ soạn thảo có thể chưa chạy. Nội dung chưa bị thay đổi; liên hệ quản trị hoặc thử lại sau.</span>
+    <Button type="button" variant="outline" className="w-fit" disabled={busy} onClick={retryOffice}>Thử lại</Button>
+  </div>;
+  const editPane = officeDown ? <section className={styles.pane} aria-label="Khung soạn thảo">{officeDownPanel}</section> : useOffice && officePane ? officePane : editor;
   const previewPane = <section className={styles.pane} aria-label="Khung xem trước">
     <div className={styles.toolbar}><strong>Bản in từ Word</strong>
-      {extraction && <Button type="button" variant="outline" disabled={busy} onClick={() => void (useOffice && office ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>}
+      {extraction && <Button type="button" variant="outline" disabled={busy || officeDown} onClick={() => void (useOffice && office ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>}
       <p className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật." : extraction ? "Cập nhật bản xem trước để kiểm tra các thay đổi." : "Bố cục, ảnh và đường viền được lấy từ file Word."}</p>
     </div>
     <div className={styles.scroll}>
@@ -626,8 +630,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     {!extraction && !busy && <Button type="button" onClick={() => void openEditor()}>Tải lại nội dung Word</Button>}
     {busy && !extraction && <p role="status">Đang đọc nội dung Word…</p>}
     {draftOffice && extraction && (officePane || <p role="status">Đang chuẩn bị văn bản Word…</p>)}
-    {officeFailed && !inline.readOnly && <p role="alert" className="text-red-600">{officeFailed} Đang dùng trình soạn cũ.</p>}
-    {!draftOffice && extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
+    {officeDown && officeDownPanel}
+    {!draftOffice && !officeDown && extraction && <WordClauseForm cards={cards} blocks={blocks} select={setActive} active={active} readOnly={inline.readOnly} busy={busy}
       font={inline.content.templateSnapshot?.printFormat?.wordOverrides?.includes("font") ? inline.content.templateSnapshot.printFormat.fontFamily : undefined}
       update={(next,values)=>{setCards(next);setBlocks(values);invalidate();}} anchors={new Set([...tables,...additions].map(a=>a.afterBlockId))}
       after={insertedAfter} table={addTable} image={(at?: string)=>{imageAnchor.current=at ?? null; imageInput.current?.click();}}
@@ -657,7 +661,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           </div>}
         </fieldset>
         {/* OnlyOffice has its own formatting, fonts, margins and spacing; this block is for the fallback editor. */}
-        {!(useOffice && office) && (extraction || format) && <details className="shrink-0 rounded-md border p-3">
+        {!(useOffice && office) && !officeDown && (extraction || format) && <details className="shrink-0 rounded-md border p-3">
           <summary className="cursor-pointer font-medium">Công cụ soạn thảo &amp; tham số hợp đồng (in đậm, cỡ chữ, căn lề, chèn mục, phông chữ, lề, khoảng cách){formatChanged ? " · tham số chưa lưu" : ""}</summary>
           {/* Scrolls inside, so opening it never pushes the two panes out of the dialog. */}
           <div className="mt-3 grid max-h-[40vh] gap-4 overflow-y-auto pr-2">

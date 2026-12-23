@@ -30,7 +30,8 @@ public sealed class ContractNumberRules(MasterDbContext db)
 
     public async Task<NumberRule> Save(long owner, long? customerId, NumberRule input, InternalUser user, bool replace, CancellationToken ct)
     {
-        if (!user.CanCheck && (!user.CanWrite || owner == 0 || replace))
+        // Hành chính (contract.check) and Ban Giám Đốc (contract.approve) set the rules.
+        if (!user.CanCheck && !user.CanApprove && (!user.CanWrite || owner == 0 || replace))
             throw new InternalAppException(403, "Bạn không có quyền thay đổi quy tắc này.");
         // The company code may hold single spaces ("FPT TELECOM"); they stay in the contract number.
         var company = Regex.Replace(input.CompanyCode?.Trim() ?? "", @"\s+", " ").ToUpperInvariant();

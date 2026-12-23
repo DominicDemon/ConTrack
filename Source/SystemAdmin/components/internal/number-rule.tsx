@@ -66,14 +66,14 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
   }
   const side = owner === "0" ? "Bên B" : "Bên A";
   const formatOptions = <>
-    {owner === "0" ? <small className={s.muted}>Mã loại lấy theo loại văn bản (HĐKT, PLHĐ, BBBG…), sửa ở trang Loại văn bản.</small> : <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Ví dụ: KD" value={draft.typeCode}
+    {owner === "0" ? <small className={s.muted}>Mã loại lấy theo loại văn bản (HĐKT, PLHĐ, BBBG…), sửa ở bảng bên dưới.</small> : <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Ví dụ: KD" value={draft.typeCode}
       aria-invalid={!!draft.typeCode && !typeCodePattern.test(typeCode)}
       onChange={e => setDraft({...draft,typeCode:e.target.value.toUpperCase()})}/>
       <small className={s.muted}>Tối đa 10 chữ cái A–Z hoặc chữ số.</small></label>}
     <label className={s.label}>Phần ngày trong số hợp đồng<select className={ui.field} value={draft.includeDay ? "day" : "month"} onChange={e => setDraft({...draft,includeDay:e.target.value==="day"})}><option value="month">Năm-tháng</option><option value="day">Năm-tháng-ngày</option></select></label>
   </>;
   return <div className={s.fields}>
-    {!choose ? <strong>Quy tắc {side}</strong> : (owner === "0" || rule) &&
+    {!choose ? <strong>{owner === "0" ? "Quy tắc số hợp đồng công ty" : `Quy tắc ${side}`}</strong> : (owner === "0" || rule) &&
       <label><input type="radio" name="number-source" checked={!!selected} onChange={() => { setSavedNotice(false); choose(); }}/>
         {owner === "0" ? " Dùng số theo công ty mình (Bên B)" : " Dùng số theo khách hàng (Bên A)"}</label>}
     {rule && <span className={s.muted}>Dạng số: {example(rule, owner)}</span>}

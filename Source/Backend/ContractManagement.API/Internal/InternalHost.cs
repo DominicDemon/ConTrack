@@ -460,7 +460,9 @@ public static class InternalHost
                     || (HttpMethods.IsPost(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path,
                         @"^/api/internal/(contract-drafts|contract-drafts/from-renewal/\d+/word/[a-z-]+|contract-drafts/\d+/(word/[a-z-]+|send-review|versions|ensure-signing)|contract-reviews/\d+/(resend-link|followup))$")));
             if (!HttpMethods.IsGet(c.Request.Method) && !user.CanWrite && !user.CanCheck && !user.CanManageTemplates
-                && !legalWorkflowAction && !directorAction && !directorRenewalAction && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
+                && !legalWorkflowAction && !directorAction && !directorRenewalAction
+                // Ban Giám Đốc sets the contract number rule too (ContractNumberRules.Save checks it).
+                && !(user.CanApprove && path.StartsWith("/api/internal/number-rules/")) && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
                 throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
             if (path.StartsWith("/api/internal/contract-templates/") && (path.EndsWith("/extract") || path.EndsWith("/preview") || path.EndsWith("/activate") || path.EndsWith("/import")) && !user.CanManageTemplates)
                 throw new InternalAppException(403, "Chỉ Hành chính được quản lý mẫu hợp đồng.");
@@ -655,8 +657,14 @@ public static class InternalHost
         // Bên A of a draft refilled from the customer record (the person, or the legal entity chosen in the draft).
         secured.MapGet("/customers/{id:long}/profile", async (long id, long? businessId, InternalRepository repository, CancellationToken ct) =>
             await repository.CustomerProfileFor(id, businessId, ct) is { } profile ? Results.Ok(profile) : Results.NotFound());
+        // The code each document type puts in the number (DTC-HĐKT-…), set on the number rule screen.
+        secured.MapGet("/number-rules/types", async (HttpContext c, DocumentCategories s, CancellationToken ct) =>
+            Current(c).CanCheck || Current(c).CanApprove || Current(c).CanManageTemplates ? Results.Ok(await s.NumberCodes(ct))
+                : throw new InternalAppException(403, "Bạn không có quyền xem quy tắc."));
+        secured.MapPut("/number-rules/types/{id:int}", async (int id, DocumentNumberCodeInput input, HttpContext c, DocumentCategories s, CancellationToken ct) =>
+            Results.Ok(await s.SetNumberCode(id, input.Code, Current(c), ct)));
         secured.MapGet("/number-rules/{owner:long}", async (long owner, long? customerId, HttpContext c, ContractNumberRules rules, CancellationToken ct) => {
-            if (!Current(c).CanWrite && !Current(c).CanCheck) throw new InternalAppException(403, "Bạn không có quyền xem quy tắc.");
+            if (!Current(c).CanWrite && !Current(c).CanCheck && !Current(c).CanApprove) throw new InternalAppException(403, "Bạn không có quyền xem quy tắc.");
             await rules.CheckOwner(owner, customerId, ct);
             return Results.Ok(new { rule = await rules.Read(owner, ct) });
         });

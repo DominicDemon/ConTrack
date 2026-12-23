@@ -16,9 +16,11 @@ const overviewGroups = {
     { title: "Khóa", paths: ["my-key", "encryption-keys"] },
   ],
   director: [
-    { title: "Hợp đồng & khách hàng", paths: ["contracts", "customers"] },
+    // Ban Giám Đốc also holds Hành chính's screens (031-director-permissions.sql).
+    { title: "Hợp đồng & khách hàng", paths: ["contracts", "customers", "contract-reports", "scanned-contracts", "signed-contracts/search"] },
+    { title: "Văn bản", paths: ["templates", "document-categories", "number-rules"] },
     { title: "Nhân sự", paths: ["admin/employees", "admin/departments"] },
-    { title: "Hệ thống", paths: ["encryption-keys"] },
+    { title: "Hệ thống", paths: ["my-key", "encryption-keys"] },
   ],
 };
 /** Tổng quan: the screens this employee's department and position open, until a real dashboard moves to MASTER. */

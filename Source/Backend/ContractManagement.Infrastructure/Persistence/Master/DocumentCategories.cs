@@ -98,12 +98,39 @@ public sealed class DocumentCategories(MasterDbContext db)
         c.Milestones = input.ItemPrices && input.Milestones;
         c.MilestonesRequired = c.Milestones ? input.MilestonesRequired : false;
         c.ParentMilestone = input.ParentMilestone;
-        // The code goes into the company contract number (DTC-HĐKT-…); two types never share one.
-        var code = input.NumberCode?.Trim().ToUpperInvariant() ?? "";
+        c.NumberCode = await NumberCode(input.NumberCode, c.DocumentCategoryId, ct);
+    }
+
+    /// <summary>The code goes into the company contract number (DTC-HĐKT-…); two types never share one.</summary>
+    private async Task<string> NumberCode(string? value, int id, CancellationToken ct)
+    {
+        var code = value?.Trim().ToUpperInvariant() ?? "";
         if (!Regex.IsMatch(code, @"\A[A-Z0-9Đ]{1,10}\z")) throw new ArgumentException("Mã loại trong số hợp đồng gồm 1–10 chữ cái A–Z, Đ hoặc chữ số.");
-        if (await db.DocumentCategories.AnyAsync(x => x.NumberCode == code && x.DocumentCategoryId != c.DocumentCategoryId, ct))
+        if (await db.DocumentCategories.AnyAsync(x => x.NumberCode == code && x.DocumentCategoryId != id, ct))
             throw new ArgumentException("Mã loại này đã được loại văn bản khác dùng.");
-        c.NumberCode = code;
+        return code;
+    }
+
+    /// <summary>Every type's code in the contract number, for the number rule screen (the internal quotation type has no number).</summary>
+    public async Task<List<DocumentNumberCodeRow>> NumberCodes(CancellationToken ct) =>
+        await db.DocumentCategories.AsNoTracking().Where(c => c.DocumentCategoryId != QuotationDocumentService.DocumentType)
+            .OrderBy(c => c.DocumentCategoryId)
+            .Select(c => new DocumentNumberCodeRow(c.DocumentCategoryId, c.DocumentCategoryName, c.NumberCode, c.IsActive)).ToListAsync(ct);
+
+    /// <summary>Only the code of a type, the contract type included: whoever keeps the number rule
+    /// (Hành chính, Ban Giám Đốc) sets it. Numbers already given keep their old code.</summary>
+    public async Task<DocumentNumberCodeRow> SetNumberCode(int id, string? code, InternalUser actor, CancellationToken ct)
+    {
+        if (!actor.CanCheck && !actor.CanApprove && !actor.CanManageTemplates)
+            throw new InternalAppException(403, "Chỉ Hành chính và Ban Giám Đốc được sửa mã loại trong số hợp đồng.");
+        if (id == QuotationDocumentService.DocumentType) throw new InternalAppException(409, "Loại nội bộ Báo giá không có số hợp đồng.");
+        var category = await db.DocumentCategories.SingleOrDefaultAsync(c => c.DocumentCategoryId == id, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy loại văn bản.");
+        category.NumberCode = await NumberCode(code, id, ct);
+        category.UpdatedDate = DateTime.UtcNow;
+        Audit("UPDATE", category, actor);
+        await db.SaveChangesAsync(ct);
+        return new(category.DocumentCategoryId, category.DocumentCategoryName, category.NumberCode, category.IsActive);
     }
 
     private static void Require(InternalUser actor)
@@ -121,3 +148,6 @@ public sealed class DocumentCategories(MasterDbContext db)
         new(c.DocumentCategoryId, c.DocumentCategoryName, c.IsActive, c.DocumentCategoryId <= DocumentRules.PaymentRequest,
             c.DocumentCategoryId == DocumentRules.Contract, templates, ToRule(c), c.NumberCode);
 }
+
+public sealed record DocumentNumberCodeRow(int Id, string Name, string? Code, bool Active);
+public sealed record DocumentNumberCodeInput(string? Code);

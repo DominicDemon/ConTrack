@@ -113,7 +113,7 @@ public static class OnlyOfficeEndpoints
                 mode = edit ? "edit" : "view", lang = "vi", region = "vi-VN",
                 callbackUrl = $"{backendUrl}/api/internal/onlyoffice/callback/{key}",
                 user = new { id = user?.Id.ToString() ?? "customer", name = user?.Name ?? "Khách hàng" },
-                customization = new { compactHeader = true, unit = "pt", compactToolbar = readOnly, hideRightMenu = readOnly, uiTheme = "theme-light" },
+                customization = new { compactHeader = true, compactToolbar = readOnly, hideRightMenu = readOnly, uiTheme = "theme-light" },
             },
         };
         return Results.Ok(new { documentServerUrl = publicUrl, config, token = Sign(config, secret) });

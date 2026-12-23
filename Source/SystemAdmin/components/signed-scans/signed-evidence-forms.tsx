@@ -119,6 +119,7 @@ export function UploadEvidenceForm({
           Bản hợp đồng đã ký <Required />
         </Label>
         <ScanPagesPicker
+          allowScanner
           value={pages}
           onChange={(next) => {
             setPages(next);
@@ -225,6 +226,7 @@ export function SupersedeEvidenceForm({
           Bản ký thay thế <Required />
         </Label>
         <ScanPagesPicker
+          allowScanner
           value={pages}
           onChange={(next) => {
             setPages(next);

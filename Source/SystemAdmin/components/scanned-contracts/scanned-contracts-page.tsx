@@ -1,5 +1,6 @@
 "use client";
 
+import { DeviceScanner } from "@/components/signed-scans/device-scanner";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { format } from "date-fns";
@@ -148,13 +149,13 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ScannedBatch) => void 
           Tải bản scan hợp đồng giấy
         </CardTitle>
         <CardDescription>
-          Hợp đồng giấy cũ chưa có trên hệ thống: scan bằng máy scan rồi chọn tệp PDF, hoặc chụp bằng camera. Mỗi tệp là một
-          hợp đồng; tải nhiều tệp một lượt được.
+          Quét trực tiếp từ máy, chọn tệp hoặc chụp bằng camera. Mỗi hợp đồng được lưu thành một tệp.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <Button type="button" onClick={() => inputRef.current?.click()} disabled={uploading}>
+          <DeviceScanner disabled={uploading || files.length >= MAX_FILES} onFile={file => add([file])} />
+          <Button type="button" variant="outline" onClick={() => inputRef.current?.click()} disabled={uploading}>
             <FileUp className="size-4" />
             Chọn tệp scan
           </Button>

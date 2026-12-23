@@ -41,6 +41,23 @@ export const imagesToPdf = async (photos: Blob[], fileName: string): Promise<Fil
   const pages = [];
   for (const photo of photos) pages.push(await toPageImage(photo));
 
+  return assemblePdf(pages, fileName);
+};
+
+// ScanBridge already outputs upright JPEGs sized for the upload limit.
+export async function scannerPagesToPdf(urls: string[], fileName: string): Promise<File> {
+  const pages: PageImage[] = [];
+  for (const url of urls) {
+    const blob = await (await fetch(url)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const { width, height } = bitmap;
+    bitmap.close();
+    pages.push({ width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  return assemblePdf(pages, fileName);
+}
+
+const assemblePdf = (pages: PageImage[], fileName: string): File => {
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
   let length = 0;

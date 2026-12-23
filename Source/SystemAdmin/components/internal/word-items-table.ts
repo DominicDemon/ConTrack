@@ -40,10 +40,17 @@ const headers: [Column, RegExp][] = [
   ["vat", /^(thuế|vat)/iu],
   ["name", /sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung/iu],
 ];
-const isVatRow = (text: string) => /^\s*(thuế|vat)/iu.test(text);
-const isTotalRow = (text: string) => /tổng/iu.test(text);
-const isSubtotalRow = (text: string) => /^\s*(cộng|tạm\s*tính)/iu.test(text);
-const isDiscountRow = (text: string) => /^\s*(tổng\s*)?(giảm\s*giá|chiết\s*khấu)/iu.test(text);
+// "Tổng" only starts a total when it stands alone or with a money word: an item called "Tổng đài" stays an item.
+const totalLabel = /^\P{L}*((số\s*tiền|thành\s*tiền|giá\s*trị|cộng)\s+)?tổng(\P{L}*$|\s*[^\p{L}\s]|\s+(cộng|số|tiền|giá|thành\s*tiền|thanh\s*toán|phải|chi\s*phí|kinh\s*phí|phí|hợp\s*đồng|trước|sau|chưa|đã|gồm|bao\s*gồm)(?!\p{L}))/iu;
+const beforeTax = /(trước|chưa(\s*(bao\s*)?gồm|\s*có|\s*tính)?|không\s*(bao\s*)?gồm)\s*(thuế|vat)/iu;
+/** What a summary row's label names; null for an item. As InternalWordDocument.KindOf. */
+export function summaryKind(text: string): "words" | "discount" | "vat" | "subtotal" | "total" | null {
+  if (isWordsRow(text)) return "words";
+  if (/^\s*(tổng\s*)?(giảm\s*giá|chiết\s*khấu)/iu.test(text)) return "discount";
+  if (/^\s*(tổng\s*)?(cộng\s*)?((số\s*)?tiền\s*)?(thuế|vat)/iu.test(text)) return "vat";
+  if (totalLabel.test(text)) return beforeTax.test(text) || (/tổng\s*(cộng\s*)?(số\s*)?tiền\s*hàng/iu.test(text) && !/(sau|gồm|có)\s*(thuế|vat)/iu.test(text)) ? "subtotal" : "total";
+  return /^\s*(cộng|tạm\s*tính)/iu.test(text) ? "subtotal" : null;
+}
 
 /** A line's discount: "10%" is a percent, "500.000" an amount; empty or unreadable is none. */
 export function parseDiscount(text: string): { discountPercent: number; discountAmount: number } {
@@ -80,15 +87,19 @@ const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 export { vietnameseMoneyWords };
 
 /** "Tổng giá trị hợp đồng: 14.000.000 VNĐ (Số tiền bằng chữ: …)" written in the content, refreshed from the items total. */
-const totalSentence = /(tổng\s+giá\s+trị(?:\s+của)?\s+hợp\s+đồng[^:：\d]*[:：]?\s*)(\d[\d.,]*)/iu;
+// Without a colon only "là" may stand between: "8% tổng giá trị hợp đồng nhưng không quá 50.000.000 đồng" is a penalty cap.
+const totalSentence = /(tổng\s+giá\s+trị(?:\s+của)?\s+hợp\s+đồng(?![^:：\d]*(?:trước|chưa))(?:[^:：\d.;]*[:：]|\s*(?:\([^)]*\)\s*)?(?:là)?)\s*)(\d[\d.,]*)(?=\s*(?:đ|vn[đd]|₫))/iu;
 const wordsSentence = /((?:số\s+tiền\s+)?bằng\s+chữ\s*[:：]\s*)([^)\n]*?)(\s*\.\/\.|\.)?(?=\)|\n|$)/iu;
 function totalText(text: string, total: number) {
-  if (!totalSentence.test(text)) return null;
+  if (total <= 0 || !totalSentence.test(text)) return null;
   const next = text.replace(totalSentence, (_, label: string) => label + money(total))
     .replace(wordsSentence, (_, label: string, _words: string, tail?: string) => label + vietnameseMoneyWords(total) + (tail ?? ""));
   return next === text ? null : next;
 }
 const cellText = (cell: DocumentBlock[] | undefined) => (cell ?? []).map(b => b.text).join("\n").trim();
+/** The cell a summary row is named by: its first one with text ("" | "Tổng cộng" under an STT column). */
+const labelIndex = (row: Row) => Math.max(0, row.cells.findIndex(c => cellText(c)));
+const rowKind = (row: Row) => summaryKind(cellText(row.cells[labelIndex(row)]));
 
 /** The grid position each cell of a row starts at (a merged cell spans several positions). */
 function positions(cells: { colSpan?: number }[]) {
@@ -139,12 +150,11 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
     if (columns.name === undefined && !addedColumns.name) columns.name = starts.find(s => !Object.values(columns).includes(s)) ?? starts[0];
     const below = rows.slice(headerIndex + 1);
-    const isSummary = (r: Row) => { const t = cellText(r.cells[0]); return isVatRow(t) || isTotalRow(t) || isSubtotalRow(t) || isDiscountRow(t) || isWordsRow(t); };
-    const firstSummary = below.findIndex(isSummary);
+    const firstSummary = below.findIndex(r => rowKind(r) !== null);
     const itemRows = firstSummary < 0 ? below : below.slice(0, firstSummary);
     const summaryRows = firstSummary < 0 ? [] : below.slice(firstSummary);
-    const vatRow = summaryRows.find(r => isVatRow(cellText(r.cells[0])));
-    const rate = vatRow ? parseAmount(cellText(vatRow.cells[0]).match(/(\d+(?:[.,]\d+)?)\s*%/u)?.[1] ?? "") ?? defaultVat : defaultVat;
+    const vatRow = summaryRows.find(r => rowKind(r) === "vat");
+    const rate = vatRow ? parseAmount(cellText(vatRow.cells[labelIndex(vatRow)]).match(/(\d+(?:[.,]\d+)?)\s*%/u)?.[1] ?? "") ?? defaultVat : defaultVat;
 
     // An item row read the same way whether it came from the Word file or was added with "+".
     type Line = { read: (column: Column) => string; amount: (text: string) => void; amountText: string; no: (text: string) => void; afterVat: (text: string) => void };
@@ -220,25 +230,24 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     // With an "after VAT" column the total (which includes VAT) and its words go under it, as in FillItemsTotals.
     const afterVatAt = (row: Row) => {
       const at = columns.amountAfterVat === undefined ? undefined : cellAt(row, columns.amountAfterVat);
-      return at === undefined || at === 0 || at === amountAt(row) ? undefined : at;
+      return at === undefined || at === labelIndex(row) || at === amountAt(row) ? undefined : at;
     };
     const wordsCell = (row: Row) => afterVatAt(row) ?? amountAt(row) ?? row.cells.length - 1;
     for (const row of summaryRows) {
-      const label = cellText(row.cells[0]);
-      if (isWordsRow(label) && row.cells.length === 1) {
+      const kind = rowKind(row);
+      if (kind === "words" && row.cells.length === 1) {
         // One cell "Bằng chữ: …": the words after its label.
         words = true;
         if (row.cells[0][0]) cellText_.set(row.cells[0][0].id, wordsText(row.cells[0][0].text, total));
-      } else if (isWordsRow(label) || row.cells.some(c => isWordsLine(cellText(c)))) {
+      } else if (kind === "words" || row.cells.some(c => isWordsLine(cellText(c)))) {
         // The total in words, under the total amount.
         words = true;
         const cell = row.cells[wordsCell(row)];
         if (cell?.[0]) cellText_.set(cell[0].id, inWords);
-      } else {
-        // As FillItemsTotals: "Tổng chiết khấu" is the discount, not the total; "Cộng" is after the discount.
-        const value = isDiscountRow(label) ? discount : isVatRow(label) ? vat : isTotalRow(label) ? total : isSubtotalRow(label) ? round(subtotal - discount) : null;
-        const totalRow = !isDiscountRow(label) && !isVatRow(label) && isTotalRow(label);
-        if (totalRow && afterVatAt(row) !== undefined) { const line = original(row); line.afterVat(money(total)); line.amount(""); }
+      } else if (amountAt(row) !== labelIndex(row)) {
+        // As FillItemsTotals: "Cộng" and "Tổng tiền trước thuế" are after the discount.
+        const value = kind === "discount" ? discount : kind === "vat" ? vat : kind === "total" ? total : kind === "subtotal" ? round(subtotal - discount) : null;
+        if (kind === "total" && afterVatAt(row) !== undefined) { const line = original(row); line.afterVat(money(total)); line.amount(""); }
         else if (value != null) original(row).amount(money(value));
       }
       // A row with the total in words added under a summary row.
@@ -259,7 +268,7 @@ export function readItemsTable(blocks: DocumentBlock[], added: AddedRow[], defau
     }
     return { tableId, items, vatPercent: rate, cellText: cellText_, addedRowText: addedText,
       itemAnchors: new Set([header.anchor, ...itemRows.map(r => r.anchor)]),
-      wordsAnchor: words ? null : summaryRows.filter(r => isTotalRow(cellText(r.cells[0]))).at(-1)?.anchor ?? null };
+      wordsAnchor: words ? null : summaryRows.filter(r => rowKind(r) === "total").at(-1)?.anchor ?? null };
   }
   return null;
 }

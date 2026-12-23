@@ -1182,9 +1182,23 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         ("unit", new(@"đơn\s*vị|^đvt", Vi)), ("vat", new(@"^(thuế|vat)", Vi)),
         ("name", new(@"sản\s*phẩm|hạng\s*mục|tên|dịch\s*vụ|hàng\s*h[oó]a|nội\s*dung", Vi)),
     ];
-    private static readonly Regex VatRow = new(@"^\s*(thuế|vat)", Vi), TotalRow = new(@"tổng", Vi),
+    // "Tổng tiền thuế" is the tax and "Tổng tiền trước thuế" / "Tổng tiền hàng" the amount before it; "Tổng" only starts a total
+    // when it stands alone or with a money word, so an item called "Tổng đài" stays an item.
+    private static readonly Regex VatRow = new(@"^\s*(tổng\s*)?(cộng\s*)?((số\s*)?tiền\s*)?(thuế|vat)", Vi),
+        TotalRow = new(@"^\P{L}*((số\s*tiền|thành\s*tiền|giá\s*trị|cộng)\s+)?tổng(\P{L}*$|\s*[^\p{L}\s]|\s+(cộng|số|tiền|giá|thành\s*tiền|thanh\s*toán|phải|chi\s*phí|kinh\s*phí|phí|hợp\s*đồng|trước|sau|chưa|đã|gồm|bao\s*gồm)(?!\p{L}))", Vi),
+        PreTax = new(@"(trước|chưa(\s*(bao\s*)?gồm|\s*có|\s*tính)?|không\s*(bao\s*)?gồm)\s*(thuế|vat)", Vi), GoodsTotal = new(@"tổng\s*(cộng\s*)?(số\s*)?tiền\s*hàng", Vi), AfterTax = new(@"(sau|gồm|có)\s*(thuế|vat)", Vi),
         SubtotalRow = new(@"^\s*(cộng|tạm\s*tính)", Vi), DiscountRow = new(@"^\s*(tổng\s*)?(giảm\s*giá|chiết\s*khấu)", Vi), WordsRow = new(@"bằng\s*chữ", Vi), WordsLine = new(@"^[^\d]{4,}đồng(\s*chẵn)?\.?$", Vi),
         Percent = new(@"(\d+(?:[.,]\d+)?)\s*%", Vi);
+
+    private enum SummaryKind { None, Words, Discount, Vat, Subtotal, Total }
+    /// <summary>What a summary row's label names. As summaryKind in word-items-table.ts.</summary>
+    private static SummaryKind KindOf(string label) =>
+        WordsRow.IsMatch(label) ? SummaryKind.Words : DiscountRow.IsMatch(label) ? SummaryKind.Discount : VatRow.IsMatch(label) ? SummaryKind.Vat
+        : TotalRow.IsMatch(label) ? PreTax.IsMatch(label) || (GoodsTotal.IsMatch(label) && !AfterTax.IsMatch(label)) ? SummaryKind.Subtotal : SummaryKind.Total
+        : SubtotalRow.IsMatch(label) ? SummaryKind.Subtotal : SummaryKind.None;
+    /// <summary>The cell a summary row is named by: its first one with text ("" | "Tổng cộng" under an STT column).</summary>
+    private static TableCell? LabelCell(TableRow row) => row.Elements<TableCell>().FirstOrDefault(c => CellText(c).Length > 0) ?? row.Elements<TableCell>().FirstOrDefault();
+    private static string Label(TableRow row) => LabelCell(row) is { } cell ? CellText(cell) : "";
 
     private static string CellText(TableCell cell) => string.Join("\n", cell.Elements<Paragraph>().Select(p => string.Concat(TextNodes(p).Select(t => t.Text)))).Trim();
     /// <summary>The cell of the row covering grid column <paramref name="position"/>.</summary>
@@ -1231,8 +1245,8 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
     {
         public string Read(TableRow row, string kind) => Columns.TryGetValue(kind, out var at) && CellAt(row, at) is { } cell ? CellText(cell) : "";
         public TableCell? AmountCell(TableRow row) => Columns.TryGetValue("amount", out var at) ? CellAt(row, at) : null;
-        public decimal? Rate => SummaryRows.Select(r => r.Elements<TableCell>().FirstOrDefault() is { } c ? CellText(c) : "")
-            .Where(t => VatRow.IsMatch(t)).Select(t => Percent.Match(t)).Where(m => m.Success).Select(m => ParseAmount(m.Groups[1].Value)).FirstOrDefault();
+        public decimal? Rate => SummaryRows.Select(Label)
+            .Where(t => KindOf(t) == SummaryKind.Vat).Select(t => Percent.Match(t)).Where(m => m.Success).Select(m => ParseAmount(m.Groups[1].Value)).FirstOrDefault();
     }
     private static ItemsTable? FindItemsTable(WordprocessingDocument doc)
     {
@@ -1253,10 +1267,8 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         }
         // Without a named column the items are named by the first column no other kind took ("STT | Mô tả | …").
         if (!columns.ContainsKey("name")) columns["name"] = starts.FirstOrDefault(s => !columns.ContainsValue(s));
-        static bool IsSummary(TableRow r) => r.Elements<TableCell>().FirstOrDefault() is { } first && CellText(first) is var t
-            && (VatRow.IsMatch(t) || TotalRow.IsMatch(t) || SubtotalRow.IsMatch(t) || DiscountRow.IsMatch(t) || WordsRow.IsMatch(t));
         var below = rows.SkipWhile(r => r != header).Skip(1).ToList();
-        var itemRows = below.TakeWhile(r => !IsSummary(r)).ToList();
+        var itemRows = below.TakeWhile(r => KindOf(Label(r)) == SummaryKind.None).ToList();
         return new(columns, itemRows, below.Skip(itemRows.Count).ToList());
     }
     /// <summary>A {{KEY}} field, as <see cref="Fill"/> replaces it.</summary>
@@ -1276,28 +1288,41 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         return texts.Any(t => Regex.IsMatch(t, @"số\s*lượng", Vi)) && texts.Any(t => Regex.IsMatch(t, @"đơn\s*giá", Vi));
     }
 
+    /// <summary>One instalment's or the unpaid part's total, not the contract's.</summary>
+    private static readonly Regex PartialTotal = new(@"đợt|lần|còn\s*lại|đã\s*(thanh\s*toán|trả)|tạm\s*ứng", Vi);
+
     /// <summary>
-    /// The items written in the contract's items table: each row under the header with a name is an item ("02" → 2, a
-    /// missing or unreadable quantity → 1), and the "Thuế VAT (x%)" row sets the rate. null when the file has no items table.
-    /// </summary>
-    /// <summary>
-    /// The amount typed in a table row labelled "Tổng cộng" (or "Tổng giá trị…"): the last cell of that row holding a number.
+    /// The amount typed in a table's total row ("Tổng cộng", "Tổng tiền", "Tổng", "Tổng thành tiền"…): the last cell of that row
+    /// holding a number. The last total row of the first table that has one, as the total after tax closes a table; an amount
+    /// before tax only when no table has another. Under 1.000 it is a count ("Tổng | 30"), not a contract's value.
     /// For a Word whose price table is not an items table (no "Số lượng" / "Đơn giá" columns, e.g. a maintenance fee table).
     /// </summary>
     public static decimal? ReadTableTotal(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes, false);
         using var doc = WordprocessingDocument.Open(stream, false);
-        foreach (var row in doc.MainDocumentPart?.Document.Body?.Descendants<TableRow>() ?? [])
+        decimal? beforeTax = null;
+        foreach (var table in doc.MainDocumentPart?.Document.Body?.Descendants<Table>() ?? [])
         {
-            var cells = row.Elements<TableCell>().Select(CellText).ToList();
-            if (cells.Count < 2 || !Regex.IsMatch(cells[0], @"^\s*Tổng\s*(cộng|giá\s*trị)", RegexOptions.IgnoreCase)) continue;
-            var amount = cells.Skip(1).Select(ParseAmount).LastOrDefault(a => a is > 0);
-            if (amount is { } found) return Math.Round(found, 2);
+            decimal? total = null;
+            foreach (var row in table.Elements<TableRow>())
+            {
+                var label = Label(row);
+                var kind = KindOf(label);
+                if (!TotalRow.IsMatch(label) || kind is not (SummaryKind.Total or SummaryKind.Subtotal) || PartialTotal.IsMatch(label)) continue;
+                var amount = row.Elements<TableCell>().Where(c => c != LabelCell(row)).Select(c => ParseAmount(CellText(c))).LastOrDefault(a => a is >= 1000);
+                if (amount is null) continue;
+                if (kind == SummaryKind.Total) total = amount; else beforeTax ??= amount;
+            }
+            if (total is { } found) return Math.Round(found, 2);
         }
-        return null;
+        return beforeTax is { } net ? Math.Round(net, 2) : null;
     }
 
+    /// <summary>
+    /// The items written in the contract's items table: each row under the header with a name is an item ("02" → 2, a
+    /// missing or unreadable quantity → 1), and the "Thuế VAT (x%)" row sets the rate. null when the file has no items table.
+    /// </summary>
     public static (List<DraftItem> Items, decimal VatPercent)? ReadItemsTable(byte[] bytes, decimal defaultVat)
     {
         using var stream = new MemoryStream(bytes, false);
@@ -1356,29 +1381,44 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
             foreach (var row in table.SummaryRows)
             {
                 var cells = row.Elements<TableCell>().ToList();
-                var label = CellText(cells[0]);
+                var labelCell = LabelCell(row)!;
+                var label = CellText(labelCell);
+                var kind = KindOf(label);
                 var amountCell = table.AmountCell(row) ?? cells[^1];
                 // With an "after VAT" column the total (which includes VAT) and its words go under it, not under "Thành tiền".
                 var afterVatCell = table.Columns.TryGetValue("amountAfterVat", out var afterAt) && CellAt(row, afterAt) is { } found
-                    && found != cells[0] && found != amountCell ? found : null;
-                if (WordsRow.IsMatch(label) && cells.Count == 1)
+                    && found != labelCell && found != amountCell ? found : null;
+                if (kind == SummaryKind.Words && cells.Count == 1)
                     SetCellText(cells[0], (Regex.Match(label, @"^.*?bằng\s*chữ", Vi) is { Success: true } m ? m.Value : "Bằng chữ") + ": " + words);
-                else if (WordsRow.IsMatch(label) || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(afterVatCell ?? amountCell, words);
-                else if (amountCell == cells[0]) continue;
-                // Before the total row: "Tổng chiết khấu" is the discount, not the total.
-                else if (DiscountRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Discount));
-                else if (VatRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Vat));
-                else if (TotalRow.IsMatch(label) && afterVatCell is not null)
+                else if (kind == SummaryKind.Words || cells.Any(c => WordsLine.IsMatch(CellText(c)))) SetCellText(afterVatCell ?? amountCell, words);
+                else if (amountCell == labelCell) continue;
+                else if (kind == SummaryKind.Discount) SetCellText(amountCell, Money(totals.Discount));
+                else if (kind == SummaryKind.Vat) SetCellText(amountCell, Money(totals.Vat));
+                else if (kind == SummaryKind.Total && afterVatCell is not null)
                 {
                     SetCellText(afterVatCell, Money(totals.Total));
                     SetCellText(amountCell, "");
                 }
-                else if (TotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Total));
-                else if (SubtotalRow.IsMatch(label)) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));
+                else if (kind == SummaryKind.Total) SetCellText(amountCell, Money(totals.Total));
+                else if (kind == SummaryKind.Subtotal) SetCellText(amountCell, Money(totals.Subtotal - totals.Discount));
             }
+            // The total written in the text follows the table too, also where an older draft had "0 VND" filled in for good.
+            if (totals.Total > 0)
+                foreach (var (_, paragraph) in Paragraphs(doc).Where(p => !p.Paragraph.Ancestors<TableCell>().Any()))
+                {
+                    var text = string.Concat(TextNodes(paragraph).Select(t => t.Text));
+                    if (TotalSentence.IsMatch(text))
+                        Replace(paragraph, text, WordsSentence.Replace(TotalSentence.Replace(text, m => m.Groups[1].Value + Money(totals.Total), 1),
+                            m => m.Groups[1].Value + words + m.Groups[3].Value, 1));
+                }
         }
         return stream.ToArray();
     }
+
+    // "Tổng giá trị hợp đồng (đã gồm VAT): 14.000.000 VND (Bằng chữ: …)", as totalSentence / wordsSentence in word-items-table.ts.
+    // Without a colon only "là" may stand between: "8% tổng giá trị hợp đồng nhưng không quá 50.000.000 đồng" is a penalty cap.
+    private static readonly Regex TotalSentence = new(@"(tổng\s+giá\s+trị(?:\s+của)?\s+hợp\s+đồng(?![^:：\d]*(?:trước|chưa))(?:[^:：\d.;]*[:：]|\s*(?:\([^)]*\)\s*)?(?:là)?)\s*)(\d[\d.,]*)(?=\s*(?:đ|vn[đd]|₫))", Vi);
+    private static readonly Regex WordsSentence = new(@"((?:số\s+tiền\s+)?bằng\s+chữ\s*[:：]\s*)([^)\n]*?)(\s*\.\/\.|\.)?(?=\)|\n|$)", Vi);
 
     // "Số: …" or "Số hợp đồng: …" in the heading, before the legal bases or the first article.
     private static readonly Regex NumberLine = new(@"^(\s*Số(?:\s+hợp\s+đồng)?\s*[:：]\s*)(.*?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);

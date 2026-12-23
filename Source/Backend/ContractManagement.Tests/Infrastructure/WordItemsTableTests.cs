@@ -215,6 +215,63 @@ public class WordItemsTableTests
         Assert.Null(InternalWordDocument.ReadTableTotal(Contract(Row("Tổng cộng", ""))));
     }
 
+    [Theory]
+    [InlineData("Tổng cộng")]
+    [InlineData("Tổng tiền")]
+    [InlineData("Tổng")]
+    [InlineData("TỔNG:")]
+    [InlineData("Tổng thành tiền")]
+    [InlineData("Tổng tiền (đã gồm VAT)")]
+    public void Every_total_label_gives_the_contract_value(string label)
+    {
+        Assert.Equal(12_000_000m, InternalWordDocument.ReadTableTotal(Contract(Row("Nội dung", "Phí"), Row("Bảo trì", "12.000.000"), Row(label, "12.000.000"))));
+        // In an items table the same label takes the computed total, also under an empty STT cell.
+        var bytes = Contract(Row("STT", "Tên", "Số lượng", "Đơn giá", "Thành tiền"), Row("1", "Phần mềm", "2", "1.000.000", ""), Row("", label, "", "", ""));
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal("Phần mềm", Assert.Single(items).Name);
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, Priced(items, rate)));
+        Assert.Equal(["", label, "", "", "2.200.000"], rows[2]);
+    }
+
+    private static DraftContent Priced(List<DraftItem> items, decimal rate) => InternalDraftPolicy.Prepare(
+        new DraftContent { TemplateId = 1, Items = items, VatPercent = rate }, new TemplateDefinition(1, "Mẫu", "v1", false, [], []), forPreview: true);
+
+    [Fact]
+    public void Tells_the_amount_before_tax_and_the_tax_from_the_total_and_keeps_an_item_named_Tong_dai()
+    {
+        var bytes = Contract(Row("Tên hàng", "Số lượng", "Đơn giá", "Thành tiền"), Row("Tổng đài ảo", "1", "1.000.000", ""), Row("Phần mềm", "1", "2.000.000", ""),
+            Row("Tổng tiền trước thuế", "", "", ""), Row("Tổng tiền thuế (8%)", "", "", ""), Row("Tổng tiền sau thuế", "", "", ""));
+        var (items, rate) = InternalWordDocument.ReadItemsTable(bytes, 10)!.Value;
+        Assert.Equal(["Tổng đài ảo", "Phần mềm"], items.Select(i => i.Name));
+        Assert.Equal(8, rate);
+        var rows = Read(InternalWordDocument.FillItemsTotals(bytes, Priced(items, rate)));
+        Assert.Equal(["3.000.000", "240.000", "3.240.000"], rows.Skip(3).Select(r => r[3]));
+    }
+
+    [Fact]
+    public void A_table_total_is_the_last_one_after_tax_and_never_a_count_or_an_instalment()
+    {
+        Assert.Equal(11_000_000m, InternalWordDocument.ReadTableTotal(Contract(Row("Tổng tiền", "10.000.000"), Row("Tổng thuế VAT", "1.000.000"),
+            Row("Tổng cộng", "11.000.000"), Row("Tổng thanh toán đợt 1", "5.000.000"))));
+        Assert.Equal(10_000_000m, InternalWordDocument.ReadTableTotal(Contract(Row("Tổng tiền trước thuế", "10.000.000"))));
+        Assert.Null(InternalWordDocument.ReadTableTotal(Contract(Row("Tổng", "30"))));
+    }
+
+    [Theory]
+    [InlineData("Tổng giá trị hợp đồng (đã gồm VAT): 0 VND.", "Tổng giá trị hợp đồng (đã gồm VAT): 2.200.000 VND.")]
+    [InlineData("Tổng giá trị hợp đồng là 14.000.000 đồng (Bằng chữ: Mười bốn triệu đồng)", "Tổng giá trị hợp đồng là 2.200.000 đồng (Bằng chữ: Hai triệu hai trăm nghìn đồng chẵn)")]
+    [InlineData("Phạt 8% tổng giá trị hợp đồng nhưng không quá 50.000.000 đồng", "Phạt 8% tổng giá trị hợp đồng nhưng không quá 50.000.000 đồng")]
+    [InlineData("Tổng giá trị hợp đồng (chưa gồm VAT): 2.000.000 VND", "Tổng giá trị hợp đồng (chưa gồm VAT): 2.000.000 VND")]
+    [InlineData("Thanh toán 50% tổng giá trị hợp đồng: 30 ngày", "Thanh toán 50% tổng giá trị hợp đồng: 30 ngày")]
+    public void The_total_written_in_the_text_follows_the_table(string text, string expected)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Contract(Row("Tên", "Số lượng", "Đơn giá", "Thành tiền"), Row("Phần mềm", "2", "1.000.000", ""), Row("Tổng", "", "", "")));
+        using (var doc = WordprocessingDocument.Open(stream, true)) doc.MainDocumentPart!.Document!.Body!.Append(new Paragraph(new Run(new Text(text))));
+        var filled = InternalWordDocument.FillItemsTotals(stream.ToArray(), Priced([new(null, "Phần mềm", 2, 1_000_000, 0, 0)], 10));
+        Assert.Equal(expected, InternalWordDocument.Blocks(filled)[^1].Text);
+    }
+
     [Fact]
     public void Tells_whether_a_file_has_an_items_table_and_counts_its_fields()
     {

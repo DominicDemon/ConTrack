@@ -749,6 +749,17 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                           && file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                           && evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
                       select evidence.ContractSignedEvidenceId).AnyAsync(ct);
+        // A person's contract signed by OTP must still file its printed copy with the red seal (latest scan of the version).
+        var stampedCopyStatus = content.PartyType != "BUSINESS" && d.ContractDocumentStatus == ContractDocumentStatus.Signed
+            ? await (from file in db.ContractDocumentFiles
+                     join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
+                     where file.ContractDocumentId == id && file.ContractVersionId == v.ContractVersionId
+                         && file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+                         && (evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
+                             || evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.Accepted)
+                     orderby evidence.ContractSignedEvidenceId descending
+                     select (int?)evidence.ContractSignedEvidenceStatus).FirstOrDefaultAsync(ct)
+            : null;
         var renewalSource = await (from rel in db.ContractDocumentRelations
             join origin in db.ContractDocuments on rel.ParentDocumentId equals origin.ContractDocumentId
             where rel.ChildDocumentId == id && rel.ContractDocumentRelationType == "RENEWAL"
@@ -758,7 +769,8 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             ContractReviewPolicy.CanEdit(d.ContractDocumentStatus, v.ContractVersionIslocked), customer.CustomerDisplayName,
             PhoneNumber.Mask(phone ?? customer.CustomerPersonalPhone), latest, blocked, DraftValidation.Missing(content), carried,
             await ReviewData.HasAccount(db, customerId, ct), paperEvidencePending, renewalSource?.ContractDocumentId, renewalSource?.ContractDocumentCode,
-            d.PrintedCopies, d.ExpectedReturnCopies);
+            d.PrintedCopies, d.ExpectedReturnCopies,
+            stampedCopyStatus is { } stamped ? ((SignedEvidenceStatus)stamped).ToString() : null);
     }
     public async Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct)
     {

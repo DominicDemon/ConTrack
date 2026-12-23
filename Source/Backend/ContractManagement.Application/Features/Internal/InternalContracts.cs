@@ -116,7 +116,9 @@ public sealed record SigningArtifactInfo(string FileName, string ContentType, lo
 public sealed record DraftRecord(long Id, string Code, long EmployeeId, string EmployeeName, string RowVersion, string VersionRowVersion, DateTime UpdatedAt, DraftContent Content,
     int Status, long VersionNo, bool Locked, bool CanEdit, string CustomerName, string CustomerPhoneMasked, string? LatestReviewStatus, string? SendBlockedReason,
     List<DraftIssue>? Issues = null, List<CarriedDraftComment>? CarriedComments = null, bool CustomerHasAccount = false, bool PaperEvidencePending = false, long? RenewalSourceId = null, string? RenewalSourceCode = null,
-    int? PrintedCopies = null, int? ExpectedReturnCopies = null);
+    int? PrintedCopies = null, int? ExpectedReturnCopies = null,
+    /// <summary>A person's contract signed by OTP: its printed copy with the red seal, "PendingReview" or "Accepted"; null = not filed yet.</summary>
+    string? StampedCopyStatus = null);
 /// <summary>One row of the template library (Tạo mẫu văn bản): every type, hidden ones included.</summary>
 public sealed record TemplateSummary(long Id, string Name, int DocumentType, long? ParentTemplateId, string? ParentName, bool Active,
     bool Word, int ChildCount, int DocumentCount, DateTime CreatedAt, DateTime? UpdatedAt, List<TemplateFieldOption>? Fields = null);

@@ -58,7 +58,7 @@ class _StaffScanPageState extends State<StaffScanPage> {
     final body = RefreshIndicator(
         onRefresh: _load,
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-          Text('Chọn hợp đồng đã ký giấy để quét bản có chữ ký, đóng dấu và gửi kiểm tra.', style: TextStyle(color: scheme.onSurfaceVariant)),
+          Text('Chọn hợp đồng để quét bản có chữ ký, đóng dấu và gửi kiểm tra: hợp đồng ký giấy, và hợp đồng cá nhân đã ký OTP cần bản đóng dấu đỏ.', style: TextStyle(color: scheme.onSurfaceVariant)),
           const SizedBox(height: 12),
           SearchField(hint: 'Tìm mã, tên hợp đồng hoặc khách hàng', onChanged: (v) => setState(() => _query = v)),
           const SizedBox(height: 12),
@@ -81,10 +81,10 @@ class _StaffScanPageState extends State<StaffScanPage> {
                   Text(c.documentCode ?? 'Chưa cấp mã', style: const TextStyle(fontWeight: FontWeight.w600)),
                   Text(c.documentName, maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(c.customerName, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+                  if (c.stampedCopy) Text(c.paperEvidenceStatus == 'Accepted' ? 'Ký OTP · đã có bản đóng dấu đỏ' : 'Ký OTP · cần bản đóng dấu đỏ', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                 ])),
                 const SizedBox(width: 8),
-                StatusPill(c.paperEvidenceStatus == null ? SignedScanLabels.contractStatus(c.contractStatus) : SignedScanLabels.evidenceStatus(c.paperEvidenceStatus!),
-                    _statusColor(c.paperEvidenceStatus ?? c.contractStatus)),
+                StatusPill(c.stepLabel, _statusColor(c.paperEvidenceStatus ?? (c.stampedCopy ? 'PendingSignature' : c.contractStatus))),
               ])),
             ),
           )),
@@ -136,9 +136,10 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
     final overview = _overview;
     if (overview?.currentVersion == null) return;
     try {
-      final document = await ScanReviewPage.scan(context, title: 'Bản ký giấy', draftKey: 'signed/${overview!.documentId}/${overview.currentVersion!.versionId}', name: 'ban-ky-${overview.documentCode ?? overview.documentId}');
+      final stamped = overview!.stampedCopy;
+      final document = await ScanReviewPage.scan(context, title: stamped ? 'Bản đóng dấu đỏ' : 'Bản ký giấy', draftKey: 'signed/${overview.documentId}/${overview.currentVersion!.versionId}', name: '${stamped ? 'ban-dong-dau' : 'ban-ky'}-${overview.documentCode ?? overview.documentId}');
       if (document == null || !mounted) return;
-      final signDate = await showDatePicker(context: context, helpText: 'Ngày ký ghi trên bản giấy',
+      final signDate = await showDatePicker(context: context, helpText: stamped ? 'Ngày đóng dấu' : 'Ngày ký ghi trên bản giấy',
           initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
       if (signDate == null || !mounted) return;
       setState(() => _busy = true);
@@ -149,7 +150,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
         overview.documentId, versionId: overview.currentVersion!.versionId, signDate: signDate, file: file));
       if (!mounted) return;
       setState(() => _overview = updated);
-      AppToast.success(context, 'Đã gửi bản ký giấy để kiểm tra.');
+      AppToast.success(context, stamped ? 'Đã gửi bản đóng dấu để Hành chính xác nhận.' : 'Đã gửi bản ký giấy để kiểm tra.');
     } on InternalApiException catch (e) {
       if (mounted) AppToast.error(context, e.message);
     } catch (e) {
@@ -177,6 +178,11 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
             if (o.currentVersion != null) Text('Phiên bản ${o.currentVersion!.versionNo}'),
             const SizedBox(height: 10),
             StatusPill(SignedScanLabels.contractStatus(o.contractStatus), _statusColor(o.contractStatus)),
+            if (o.stampedCopy) ...[
+              const SizedBox(height: 10),
+              Text('Hợp đồng đã ký OTP. In bản đã ký, đóng dấu đỏ rồi quét gửi Hành chính xác nhận. Ngày ký và hạn thanh toán không đổi.',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+            ],
           ]))),
           if (!canUpload && o.uploadBlockedReason != null) Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -200,7 +206,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
         onPressed: _busy ? null : _scan,
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
         icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.document_scanner),
-        label: Text(_busy ? 'Đang gửi…' : 'Quét bản ký giấy'),
+        label: Text(_busy ? 'Đang gửi…' : o.stampedCopy ? 'Quét bản đóng dấu' : 'Quét bản ký giấy'),
       )),
     );
   }

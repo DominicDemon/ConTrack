@@ -77,6 +77,14 @@ class SignedContractItem {
       contractStatus == 'PendingSignature' &&
       paperEvidenceStatus != 'PendingReview';
 
+  /// A person's contract both parties signed by OTP: its printed copy with the red seal must still be filed.
+  bool get stampedCopy => signedOnline && contractStatus == 'Signed';
+
+  /// The label of where the contract stands: the latest copy's state, or what is still due.
+  String get stepLabel => paperEvidenceStatus != null
+      ? SignedScanLabels.evidenceStatus(paperEvidenceStatus!)
+      : stampedCopy ? 'Chờ bản đóng dấu' : SignedScanLabels.contractStatus(contractStatus);
+
   bool matches(String query) {
     final text = query.trim().toLowerCase();
     if (text.isEmpty) return true;
@@ -217,6 +225,8 @@ class SignedContractOverview {
   final bool canUpload;
   final String? uploadBlockedReason;
   final List<SignedEvidenceItem> evidences;
+  /// Signed by OTP: the copy filed here is the printed contract with the red seal.
+  final bool signedOnline;
 
   SignedContractOverview({
     required this.documentId,
@@ -229,7 +239,11 @@ class SignedContractOverview {
     required this.canUpload,
     this.uploadBlockedReason,
     required this.evidences,
+    this.signedOnline = false,
   });
+
+  /// A person's contract signed by OTP, filing its printed copy with the red seal.
+  bool get stampedCopy => signedOnline && contractStatus == 'Signed';
 
   bool get isReading => evidences.any((evidence) => evidence.isReading);
 
@@ -246,6 +260,7 @@ class SignedContractOverview {
       canUpload: json['canUpload'] == true,
       uploadBlockedReason: json['uploadBlockedReason']?.toString(),
       evidences: _toList(json['evidences'], SignedEvidenceItem.fromJson),
+      signedOnline: json['signedOnline'] == true,
     );
   }
 }

@@ -246,6 +246,33 @@ public class WordItemsTableTests
     }
 
     [Fact]
+    public void A_run_with_only_bold_takes_the_paragraphs_font_and_size()
+    {
+        // As in the stored template: "HH CÔNG NGHỆ…" kept its bold but no font or size, so Word showed it in Calibri 11.
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            var look = () => new OpenXmlElement[] { new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman" }, new Bold(), new FontSize { Val = "24" } };
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Paragraph(
+                new ParagraphProperties(new ParagraphMarkRunProperties(look())),
+                new Run(new RunProperties(look()), new Text("Bên B: CÔNG TY TN")),
+                new Run(new RunProperties(new Bold { Val = true }, new Italic()), new Text("HH CÔNG NGHỆ DTC")),
+                new Run(new RunProperties(new RunStyle { Val = "Strong" }), new Text(" bản).")))));
+            doc.AddExtendedFilePropertiesPart().Properties = new DocumentFormat.OpenXml.ExtendedProperties.Properties(
+                new DocumentFormat.OpenXml.ExtendedProperties.Application("LibreOffice/26.2.7.3$Windows_X86_64"));
+        }
+
+        var looks = RunLooks(InternalWordDocument.RestoreParagraphLook(stream.ToArray()));
+
+        Assert.Equal("Times New Roman", looks[1]?.RunFonts?.Ascii?.Value);
+        Assert.Equal("24", looks[1]?.FontSize?.Val?.Value);
+        Assert.NotNull(looks[1]?.Italic);
+        Assert.Equal(["rFonts", "b", "i", "sz"], looks[1]!.ChildElements.Select(e => e.LocalName));
+        // A character style gives the run its look: left alone.
+        Assert.Null(looks[2]?.RunFonts);
+    }
+
+    [Fact]
     public async Task An_uploaded_docx_comes_back_byte_for_byte_so_a_stored_template_keeps_its_hash()
     {
         var docx = LibreOfficeParagraph("LibreOffice/26.8.2.2$Windows_X86_64");

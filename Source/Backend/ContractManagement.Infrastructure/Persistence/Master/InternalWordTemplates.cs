@@ -121,7 +121,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     public async Task<WordExtraction> OpenTemplate(TemplateDefinition template, long actor, CancellationToken ct)
     {
         byte[] bytes;
-        if (template.WordStorageKey != null) bytes = await ReadWord(template, ct);
+        // Opened repaired (a .doc run LibreOffice left without its font): saving the edit stores the repaired file.
+        if (template.WordStorageKey != null) bytes = InternalWordDocument.RestoreParagraphLook(await ReadWord(template, ct));
         else
         {
             using var stream = new MemoryStream();

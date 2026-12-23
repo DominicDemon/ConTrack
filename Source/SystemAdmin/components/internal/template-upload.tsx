@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Maximize2, Minimize2 } from "lucide-react";
 import styles from "./template-workspace.module.css";
-import { internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
+import { contentForServer, internalApi, loadContractFormat, loadDocumentCategories, type ContractFormat, type DocumentCategory, type DraftContent, type DraftItem, type TemplateDefinition } from "@/services/internal-api";
 import ContractFormatPanel from "./contract-format-panel";
 import { pxToTwips } from "./table-resize";
 import { NumberInput } from "./number-input";
@@ -156,7 +156,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   // The draft data the Word text was filled with; when it changes, the text (Bên A…) is stale until filled again.
   // The items come from the Word items table itself, so they are not part of it.
   const draftData = inline ? JSON.stringify({ ...inline.content, terms: undefined, templateSnapshot: undefined, items: undefined, vatPercent: undefined, totals: undefined, missingFields: undefined }) : "";
-  const officeContent = () => ({ ...inline!.content, customerId: inline!.content.customerId || "0", templateSnapshot: null });
+  const officeContent = () => ({ ...contentForServer(inline!.content), customerId: inline!.content.customerId || "0", templateSnapshot: null });
   // Full screen: the Word pane takes the whole dialog. Everything else is hidden or collapsed, never moved, so OnlyOffice's iframe never reloads.
   const [full, setFull] = useState(false);
   const fullScreen = full && useOffice && !!office;
@@ -270,7 +270,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   async function render(input: Omit<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts"> & Partial<Pick<ReturnType<typeof payload>,"bodyOrder"|"rows"|"layouts">> = payload(), showPreview = true) {
     const version = revision.current; setBusy(true); invalidate(false);
     try {
-      const result = await internalApi<{ pdfBase64: string; previewToken: string }>(`${endpoint}/${inline ? "editor-preview" : "preview"}`, "POST", inline ? { document:input, content:{...inline.content,customerId:inline.content.customerId || "0",templateSnapshot:null} } : input);
+      const result = await internalApi<{ pdfBase64: string; previewToken: string }>(`${endpoint}/${inline ? "editor-preview" : "preview"}`, "POST", inline ? { document:input, content:officeContent() } : input);
       if (revision.current !== version) return;
       setPreview({ url: URL.createObjectURL(wordBlob(result.pdfBase64, "application/pdf")), token: result.previewToken });
       setPreviewCurrent(true);
@@ -603,8 +603,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       {/* Only the result of copying a field is said here; the buttons speak for themselves. */}
       <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : ""}</span>
     </div>
-    <div className={styles.scroll} style={{ overflow: "hidden" }}>
-      <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
+    {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
+    <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
+      <div style={{ position: "absolute", inset: 0 }}>
+        <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
+      </div>
     </div>
   </section>;
   const editPane = useOffice && officePane ? officePane : <>{officeFailed && !inline && !draft && <p role="alert" className="text-red-600">{officeFailed} Đang dùng trình soạn cũ.</p>}{editor}</>;
@@ -617,11 +620,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       {preview ? <><a href={preview.url} target="_blank" rel="noreferrer">Mở PDF</a><WordPdfViewer key={preview.url} url={preview.url}/></> : <p className={styles.empty}>{busy ? "Đang chuyển Word sang bản xem trước…" : extraction ? "Chưa có bản in. Bấm Cập nhật bản xem trước để thử lại." : "Chọn file Word để xem bản in tại đây."}</p>}
     </div>
   </section>;
-  // A file that opens but will not work as a template: uploaded anyway, fixed in the editor before activation.
-  const templateWarnings = !extraction || inline ? [] : [
-    ...(extraction.placeholderCount === 0 ? ["Mẫu chưa có trường dữ liệu {{…}} nào: khi soạn văn bản, hệ thống sẽ không tự điền thông tin. Chép trường dữ liệu rồi dán vào văn bản."] : []),
-    ...(documentType === 1 && extraction.hasItemsTable === false ? ["Không tìm thấy bảng hạng mục (dòng tiêu đề có \"Số lượng\" và \"Đơn giá\"): thành tiền, VAT và tổng sẽ không tự tính."] : []),
-  ];
   if (inline) return <>
     {partyWarnings.map(message => <p key={message} role="status">{message}</p>)}
     {error && <p role="alert">{error}</p>}
@@ -675,7 +673,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           <PanelGroup direction="horizontal"><Panel defaultSize={50} minSize={30}>{editPane}</Panel><PanelResizeHandle className={styles.handle} aria-label="Điều chỉnh chiều rộng hai khung" hidden={fullScreen}>⋮</PanelResizeHandle><Panel ref={previewPanel} collapsible collapsedSize={0} defaultSize={38} minSize={25} onExpand={() => setFull(false)}>{previewPane}</Panel></PanelGroup>}
         </div>
         {busy && <p role="status">Đang xử lý tài liệu…</p>}
-        {templateWarnings.map(message => <p key={message} role="status">{message}</p>)}
         {error && <p role="alert" className="text-red-600">{error}</p>}
         <div className={styles.footer}>
           {preview && <label><input type="checkbox" checked={confirmed} disabled={busy || !previewCurrent} onChange={e => setConfirmed(e.target.checked)}/> Tôi đã kiểm tra nội dung và bố cục PDF đối chiếu.</label>}

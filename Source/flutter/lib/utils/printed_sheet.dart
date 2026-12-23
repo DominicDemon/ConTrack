@@ -265,3 +265,119 @@ List<double>? printedSheet(GrayFrame frame) {
   }
   return best;
 }
+
+/// Find the four paper boundaries from *local* contrast. On a pale desk
+/// with uneven light a single global threshold can join the whole sheet
+/// to its surroundings or split the sheet across the shadow.
+List<double>? paperByLocalEdges(GrayFrame frame) {
+  final w = frame.width, h = frame.height, src = frame.data;
+  if (w < 96 || h < 96 || src.length < w * h) return null;
+  final radius = (math.min(w, h) ~/ 115).clamp(2, 5);
+  _Line? side(bool vertical, bool fromStart) {
+    final length = vertical ? h : w, extent = vertical ? w : h;
+    final sign = fromStart ? 1 : -1, step = vertical ? 1 : w;
+    final trace = List<int>.filled(length, -1);
+    final far = radius * 2 + 1;
+    for (int t = 0; t < length; t++) {
+      final origin = vertical ? t * w : t;
+      // A sustained step toward lighter paper. Ignore short dark text
+      // strokes and table lines, which return to white on the far side.
+      int best = 0, last = extent;
+      for (int d = far; d < extent * .66 && d < last; d++) {
+        final x = fromStart ? d : extent - 1 - d, j = origin + x * step;
+        final delta = sign * (src[j + step] - src[j - step]);
+        if (delta < 5) continue;
+        final inside = src[j + sign * radius * step],
+            outside = src[j - sign * radius * step];
+        final inner = src[j + sign * far * step],
+            outer = src[j - sign * far * step];
+        final rise = math.min(inside, inner) - math.max(outside, outer);
+        if (inside < 85 ||
+            rise < 9 ||
+            (inside - inner).abs() > 16 ||
+            (outside - outer).abs() > 20 ||
+            delta < rise * .30) {
+          continue;
+        }
+        final score = math.min(48, rise) + math.min(48, delta);
+        if (score > best) {
+          if (best == 0) last = d + radius;
+          best = score.toInt();
+          trace[t] = x;
+        }
+      }
+    }
+    return _fit(trace, extent, radius);
+  }
+
+  final l = side(true, true), r = side(true, false);
+  if (l == null || r == null) return null;
+  final t = side(false, true), b = side(false, false);
+  if (t == null || b == null) return null;
+  final corners = <double>[];
+  for (final (side, end) in [(l, t), (r, t), (r, b), (l, b)]) {
+    final det = 1 - side.slope * end.slope;
+    if (det < .32) return null;
+    final x = (side.intercept + side.slope * end.intercept) / det;
+    final y = end.slope * x + end.intercept;
+    if (x < 2 * radius ||
+        x > w - 2 * radius - 1 ||
+        y < 2 * radius ||
+        y > h - 2 * radius - 1) {
+      return null;
+    }
+    corners
+      ..add((x + .5) / w)
+      ..add((y + .5) / h);
+  }
+  // Recheck the actual span of every side. A patch of text or a glare
+  // boundary must not stand in for a missing edge.
+  double area = 0;
+  for (int i = 0; i < 8; i += 2) {
+    final next = (i + 2) % 8, after = (i + 4) % 8;
+    final dx = corners[next] - corners[i],
+        dy = corners[next + 1] - corners[i + 1];
+    if (dx * (corners[after + 1] - corners[next + 1]) -
+            dy * (corners[after] - corners[next]) <
+        .04) {
+      return null;
+    }
+    area += corners[i] * dy - corners[i + 1] * dx;
+    final offset = [w, -1, -w, 1][i ~/ 2] * 2 * radius;
+    int hits = 0;
+    for (int k = 0; k < 32; k++) {
+      final u = (k + .5) / 32;
+      final x = ((corners[i] + dx * u) * w).floor(),
+          y = ((corners[i + 1] + dy * u) * h).floor();
+      final j = y * w + x;
+      if (src[j + offset] - src[j - offset] >= 8) hits++;
+    }
+    if (hits < 21) return null;
+  }
+  if (area < .22 || area > 1.84) return null;
+  // A plain bright patch is insufficient. Check for fine print over
+  // several rows within the proposed page.
+  int rows = 0, ink = 0;
+  for (int i = 0; i < 48; i++) {
+    final v = .07 + .86 * i / 47;
+    int count = 0;
+    for (int j = 0; j < 48; j++) {
+      final u = .07 + .86 * j / 47;
+      double at(int k) =>
+          (1 - v) * ((1 - u) * corners[k] + u * corners[k + 2]) +
+          v * ((1 - u) * corners[k + 6] + u * corners[k + 4]);
+      final n = (at(1) * h).floor() * w + (at(0) * w).floor();
+      if (src[n - 2] +
+              src[n + 2] +
+              src[n - w * 2] +
+              src[n + w * 2] -
+              4 * src[n] >
+          86) {
+        count++;
+      }
+    }
+    if (count >= 2) rows++;
+    ink += count;
+  }
+  return rows >= 5 && ink >= 22 && ink < 750 ? corners : null;
+}

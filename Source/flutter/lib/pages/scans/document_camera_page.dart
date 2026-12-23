@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
+import 'package:image/image.dart' as img;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -62,19 +63,38 @@ Future<List<double>?> findPaperInPhoto(
     ByteData? data;
     try {
       data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (thumbnail != null) {
-        final small = await image.toByteData(format: ui.ImageByteFormat.png);
-        if (small != null) thumbnail(small.buffer.asUint8List());
-      }
     } finally {
       image.dispose();
     }
     if (data == null) return null;
-    return await compute(findPhotoPaper, (
-      data.buffer.asUint8List(), width, height, turns,
-    ));
+    final request = (Uint8List.sublistView(data), width, height, turns);
+    if (thumbnail == null) return await compute(findPhotoPaper, request);
+    final focal = img.decodeJpgExif(bytes)?.exifIfd[0xa405]?.toInt();
+    final (corners, small) = await compute(_findAndPreview, (request, focal));
+    if (small != null) thumbnail(small);
+    return corners;
   } catch (_) {
     return null;
+  }
+}
+
+// Use the same page geometry for the capture animation and batch strip
+// as for the editor. Never replace the full-resolution source with this JPEG.
+(List<double>?, Uint8List?) _findAndPreview(((Uint8List, int, int, int), int?) input) {
+  final (pixels, w, h, turns) = input.$1;
+  final corners = findPhotoPaper(input.$1);
+  try {
+    var page = img.Image.fromBytes(width: w, height: h, bytes: pixels.buffer,
+        bytesOffset: pixels.offsetInBytes, numChannels: 4, order: img.ChannelOrder.rgba);
+    if (corners != null) {
+      page = warpToCorners(page, corners, maxSide: 480,
+          targetRatio: frontViewRatio(corners, w, h, focal35: input.$2));
+    }
+    if (turns % 4 != 0) page = img.copyRotate(page, angle: 90 * (turns % 4));
+    return (corners, img.encodeJpg(page, quality: 88));
+  } catch (_) {
+    // A thumbnail failure must not discard a detected crop.
+    return (corners, null);
   }
 }
 
@@ -144,7 +164,7 @@ class _Shot {
   Widget tile(int width) {
     final data = thumbnail;
     return data == null ? const Center(child: Icon(Icons.description_outlined,color: Colors.white70)) :
-        RotatedBox(quarterTurns: edit?.thumbnail == null ? turns : 0, child: Image.memory(data, fit: BoxFit.cover, cacheWidth: width, gaplessPlayback: true));
+        Image.memory(data, fit: BoxFit.contain, cacheWidth: width, gaplessPlayback: true);
   }
 }
 
@@ -534,7 +554,10 @@ class _DocumentCameraPageState extends State<DocumentCameraPage> with WidgetsBin
 
   /// The pages taken so far: delete one that came out wrong, then go on taking pages or finish.
   Future<void> _review() async {
+    if (_paused || _leaving || _shooting) return;
     setState(() { _paused = true; _resetCapture(); });
+    await Future.wait(_pending);
+    if (!mounted || _leaving) return;
     final finish = await showModalBottomSheet<bool>(context: context, backgroundColor: const Color(0xFF1E1E1E), builder: (context) => StatefulBuilder(
       builder: (context, setSheet) => SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),

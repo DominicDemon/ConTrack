@@ -173,7 +173,27 @@ img.Image enhanceDocument(img.Image input) {
                   (1 + .55 * support))
               .clamp(0.0, 1.0);
       final gray = 255 * (1 - density) / (1 + 4.25 * density);
-      final colorWeight = ((chroma - .045) / .12).clamp(0.0, 1.0);
+      var colorWeight = ((chroma - .045) / .12).clamp(0.0, 1.0);
+      var saturation = 0.0;
+      // Faded red strokes can be almost neutral after JPEG and resizing.
+      // Require a red excess both in the source and relative to local paper.
+      // Preserve neutral text crossing the mark, including black signatures.
+      if (chroma < .25 &&
+          lum > .15 &&
+          lum < .98 &&
+          data[i] - math.max(data[i + 1], data[i + 2]) >= 5) {
+        final red = r - (g + blue) * .5;
+        if (red > .016 &&
+            r > g &&
+            r > blue &&
+            _hasRedNeighbours(data, w, h, x, y, pr, pg, pb)) {
+          final confidence = ((red - .016) / .03).clamp(0.0, 1.0);
+          colorWeight = math.max(colorWeight, confidence);
+          // Expand existing channel differences, fading back to the normal
+          // colour path for saturated ink. Never assign a replacement hue.
+          saturation = confidence * ((.25 - chroma) * 9).clamp(0.0, 1.45);
+        }
+      }
       if (colorWeight == 0) {
         out[i] = out[i + 1] = out[i + 2] = gray.round();
       } else {
@@ -183,7 +203,12 @@ img.Image enhanceDocument(img.Image input) {
               : c == 1
               ? g
               : blue;
-          final color = ((channel - .025) * 1.08).clamp(0.0, 1.0) * 255;
+          final color =
+              ((channel - .025) * 1.08 + saturation * (channel - r)).clamp(
+                0.0,
+                1.0,
+              ) *
+              255;
           out[i + c] = (gray + (color - gray) * colorWeight).round();
         }
       }
@@ -197,6 +222,34 @@ img.Image enhanceDocument(img.Image input) {
     numChannels: 3,
     order: img.ChannelOrder.rgb,
   );
+}
+
+// Require neighbouring stroke pixels, including diagonal arcs. Use the
+// centre's paper estimate so yellow illumination alone does not qualify.
+bool _hasRedNeighbours(
+  Uint8List data,
+  int w,
+  int h,
+  int x,
+  int y,
+  double pr,
+  double pg,
+  double pb,
+) {
+  var count = 0;
+  for (var row = math.max(0, y - 1); row <= math.min(h - 1, y + 1); row++) {
+    for (var col = math.max(0, x - 1); col <= math.min(w - 1, x + 1); col++) {
+      if (row == y && col == x) continue;
+      final j = (row * w + col) * 3;
+      final red = data[j] / pr;
+      if (red > .15 &&
+          red - math.max(data[j + 1] / pg, data[j + 2] / pb) > .03 &&
+          ++count >= 2) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /// Separate the soft edges of print from grey grain left after white balance.

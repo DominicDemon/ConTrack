@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:opencv_dart/opencv_dart.dart' as cv;
 import 'paper_detector.dart';
 import 'book_crop.dart';
+import 'printed_sheet.dart';
 import 'scan_capture.dart';
 
 // Score four-sided outlines before straightening the chosen page with OpenCV.
@@ -13,6 +14,8 @@ import 'scan_capture.dart';
 /// Finds the paper by its edges (it works on a white desk too, where brightness alone cannot tell paper from desk), else by
 /// brightness. Corners as [detectPaper] gives them. Safe to call in an isolate.
 List<double>? findPaper(GrayFrame frame) {
+  final printed = printedSheet(frame);
+  if (printed != null) return printed;
   final found = _candidate(frame);
   // The viewfinder may show a clipped contour as guidance, but should
   // never apply that unreliable crop to the photo after capture.
@@ -149,7 +152,7 @@ int _median(Uint8List data, int n) {
 }
 
 /// Straightens the paper inside its corners into a flat page, with a true perspective correction (the far edge of a
-/// sheet photographed at an angle is stretched back to its real size). Falls back to a simple stretch without OpenCV.
+/// sheet photographed at an angle is stretched back to its real size). The Dart fallback uses the same projective geometry.
 img.Image warpToCorners(img.Image image, List<double> c) {
   final w = image.width, h = image.height;
   final p = [
@@ -211,49 +214,88 @@ img.Image warpToCorners(img.Image image, List<double> c) {
       order: img.ChannelOrder.rgb,
     );
   } catch (_) {
-    return cropToCornersSimple(image, c);
+    return _project(rgb, p, width, height);
   } finally {
     malloc.free(buffer);
   }
 }
 
-/// The simple stretch between the four corners (no perspective), when OpenCV is not available.
-img.Image cropToCornersSimple(img.Image image, List<double> c) {
-  final w = image.width - 1.0, h = image.height - 1.0;
-  final p = [
-    for (var i = 0; i < 4; i++)
-      img.Point(c[i * 2].clamp(0.0, 1.0) * w, c[i * 2 + 1].clamp(0.0, 1.0) * h),
-  ];
-  double length(img.Point a, img.Point b) =>
-      math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
-  final width = math.max(
-    16,
-    ((length(p[0], p[1]) + length(p[3], p[2])) / 2).round(),
-  );
-  final height = math.max(
-    16,
-    ((length(p[0], p[3]) + length(p[1], p[2])) / 2).round(),
-  );
-  return img.copyRectify(
-    image,
-    topLeft: p[0],
-    topRight: p[1],
-    bottomRight: p[2],
-    bottomLeft: p[3],
-    interpolation: img.Interpolation.linear,
-    toImage: img.Image(width: width, height: height, numChannels: 3),
+/// Project the unit square onto the four corners. Unlike interpolating
+/// between opposite edges, this also preserves straight lines inside the page.
+img.Image _project(
+  img.Image rgb,
+  List<(double, double)> p,
+  int width,
+  int height,
+) {
+  final [a, b, c, d] = p;
+  final dx1 = b.$1 - c.$1, dx2 = d.$1 - c.$1, dx3 = a.$1 - b.$1 + c.$1 - d.$1;
+  final dy1 = b.$2 - c.$2, dy2 = d.$2 - c.$2, dy3 = a.$2 - b.$2 + c.$2 - d.$2;
+  final det = dx1 * dy2 - dx2 * dy1;
+  if (det.abs() < 1e-8) return rgb;
+  final g = (dx3 * dy2 - dx2 * dy3) / det, h = (dx1 * dy3 - dx3 * dy1) / det;
+  if (1 + g <= 0 || 1 + h <= 0 || 1 + g + h <= 0) return rgb;
+  final ax = (1 + g) * b.$1 - a.$1, bx = (1 + h) * d.$1 - a.$1;
+  final ay = (1 + g) * b.$2 - a.$2, by = (1 + h) * d.$2 - a.$2;
+  final w = rgb.width, rows = rgb.height;
+  final bytes = rgb.getBytes(order: img.ChannelOrder.rgb);
+  final out = Uint8List(width * height * 3);
+  int k = 0;
+  for (int y = 0; y < height; y++) {
+    final v = y / (height - 1);
+    for (int x = 0; x < width; x++) {
+      final u = x / (width - 1), z = 1 + g * u + h * v;
+      final sx = ((ax * u + bx * v + a.$1) / z).clamp(0.0, w - 1.0);
+      final sy = ((ay * u + by * v + a.$2) / z).clamp(0.0, rows - 1.0);
+      final x0 = sx.floor(), y0 = sy.floor(), fx = sx - x0, fy = sy - y0;
+      final tl = 3 * (y0 * w + x0), tr = x0 == w - 1 ? tl : tl + 3;
+      final down = y0 == rows - 1 ? 0 : 3 * w;
+      for (int ch = 0; ch < 3; ch++) {
+        final top = bytes[tl + ch] * (1 - fx) + bytes[tr + ch] * fx;
+        final bottom =
+            bytes[tl + down + ch] * (1 - fx) + bytes[tr + down + ch] * fx;
+        out[k++] = (top * (1 - fy) + bottom * fy).round();
+      }
+    }
+  }
+  return img.Image.fromBytes(
+    width: width,
+    height: height,
+    bytes: out.buffer,
+    numChannels: 3,
+    order: img.ChannelOrder.rgb,
   );
 }
 
 /// Evaluate the document in sensor coordinates, before rotating the overlay.
-FrameInfo analyzeFrame(GrayFrame frame) => assessPage(frame, _candidate(frame));
+FrameInfo analyzeFrame(GrayFrame frame) {
+  final candidate = _candidate(frame);
+  if (candidate == null ||
+      candidate.any((v) => v < .012 || v > .988) ||
+      pageScore(candidate, frame.width, frame.height) <= .14) {
+    return assessPage(frame, printedSheet(frame) ?? candidate);
+  }
+  return assessPage(frame, candidate);
+}
+
+/// Use a second mask to separate warm backgrounds from white paper, without
+/// changing the pixels used by the camera, editor or document export.
+List<double>? findPhotoPaper((Uint8List, int, int, int) request) {
+  final (rgba, w, h, turns) = request;
+  final contrast = paperContrast(rgba, w, h);
+  return findOrientedPaper((contrast, turns), detector: printedSheet) ??
+      findOrientedPaper((grayFromRgba(rgba, w, h), turns));
+}
 
 /// Detect on an upright thumbnail, then map the crop back to the original
 /// coordinate system used by the editor and renderer.
-List<double>? findOrientedPaper((GrayFrame, int) request) {
+List<double>? findOrientedPaper(
+  (GrayFrame, int) request, {
+  List<double>? Function(GrayFrame) detector = findPaper,
+}) {
   var (frame, turns) = request;
   turns = turns % 4;
-  if (turns == 0) return findPaper(frame);
+  if (turns == 0) return detector(frame);
   final w = frame.width, h = frame.height;
   final upright = Uint8List(w * h);
   for (int y = 0; y < h; y++) {
@@ -266,7 +308,7 @@ List<double>? findOrientedPaper((GrayFrame, int) request) {
       upright[index] = frame.data[y * w + x];
     }
   }
-  final corners = findPaper(
+  final corners = detector(
     GrayFrame(upright, turns.isOdd ? h : w, turns.isOdd ? w : h),
   );
   if (corners == null) return null;

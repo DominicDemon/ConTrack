@@ -67,7 +67,15 @@ void main() {
       expect(find.text('Đặt lại tự động'),findsOneWidget);
       await tester.tap(find.byTooltip('Về danh sách trang'));
       await tester.pumpAndSettle();
-      expect(find.text('Xong').hitTestable(), findsOneWidget);
+      expect(find.text('Xuất PDF').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Xuất PDF'));
+      await tester.pumpAndSettle();
+      for (final label in ['Cao', 'Vừa ảnh', 'PDF có thể tìm kiếm', 'Tạo PDF', 'Chia sẻ', 'Lưu về máy']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
@@ -87,38 +95,70 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xóa'));
     await tester.pumpAndSettle();
+    expect(find.text('Xóa trang cuối cùng?'), findsOneWidget);
+    await tester.tap(find.text('Hủy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trang 1 / 1'), findsOneWidget);
+    await tester.tap(find.text('Xóa'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Xóa'));
     await tester.pumpAndSettle();
     expect(find.text('Chưa có trang nào'), findsOneWidget);
-    await tester.tap(find.byTooltip('Hoàn tác'));
+    expect(find.byTooltip('Hoàn tác'), findsNothing);
+    expect(find.text('Nhập ảnh'), findsOneWidget);
+    expect(find.text('Chụp thêm'), findsNothing);
+    expect(find.text('Xuất PDF'), findsNothing);
+    await tester.tap(find.text('Khôi phục trang'));
     await waitForScan(tester, () => find.byType(Image).evaluate().length == 1);
-    await tester.tap(find.text('Xong'));
+    await tester.tap(find.text('Xuất PDF'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Tạo PDF'));
     await tester.pumpAndSettle();
     expect(find.text('Tạo PDF').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('Imported photos can be undone as one batch and restored', (tester) async {
+  testWidgets('Importing a batch cannot be undone into an empty editor', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: ScanReviewPage(pages: const [], imports: [_PickedPhoto(201), _PickedPhoto(222)]),
       ),
     );
     await waitForScan(tester, () => find.byType(Image).evaluate().length == 2);
-    await tester.tap(find.byTooltip('Hoàn tác'));
+    expect(find.byTooltip('Hoàn tác'), findsNothing);
+    expect(find.byTooltip('Làm lại'), findsNothing);
+    await tester.tap(find.byType(Image).first);
     await tester.pumpAndSettle();
-    expect(find.text('Chưa có trang nào'), findsOneWidget);
-    await tester.tap(find.byTooltip('Làm lại'));
-    await waitForScan(tester, () => find.byType(Image).evaluate().length == 2);
+    for (final label in ['Hoàn tác', 'Làm lại']) {
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton,
+        label == 'Hoàn tác' ? Icons.undo_rounded : Icons.redo_rounded)).onPressed, isNull);
+    }
+    await tester.tap(find.byTooltip('Về danh sách trang'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('2 trang'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Rename on the export sheet and return to the same document', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: ScanReviewPage(pages: [_page(230)], name: 'Hợp đồng')));
+    await waitForScan(tester, () => find.byType(Image).evaluate().length == 1);
+    await tester.tap(find.text('Xuất PDF'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hợp đồng').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Biên bản 01');
+    await tester.tap(find.text('Lưu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Biên bản 01').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Đóng'));
+    await tester.pumpAndSettle();
+    expect(find.text('Biên bản 01'), findsOneWidget);
+    expect(find.text('Bản scan · 1 trang'), findsOneWidget);
   });
 
   testWidgets('Review a warning, hold to compare and crop near the top edge', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ScanReviewPage(pages: [_page(208)])));
     await waitForScan(tester, () => find.byType(Image).evaluate().length == 1);
-    await tester.tap(find.text('Xong'));
+    await tester.tap(find.text('Xuất PDF'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Trang 1 · Ít chữ'));
     await tester.pumpAndSettle();
@@ -216,9 +256,13 @@ void main() {
     expect(find.text('Bản scan · 1 trang'), findsOneWidget);
 
     // Export: choose the size, then the pages come back.
-    await tester.tap(find.text('Xong'));
+    await tester.tap(find.text('Xuất PDF'));
     await tester.pumpAndSettle();
-    expect(find.text('Nên xem lại 1 trang'), findsOneWidget);
+    expect(find.text('Trang 1 · Ít chữ'), findsOneWidget);
+    await tester.tap(find.text('Vừa ảnh'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('PDF có thể tìm kiếm'));
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
     await tester.tap(find.text('PDF có thể tìm kiếm'));
     await tester.pumpAndSettle();
@@ -229,6 +273,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(result, isNotNull);
     expect(result!.useServerOcr, isTrue);
+    expect(result!.pageSize, ScanPageSize.fit);
     expect(result!.pages, hasLength(1));
     expect(img.decodeJpg(result!.pages.single), isNotNull);
   });

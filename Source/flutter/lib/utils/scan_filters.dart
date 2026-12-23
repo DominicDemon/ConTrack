@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'paper_cv.dart';
+import 'receipt_edges.dart';
 import 'document_enhancement.dart';
 import 'scan_quality.dart';
 import 'scan_alignment.dart';
@@ -41,6 +42,7 @@ class ScanPageEdit {
   /// from 0 to 1. Null keeps the whole photo.
   final List<double>? corners;
   final int turns;
+
   /// The editor already resolved the reading direction on capture or import.
   /// Standalone callers of the legacy Align filter can still ask it to rotate.
   final bool orientationResolved;
@@ -142,9 +144,17 @@ img.Image _limitSide(img.Image image, int limit) {
 
 Uint8List _finishPage(img.Image source, ScanPageEdit edit, ScanFilter filter) {
   final alignOnly = filter == ScanFilter.align && edit.orientationResolved;
-  var image = applyScanFilter(source, alignOnly ? ScanFilter.soft : filter);
   final turns = edit.turns % 4;
-  if (turns != 0) image = img.copyRotate(image, angle: 90 * turns);
+  img.Image image;
+  if (filter == ScanFilter.auto && edit.corners?.length == 8) {
+    final upright = turns == 0
+        ? source
+        : img.copyRotate(source, angle: 90 * turns);
+    image = enhanceDocument(flattenReceiptEdges(upright));
+  } else {
+    image = applyScanFilter(source, alignOnly ? ScanFilter.soft : filter);
+    if (turns != 0) image = img.copyRotate(image, angle: 90 * turns);
+  }
   // Orientation was resolved once at capture/import. Only straighten small
   // skew and curvature here, never undo a user's intentional quarter turn.
   if (filter == ScanFilter.auto || alignOnly) {

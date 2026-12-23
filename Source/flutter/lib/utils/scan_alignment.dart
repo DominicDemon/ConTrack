@@ -13,9 +13,13 @@ class TextAlignment {
   double offset(double x) => slope * (x - .5) + bow * (4 * x * (1 - x) - .5);
 }
 
-TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = true}) {
+TextAlignment estimateTextAlignment(
+  img.Image input, {
+  bool allowQuarterTurn = true,
+}) {
   final longSide = math.max(input.width, input.height);
-  if (math.min(input.width, input.height) < 80 || math.min(input.width, input.height) * 6 < longSide) {
+  if (math.min(input.width, input.height) < 80 ||
+      math.min(input.width, input.height) * 6 < longSide) {
     return const TextAlignment();
   }
   final sample = longSide <= 420
@@ -36,7 +40,12 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
   for (var y = h ~/ 20; y < h - h ~/ 20; y++) {
     for (var x = w ~/ 20; x < w - w ~/ 20; x++) {
       final i = y * w + x;
-      if (pixels[i - 3] + pixels[i + 3] + pixels[i - 3 * w] + pixels[i + 3 * w] - 4 * pixels[i] < 100) {
+      if (pixels[i - 3] +
+              pixels[i + 3] +
+              pixels[i - 3 * w] +
+              pixels[i + 3 * w] -
+              4 * pixels[i] <
+          100) {
         continue;
       }
       points.add((x, y));
@@ -44,11 +53,14 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
       cols[x]++;
     }
   }
-  if (points.length < math.max(140, w * h * .004) || points.length > w * h * .26) {
+  if (points.length < math.max(140, w * h * .004) ||
+      points.length > w * h * .26) {
     return const TextAlignment();
   }
   double concentration(List<int> bins) =>
-      bins.fold<int>(0, (s, v) => s + v * v) * bins.length / (points.length * points.length);
+      bins.fold<int>(0, (s, v) => s + v * v) *
+      bins.length /
+      (points.length * points.length);
   int lines(List<int> bins, int across) {
     var runs = 0, active = false;
     for (final v in bins) {
@@ -61,7 +73,12 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
   final horizontal = concentration(rows), vertical = concentration(cols);
   // Rows alone cannot distinguish 90 from 270 degrees. Use a clockwise
   // turn for landscape pages only, and always respect user rotation after it.
-  final turn = allowQuarterTurn && w > h && vertical > 2.1 && vertical > horizontal * 1.65 && lines(cols, h) >= 5;
+  final turn =
+      allowQuarterTurn &&
+      w > h &&
+      vertical > 2.1 &&
+      vertical > horizontal * 1.65 &&
+      lines(cols, h) >= 5;
   final width = turn ? h : w, height = turn ? w : h;
   final upright = TextAlignment(sideways: turn);
   final columns = List.generate(width, (_) => <int>[]);
@@ -75,7 +92,8 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
 
   // Maximize the concentration of ink into rows. Require several distinct
   // lines and an improvement over the original to avoid bending stamps.
-  const pad = 32;
+  // Bound every tested shift, including the strongest curl at an edge.
+  final pad = (width * .14).ceil() + 2;
   final bins = Int32List(height + pad * 2);
   var best = upright, bestScore = 0;
   int score(TextAlignment model) {
@@ -91,16 +109,28 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
 
   final baseline = score(upright);
   bestScore = baseline;
-  for (var tilt = -6; tilt <= 6; tilt++) {
-    for (var curve = -4; curve <= 4; curve++) {
-      final trial = TextAlignment(sideways: turn, slope: tilt * .01, bow: curve * .01);
-      final strength = score(trial);
-      if (strength > bestScore) {
-        best = trial;
-        bestScore = strength;
+  // A curled receipt can have a much larger arch than a flat contract.
+  // Search coarsely first, then refine only around the strongest alignment.
+  void search(int slope, int bow, int range, int step) {
+    for (int t = slope - range; t <= slope + range; t += step) {
+      for (int b = bow - range; b <= bow + range; b += step) {
+        if (t.abs() > 14 || b.abs() > 14) continue;
+        final trial = TextAlignment(
+          sideways: turn,
+          slope: t * .01,
+          bow: b * .01,
+        );
+        final strength = score(trial);
+        if (strength > bestScore) {
+          best = trial;
+          bestScore = strength;
+        }
       }
     }
   }
+
+  search(0, 0, 12, 3);
+  search((best.slope * 100).round(), (best.bow * 100).round(), 2, 1);
   if (bestScore < baseline * 1.22) return upright;
   score(best);
   if (lines(bins, width) < 5) return upright;
@@ -108,14 +138,22 @@ TextAlignment estimateTextAlignment(img.Image input, {bool allowQuarterTurn = tr
 }
 
 img.Image alignText(img.Image source, {bool allowQuarterTurn = true}) {
-  final model = estimateTextAlignment(source, allowQuarterTurn: allowQuarterTurn);
+  final model = estimateTextAlignment(
+    source,
+    allowQuarterTurn: allowQuarterTurn,
+  );
   final page = model.sideways ? img.copyRotate(source, angle: 90) : source;
   if (model.slope == 0 && model.bow == 0) return page;
   final w = page.width, h = page.height;
-  final offsets = List<double>.generate(w, (x) => w * model.offset(x / (w - 1)));
-  final top = offsets.reduce(math.max).ceil(), bottom = (-offsets.reduce(math.min)).ceil();
+  final offsets = List<double>.generate(
+    w,
+    (x) => w * model.offset(x / (w - 1)),
+  );
+  final top = offsets.reduce(math.max).ceil(),
+      bottom = (-offsets.reduce(math.min)).ceil();
   // Expand onto white paper instead of clipping marginal notes or signatures.
-  final result = img.Image(width: w, height: h + top + bottom)..clear(img.ColorRgb8(255, 255, 255));
+  final result = img.Image(width: w, height: h + top + bottom)
+    ..clear(img.ColorRgb8(255, 255, 255));
   for (var x = 0; x < w; x++) {
     final shift = top - offsets[x], start = shift.floor(), mix = shift - start;
     for (var y = 0; y < h; y++) {

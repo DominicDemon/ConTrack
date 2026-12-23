@@ -17,6 +17,18 @@ import '../../utils/scan_pdf_builder.dart';
 import 'document_camera_page.dart';
 import 'scan_camera_controls.dart';
 
+part 'scan_export_sheet.dart';
+
+Color _scanSurface(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+    ? Theme.of(context).colorScheme.surface : Colors.white;
+
+ButtonStyle _scanActionStyle(BuildContext context) => FilledButton.styleFrom(
+  foregroundColor: Colors.black, backgroundColor: scanAccent,
+  minimumSize: const Size(0, 50), padding: const EdgeInsets.symmetric(horizontal: 14),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+);
+
 // The scan flow of document scanner apps: the camera finds the paper's edges and takes the pages, the pages come up as a
 // document, each page can be cropped by its four corners, given a filter, turned, retaken or deleted, the pages can be put
 // in another order, and the document is exported as a PDF in the size chosen.
@@ -82,9 +94,9 @@ class _Page extends ChangeNotifier {
 enum _Export { done, share, save, review }
 
 enum _Quality {
-  high('Cao', 'Rõ nhất, máy đọc chữ (OCR) tốt nhất', 3508, 88),
-  medium('Vừa', 'Rõ, tệp nhẹ hơn', 2480, 80),
-  small('Nhỏ', 'Tệp nhẹ nhất, gửi nhanh', 1654, 70);
+  high('Cao', 'Giữ rõ chữ nhỏ và chữ ký.', 3508, 88),
+  medium('Vừa', 'Cân bằng độ nét và dung lượng.', 2480, 80),
+  small('Nhỏ', 'Tệp nhẹ hơn, chữ nhỏ có thể kém rõ.', 1654, 70);
 
   final String label, hint;
   final int maxSide, quality;
@@ -262,6 +274,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   // removal or reorder. Reuse previews when their pixels have not changed.
   int? _step(bool redo) {
     if (_finishing || !mounted) return null;
+    if (!_history.canStepWithPages(redo: redo)) return null;
     final state = _history.step(redo: redo);
     if (state == null) return null;
     final before = {for (final p in _pages) p.source: p};
@@ -400,76 +413,23 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     final warning = ScanDocument.checkCount(0, _pages.length);
     if (warning != null) { AppToast.error(context, warning); return; }
     if (_pages.isEmpty) { AppToast.error(context, 'Chưa có trang nào.'); return; }
-    var reviewAt = 0;
-    var quality = _Quality.high;
-    var useServerOcr = false;
-    final go = await showModalBottomSheet<_Export>(context: context, showDragHandle: true, isScrollControlled: true, builder: (context) => StatefulBuilder(builder: (context, setSheet) => SafeArea(child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Xuất PDF · ${_pages.length} trang', style: Theme.of(context).textTheme.titleMedium),
-        ListenableBuilder(listenable: Listenable.merge(_pages), builder: (context, _) {
-          final flagged = <int,String>{};
-          var pending = 0;
-          for (var i=0;i<_pages.length;i++) {
-            final issue = _warning(_pages,i);
-            if (issue != null) { flagged[i]=issue.label; }
-            else if (_pages[i].quality == null) { pending++; }
-          }
-          if (flagged.isEmpty && pending==0) return const SizedBox.shrink();
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SizedBox(height:8),
-            if (pending>0) Text('Đang kiểm tra $pending trang…'),
-            if (flagged.isNotEmpty) ...[
-              Text('Nên xem lại ${flagged.length} trang',style:Theme.of(context).textTheme.labelLarge),
-              SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
-                for (final entry in flagged.entries) Padding(
-                  padding:const EdgeInsets.only(right:8),
-                  child:ActionChip(avatar:const Icon(Icons.visibility_outlined, size:17),
-                    label:Text('Trang ${entry.key+1} · ${entry.value}'),
-                    onPressed:(){
-                      reviewAt=entry.key;
-                      Navigator.pop(context,_Export.review);
-                    }),
-                ),
-              ])),
-            ],
-          ]);
-        }),
-        const SizedBox(height: 8),
-        SegmentedButton<_Quality>(
-          segments: [for (final q in _Quality.values) ButtonSegment(value: q, label: Text(q.label))],
-          selected: {quality},
-          onSelectionChanged: (s) => setSheet(() => quality = s.first),
-        ),
-        const SizedBox(height: 6),
-        Text(quality.hint, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-        const SizedBox(height: 16),
-        Text('Khổ trang', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 6),
-        SegmentedButton<ScanPageSize>(
-          segments: [for (final s in ScanPageSize.values) ButtonSegment(value: s, label: Text(s.label))],
-          selected: {_pageSize},
-          onSelectionChanged: (s) { setSheet(() => _pageSize = s.first); _snapshot(); },
-        ),
-        const SizedBox(height: 16),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('PDF có thể tìm kiếm'),
-          subtitle: const Text('Bật để gửi ảnh các trang đến máy chủ ConTrack nhận diện chữ (OCR).'),
-          value: useServerOcr,
-          onChanged: (value) => setSheet(() => useServerOcr = value),
-        ),
-        FilledButton.icon(onPressed: () => Navigator.pop(context, _Export.done), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Tạo PDF')),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, _Export.share), icon: const Icon(Icons.share_outlined), label: const Text('Chia sẻ'))),
-          const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, _Export.save), icon: const Icon(Icons.download_outlined), label: const Text('Lưu về máy'))),
-        ]),
-      ]),
-    ))));
-    if (go == null || !mounted) return;
-    if (go == _Export.review) { await _openPage(reviewAt); return; }
+    final choice = await showModalBottomSheet<_ExportChoice>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: _scanSurface(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      clipBehavior: Clip.antiAlias,
+      builder: (_) => _ExportSheet(
+        pages: _pages, name: () => _name, rename: _rename, size: _pageSize,
+        onSize: (size) { _pageSize = size; _snapshot(); },
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final go = choice.action;
+    if (go == _Export.review) { await _openPage(choice.reviewAt); return; }
+    final quality = choice.quality;
+    final useServerOcr = choice.ocr;
     setState(() => _finishing = true);
     try {
       final pages = <Uint8List>[];
@@ -537,8 +497,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final width = MediaQuery.sizeOf(context).width;
     if (_opening) return const PopScope(canPop: false, child: Scaffold(body: Center(child: CircularProgressIndicator())));
+    final empty = _pages.isEmpty;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -546,81 +506,108 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         if (await _confirmLeave() && context.mounted) Navigator.pop(context);
       },
       child: Scaffold(
-        backgroundColor: scheme.surfaceContainerLowest,
+        backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerLowest : const Color(0xfff6f5f3),
         appBar: AppBar(
-          toolbarHeight: math.max(kToolbarHeight, MediaQuery.textScalerOf(context).scale(48)),
-          actions: [
-            _HistoryButtons(history: _history, onStep: _finishing ? null : _step),
-          ],
-          // The document's name (tap to rename), with what is scanned and how many pages.
+          backgroundColor: _scanSurface(context), surfaceTintColor: Colors.transparent,
+          titleSpacing: 0, centerTitle: false,
+          toolbarHeight: math.max(64, MediaQuery.textScalerOf(context).scale(52)),
           title: InkWell(
             onTap: _finishing ? null : _rename,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(child: Text(_name, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 6),
-                Icon(Icons.edit_outlined, size: 16, color: scheme.onSurfaceVariant),
-              ]),
-              Text('${widget.title} · ${_pages.length} trang${_filter == ScanFilter.auto ? '' : ' · ${_filter.label}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            child: Padding(padding: const EdgeInsets.only(right: 16), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [
+                  Flexible(child: Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18))),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_outlined, size: 17, color: scheme.onSurfaceVariant, semanticLabel: 'Đổi tên tài liệu'),
+                ]),
+                Text('${widget.title} · ${_pages.length} trang${_filter == ScanFilter.auto ? '' : ' · ${_filter.label}'}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant)),
+              ],
+            )),
+          ),
+        ),
+        body: SafeArea(top: false, bottom: false, child: empty ? _emptyDocument(scheme) : _pageList(scheme)),
+        bottomNavigationBar: empty ? null : Material(
+          color: _scanSurface(context),
+          child: SafeArea(top: false, minimum: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: _finishing ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: scanAccent)),
+              const SizedBox(width: 12),
+              Flexible(child: Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' :
+                _exportPage == 0 ? 'Đang tạo PDF…' : 'Đang xử lý trang $_exportPage/${_pages.length}…')),
+            ]) : Row(children: [
+              if (ScanReviewPage.scannerAvailable)
+                Expanded(flex: 3, child: _BarButton(icon: Icons.add_a_photo_outlined, label: 'Chụp thêm', onTap: _scanMore)),
+              Expanded(flex: 3, child: _BarButton(icon: Icons.photo_library_outlined, label: 'Nhập ảnh', onTap: _pickMore)),
+              const SizedBox(width: 8),
+              Expanded(flex: 5, child: FilledButton(onPressed: _finish, style: _scanActionStyle(context),
+                child: const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.ios_share_rounded, size: 19), SizedBox(width: 7), Text('Xuất PDF'),
+                ])))),
             ]),
           ),
         ),
-        body: _pages.isEmpty
-            ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.document_scanner_outlined, size: 64, color: scheme.primary),
-                const SizedBox(height: 12),
-                const Text('Chưa có trang nào', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text('Đặt đủ bốn góc giấy trong khung và giữ yên máy.', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
-                const SizedBox(height: 16),
-                if (ScanReviewPage.scannerAvailable) FilledButton.icon(onPressed: _scanMore, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp trang')),
-                TextButton.icon(onPressed: _pickMore, icon: const Icon(Icons.photo_library_outlined), label: const Text('Nhập ảnh')),
-              ])))
-            : Column(children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Text('Chạm để chỉnh trang. Nhấn giữ và kéo để đổi thứ tự.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-                ),
-                Expanded(child: GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: width > 600 ? 4 : 2, mainAxisSpacing: 16, crossAxisSpacing: 16, childAspectRatio: 0.7),
-                  itemCount: _pages.length,
-                  itemBuilder: (context, index) => _tile(index),
-                )),
-              ]),
-        bottomNavigationBar: _finishing
-            ? SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12),
-                Flexible(child: Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' : _exportPage == 0 ? 'Đang tạo PDF…' : 'Đang xử lý trang $_exportPage/${_pages.length}…')),
-              ])))
-            : BottomAppBar(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8), child: Row(children: [
-                if (ScanReviewPage.scannerAvailable) Expanded(child: _BarButton(icon: Icons.add_a_photo_outlined, label: 'Chụp thêm', onTap: _scanMore)),
-                Expanded(child: _BarButton(icon: Icons.photo_library_outlined, label: 'Nhập ảnh', onTap: _pickMore)),
-                const SizedBox(width: 4),
-                if (width < 380)
-                  FilledButton(onPressed: _pages.isEmpty ? null : _finish,
-                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal:14)),
-                    child: const Text('Xong'))
-                else
-                  FilledButton.icon(onPressed: _pages.isEmpty ? null : _finish, icon: const Icon(Icons.check), label: const Text('Xong')),
-              ])),
       ),
     );
   }
 
+  Color get _noticeColor => Theme.of(context).brightness == Brightness.dark ? scanAccent : const Color(0xffa44900);
+
+  Widget _emptyDocument(ColorScheme scheme) => Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.document_scanner_outlined, size: 56, color: scanAccent),
+      const SizedBox(height: 16),
+      const Text('Chưa có trang nào', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Text(ScanReviewPage.scannerAvailable ? 'Đặt đủ bốn góc giấy trong khung và giữ yên máy.' : 'Chọn ảnh để tạo tài liệu.',
+        textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+      const SizedBox(height: 20),
+      if (ScanReviewPage.scannerAvailable)
+        FilledButton.icon(style: _scanActionStyle(context), onPressed: _scanMore, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp trang')),
+      TextButton.icon(style: TextButton.styleFrom(foregroundColor: _noticeColor), onPressed: _pickMore,
+        icon: const Icon(Icons.photo_library_outlined), label: const Text('Nhập ảnh')),
+      if (_history.canStepWithPages(redo: false))
+        OutlinedButton.icon(onPressed: () => _step(false), icon: const Icon(Icons.restore), label: const Text('Khôi phục trang')),
+    ]),
+  ));
+
+  Widget _pageList(ColorScheme scheme) {
+    if (_pages.length == 1) {
+      return Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18), child: _tile(0, single: true)));
+    }
+    return CustomScrollView(slivers: [
+      SliverToBoxAdapter(child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+        child: Text('Chạm để chỉnh. Giữ và kéo để đổi thứ tự.', textAlign: TextAlign.center,
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+      )),
+      SliverPadding(padding: const EdgeInsets.all(14), sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 235, mainAxisSpacing: 16, crossAxisSpacing: 12, childAspectRatio: .68),
+        itemCount: _pages.length,
+        itemBuilder: (context, index) => _tile(index),
+      )),
+    ]);
+  }
+
   /// A page of the grid: tap to edit it, hold and drag it onto another page to put it there.
-  Widget _tile(int index) {
+  Widget _tile(int index, {bool single = false}) {
     final page = _pages[index];
     final warning = _warning(_pages, index);
     final scheme = Theme.of(context).colorScheme;
     Widget picture({double elevation = 1}) => Material(
       elevation: elevation,
+      shadowColor: Colors.black26,
       color: Colors.white,
       borderRadius: BorderRadius.circular(6),
       clipBehavior: Clip.antiAlias,
       child: page.failed ? const Icon(Icons.broken_image_outlined) : page.preview == null
           ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
-          : Image.memory(page.preview!, fit: BoxFit.contain, cacheWidth: 360, gaplessPlayback: true),
+          : Image.memory(page.preview!, fit: BoxFit.contain, cacheWidth: single ? 1080 : 420, gaplessPlayback: true),
     );
     return DragTarget<_Page>(
       key: page.id,
@@ -628,6 +615,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       onAcceptWithDetails: (details) => _move(details.data, _pages.indexOf(page)),
       builder: (context, candidates, _) => LongPressDraggable<_Page>(
         data: page,
+        maxSimultaneousDrags: single || _finishing ? 0 : 1,
         feedback: SizedBox(width: 120, height: 170, child: picture(elevation: 10)),
         childWhenDragging: Opacity(opacity: 0.25, child: picture()),
         child: GestureDetector(
@@ -638,14 +626,26 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: candidates.isNotEmpty ? scheme.primary : Colors.transparent, width: 2),
+                border: Border.all(color: candidates.isNotEmpty ? scanAccent : Colors.transparent, width: 2),
               ),
               child: picture(),
             )),
-            const SizedBox(height: 6),
-            Text(warning == null ? '${index + 1}' : '${index + 1} · ${warning.label}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w600, color: warning == null ? scheme.onSurfaceVariant : scheme.error)),
+            const SizedBox(height: 8),
+            FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (warning != null) ...[
+                Icon(Icons.warning_amber_rounded, size: 16, color: _noticeColor),
+                const SizedBox(width: 5),
+              ],
+              Text(warning == null ? 'Trang ${index + 1}' : '${index + 1} · ${warning.label}',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                  color: warning == null ? scheme.onSurfaceVariant : _noticeColor)),
+              if (single) ...[
+                const SizedBox(width: 12),
+                Icon(Icons.edit_outlined, size: 15, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 4),
+                Text('Chỉnh trang', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+              ],
+            ])),
           ]),
         ),
       ),
@@ -715,7 +715,7 @@ class _HistoryButtons extends StatelessWidget {
       IconButton(
         icon: Icon(redo ? Icons.redo_rounded : Icons.undo_rounded),
         tooltip: redo ? 'Làm lại' : 'Hoàn tác',
-        onPressed: onStep != null && (redo ? history.canRedo : history.canUndo) ? () => onStep!(redo) : null,
+        onPressed: onStep != null && history.canStepWithPages(redo: redo) ? () => onStep!(redo) : null,
       ),
   ]);
 }
@@ -817,8 +817,10 @@ class _PageEditorState extends State<_PageEditor> {
   }
 
   Future<void> _delete() async {
+    final last = widget.pages.length == 1 && widget.quickNumber == null;
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text('Xóa trang ${_index + 1}?'),
+      title: Text(last ? 'Xóa trang cuối cùng?' : 'Xóa trang ${widget.quickNumber ?? (_index + 1)}?'),
+      content: last ? const Text('Tài liệu sẽ trống. Bạn có thể khôi phục trang trước khi rời màn hình này.') : null,
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Hủy')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Xóa')),

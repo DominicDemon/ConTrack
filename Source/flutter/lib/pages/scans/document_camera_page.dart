@@ -70,9 +70,8 @@ Future<List<double>?> findPaperInPhoto(
       image.dispose();
     }
     if (data == null) return null;
-    return await compute(findOrientedPaper, (
-      grayFromRgba(data.buffer.asUint8List(), width, height),
-      turns,
+    return await compute(findPhotoPaper, (
+      data.buffer.asUint8List(), width, height, turns,
     ));
   } catch (_) {
     return null;

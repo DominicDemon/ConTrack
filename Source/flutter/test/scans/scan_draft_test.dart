@@ -221,7 +221,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Hợp đồng A'), findsOneWidget);
     expect(find.textContaining('1 trang · Màu đậm'), findsOneWidget);
-    await tester.tap(find.text('Xong'));
+    await tester.tap(find.text('Xuất PDF'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Tạo PDF'));
     await tester.tap(find.text('Tạo PDF'));

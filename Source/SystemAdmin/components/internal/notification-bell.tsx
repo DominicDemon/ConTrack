@@ -63,8 +63,8 @@ export function AdminNotificationBell({ tickets = true }: { tickets?: boolean })
     if (entry.ticket) openNotificationTarget(`/workspace/support-tickets/${entry.ticket.subjectId}`, router.push);
     else if (entry.contract) {
       const id = encodeURIComponent(entry.contract.documentId);
-      openNotificationTarget(entry.contract.eventCode === "SIGNED_PAYMENT_CONFIRMED"
-        ? `/workspace/contracts/signed?documentId=${id}` : `/workspace/contracts/drafts/${id}`, router.push);
+      openNotificationTarget(entry.contract.eventCode === "SIGNED_PAYMENT_CONFIRMED" ? `/workspace/contracts/after-signing?documentId=${id}`
+        : entry.contract.eventCode === "PAPER_RETURN_OVERDUE" ? `/workspace/signed-contracts/${id}` : `/workspace/contracts/drafts/${id}`, router.push);
     }
   }, [router]);
 

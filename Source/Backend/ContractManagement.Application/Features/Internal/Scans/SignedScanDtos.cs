@@ -26,7 +26,17 @@ public sealed record ContractListItemDto(
     decimal TotalAmount,
     long? VersionNo,
     bool SignedOnline,
-    string? PaperEvidenceStatus);
+    string? PaperEvidenceStatus,
+    PaperCopiesDto? PaperCopies = null);
+
+/// <summary>Paper copies of a contract; null on the contract = not tracked. Also the body of POST paper-copies (totals so far).</summary>
+/// <param name="ReturnDays">Days after <paramref name="SentDate"/> by which the copies are expected back.</param>
+/// <param name="Items">Papers sent with the contract (invoice, power of attorney…), sent and returned with it.</param>
+public sealed record PaperCopiesDto(int Printed, int ExpectedReturn, int Sent, DateOnly? SentDate, int Returned, DateOnly? ReturnedDate,
+    int ReturnDays = ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays, IReadOnlyList<ContractManagement.Domain.Internal.PaperItem>? Items = null);
+
+/// <summary>A document attached to the contract (handover record, appendix…) with its own paper copies.</summary>
+public sealed record AttachedPaperDto(long DocumentId, string? DocumentCode, string DocumentName, string ContractStatus, PaperCopiesDto? PaperCopies);
 
 public sealed record SignedVersionDto(long VersionId, long VersionNo, bool IsLocked, string? SignDate);
 
@@ -80,7 +90,10 @@ public sealed record SignedEvidenceOverviewDto(
     IReadOnlyList<SignedEvidenceDto> Evidences,
     IReadOnlyList<SignedEvidenceEventDto> History,
     /** Paper-signing steps done for the current version: TAX_CHECKED, PRINTED, SIGNED_ON_PAPER. */
-    IReadOnlyList<string>? PaperSteps = null);
+    IReadOnlyList<string>? PaperSteps = null,
+    PaperCopiesDto? PaperCopies = null,
+    /** Documents attached to this contract, with their paper copies (only those the user may open). */
+    IReadOnlyList<AttachedPaperDto>? Attachments = null);
 
 /// <summary>POST /api/contract-documents/{documentId}/paper-steps: ticks or unticks one paper-signing step.</summary>
 public sealed record PaperStepRequest(string Step, bool Done);

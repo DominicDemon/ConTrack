@@ -169,6 +169,7 @@
 .editorBody { height: calc(100dvh - 154px); min-height: 500px; }
 .formPane { height: 100%; overflow-y: auto; padding: 22px; }
 .section { margin-bottom: 20px; padding: 22px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.quotationEditor { height: clamp(560px, calc(100dvh - 250px), 1100px); }
 .section h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin-bottom: 18px; }
 .section h2 svg { color: var(--primary); width: 18px; }
 .fields { display: grid; gap: 16px; }

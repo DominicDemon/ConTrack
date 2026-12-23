@@ -192,7 +192,6 @@ export default function ContractDetailPage() {
   const hasAnyUnsavedChanges = hasUnsavedChanges || hasUnsavedAppendixChanges;
   const [knownCustomerAccessLink, setKnownCustomerAccessLink] =
     useState<KnownCustomerAccessLink | null>(null);
-
   useEffect(() => {
     let isMounted = true;
 

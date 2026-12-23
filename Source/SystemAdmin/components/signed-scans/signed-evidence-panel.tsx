@@ -2,7 +2,8 @@
 import { downloadBlob } from "./download-blob";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Printer, RefreshCw, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, FileCheck2, FileUp, History, Info, Loader2, Paperclip, Printer, RefreshCw, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,8 @@ import { ScanKeywordsSection } from "./scan-keywords-section";
 import { SIGNING_PERMISSIONS } from "@/services/scans/auth";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
+import { PaperCopiesCard, PaperCopiesStatus } from "./paper-copies-card";
+import { contractHref } from "./contract-list";
 import { SignedEvidenceCard } from "./signed-evidence-card";
 import { SupersedeEvidenceForm, UploadEvidenceForm } from "./signed-evidence-forms";
 import { ContractStatusBadge } from "./status-badge";
@@ -278,7 +281,7 @@ export function SignedEvidencePanel({
           <CheckCircle2 className="size-4 text-emerald-600" />
           <AlertTitle>Hợp đồng đã ký OTP · Bản in đóng dấu đỏ</AlertTitle>
           <AlertDescription>
-            In bản đã ký ở màn Đã ký (Xem bản đã ký), đóng dấu đỏ rồi tải bản scan lên để Hành chính xác nhận. Bản đóng dấu chỉ
+            In bản đã ký ở màn Theo dõi sau ký (Xem bản đã ký), đóng dấu đỏ rồi tải bản scan lên để Hành chính xác nhận. Bản đóng dấu chỉ
             lưu thêm vào hồ sơ: ngày ký, hạn thanh toán và trạng thái hợp đồng không đổi.
           </AlertDescription>
         </Alert>
@@ -339,6 +342,47 @@ export function SignedEvidencePanel({
           </div>
         </CardContent>
       </Card>
+
+      {!data.signedOnline && ["PendingSignature", "Signed", "Completed"].includes(data.contractStatus) && (
+        // A new key refills the form with what the server saved; a background refresh leaves what is being typed.
+        <PaperCopiesCard
+          key={JSON.stringify(data.paperCopies)}
+          copies={data.paperCopies}
+          canEdit={can(SIGNING_PERMISSIONS.upload)}
+          onSubmit={(copies) =>
+            act(() => signedEvidenceApi.setPaperCopies(documentId, copies), "Đã lưu số bản giấy.", "Không lưu được số bản giấy.")
+          }
+        />
+      )}
+
+      {!!data.attachments?.length && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Paperclip className="size-5 text-primary" />
+              Biên bản, văn bản đi kèm
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {data.attachments.map((attachment) => (
+                <li key={attachment.documentId} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <Link href={contractHref(attachment.documentId)} className="font-medium text-primary hover:underline">
+                      {attachment.documentCode ?? attachment.documentName}
+                    </Link>
+                    {attachment.documentCode && <p className="truncate text-sm text-muted-foreground">{attachment.documentName}</p>}
+                  </div>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <ContractStatusBadge status={attachment.contractStatus} />
+                    <PaperCopiesStatus copies={attachment.paperCopies} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       {canUploadScan && data.currentVersion && (
         <Card>

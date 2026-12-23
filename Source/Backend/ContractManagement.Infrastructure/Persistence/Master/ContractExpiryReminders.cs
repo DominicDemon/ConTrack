@@ -125,7 +125,7 @@ public sealed class ContractExpiryReminders(MasterDbContext db, IEmailTransport 
     }
 }
 
-/// <summary>Checks for due expiry reminders shortly after start and then every six hours.</summary>
+/// <summary>Checks for due expiry reminders and overdue paper copies shortly after start and then every six hours.</summary>
 public sealed class ContractExpiryReminderWorker(IServiceScopeFactory scopes, ILogger<ContractExpiryReminderWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -139,6 +139,9 @@ public sealed class ContractExpiryReminderWorker(IServiceScopeFactory scopes, IL
                 var sent = await scope.ServiceProvider.GetRequiredService<ContractExpiryReminders>()
                     .SendDue(ContractExpiryReminders.Today(DateTime.UtcNow), stoppingToken);
                 if (sent > 0) logger.LogInformation("Đã gửi {Count} nhắc hạn hợp đồng.", sent);
+                var overdue = await scope.ServiceProvider.GetRequiredService<PaperReturnReminders>()
+                    .SendDue(ContractExpiryReminders.Today(DateTime.UtcNow), stoppingToken);
+                if (overdue > 0) logger.LogInformation("Đã báo {Count} hợp đồng quá hạn nhận lại bản giấy.", overdue);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

@@ -18,6 +18,33 @@ export function PaymentStateBadge({ state, daysOverdue = 0 }: { state: string; d
   return <span className={`${s.badge} ${tone}`}>{state === "OVERDUE" && daysOverdue ? `Quá hạn ${daysOverdue} ngày` : paymentStates[state] ?? state}</span>;
 }
 
+/** Marks one installment as collected, in two steps: it cannot be undone and the Sale is told. Hành chính only. */
+export function ConfirmPayment({ documentId, versionId, installmentId, onSaved }: {
+  documentId: string; versionId: string; installmentId: string; onSaved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  async function confirm() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await internalApi(`/signed-contracts/${documentId}/versions/${versionId}/payments/${installmentId}/confirm`, "POST");
+      setOpen(false);
+      onSaved();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  if (!open) return <button type="button" className={ui.secondaryButton} onClick={() => { setError(""); setOpen(true); }}>Xác nhận thanh toán</button>;
+  return <div className="grid gap-3 rounded-md border border-border p-3">
+    <p className="text-sm">Đã đối chiếu và nhận đủ tiền của đợt này? Xác nhận rồi sẽ không hoàn tác được.</p>
+    {error && <p role="alert" className={ui.error}>{error}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => setOpen(false)}>Hủy</button>
+      <button type="button" className={ui.primaryButton} disabled={busy} onClick={() => void confirm()}>{busy ? "Đang xác nhận…" : "Xác nhận và báo Sale"}</button>
+    </div>
+  </div>;
+}
+
 /** Today in Vietnam, as the server counts it. */
 const today = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 

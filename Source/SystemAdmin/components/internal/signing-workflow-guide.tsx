@@ -52,7 +52,7 @@ export default function SigningWorkflowGuide({ record, direct, director = false,
       { title: "Lưu bản ký giấy", detail: signingComplete ? "Bản scan đã được xác nhận, hồ sơ đã ký." : paperPending ? "Đang chờ Hành chính xác nhận bản ký giấy." : "Scan bản đã đóng dấu, tải lên màn Bản ký giấy và xác nhận.", done: signingComplete, current: paperPending },
     ] : [{ title: "Sếp ký cho công ty", detail: companySigned ? "Sếp đã ký." : approval?.signingStarted ? "Đang chờ Sếp ký trong hàng đợi Ký phía công ty." : director ? "Sau khi khách đồng ý, Sếp bấm Tạo phiên ký rồi ký ở Chờ công ty ký." : direct ? "Sau khi khách đồng ý, Hành chính tạo phiên ký. Sếp mở Chờ công ty ký để ký." : "Hành chính duyệt bản chốt và tạo phiên ký. Sếp mở Chờ công ty ký để ký.", done: companySigned, current: status === 3 && !companySigned },
     { title: "Khách hàng ký", detail: customerSigned ? "Khách hàng đã ký, hồ sơ hoàn tất." : companySigned ? (prospect ? "Công ty đã ký. Khách mở link trong email, xác minh OTP rồi ký." : "Công ty đã ký. Khách đăng nhập Portal, mở hợp đồng và xác minh OTP để ký.") : prospect ? "Sau khi công ty ký, khách ký ngay trên link đã nhận qua email." : "Sau khi công ty ký, khách đăng nhập Portal để tiếp tục ký.", done: customerSigned, current: companySigned && !customerSigned },
-    { title: "In và đóng dấu đỏ (tuỳ chọn)", detail: "Khi cần: in bản đã ký ở màn Đã ký, đóng dấu đỏ, tải bản scan ở màn Bản ký giấy để Hành chính xác nhận. Ngày ký không đổi.", done: false, current: false }],
+    { title: "In và đóng dấu đỏ (tuỳ chọn)", detail: "Khi cần: in bản đã ký ở màn Theo dõi sau ký, đóng dấu đỏ, tải bản scan ở màn Bản ký giấy để Hành chính xác nhận. Ngày ký không đổi.", done: false, current: false }],
   ];
 
   return (

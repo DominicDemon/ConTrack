@@ -64,6 +64,37 @@ export interface ContractListItem {
   signedOnline: boolean;
   /** The newest paper evidence that is not replaced, if any. */
   paperEvidenceStatus: SignedEvidenceStatus | null;
+  paperCopies: PaperCopies | null;
+}
+
+/** Paper copies of a contract, totals so far; null on a contract = not tracked. Dates are yyyy-MM-dd. */
+export interface PaperCopies {
+  printed: number;
+  expectedReturn: number;
+  sent: number;
+  sentDate: string | null;
+  returned: number;
+  returnedDate: string | null;
+  /** Days after sentDate by which the copies are expected back (7 unless changed). */
+  returnDays: number;
+  /** Papers sent with the contract (invoice, power of attorney…). */
+  items: PaperItem[] | null;
+}
+
+export interface PaperItem {
+  name: string;
+  sent: number;
+  expectedReturn: number;
+  returned: number;
+}
+
+/** A document attached to the contract (handover record, appendix…) with its own paper copies. */
+export interface AttachedPaper {
+  documentId: string;
+  documentCode: string | null;
+  documentName: string;
+  contractStatus: string;
+  paperCopies: PaperCopies | null;
 }
 
 export interface SignedVersion {
@@ -152,6 +183,9 @@ export interface SignedEvidenceOverview {
   history: SignedEvidenceEvent[];
   /** Paper-signing steps already done for the current version (kept on the server). */
   paperSteps?: PaperStep[];
+  paperCopies: PaperCopies | null;
+  /** Documents attached to this contract that the user may open. */
+  attachments?: AttachedPaper[];
 }
 
 export type PaperStep = "TAX_CHECKED" | "PRINTED" | "SIGNED_ON_PAPER";
@@ -277,6 +311,7 @@ export interface SignedEvidenceApi {
   getOverview(documentId: string): Promise<SignedEvidenceOverview>;
   /** Records a paper-signing step for the current version and answers with the fresh overview. */
   setPaperStep(documentId: string, step: PaperStep, done: boolean): Promise<SignedEvidenceOverview>;
+  setPaperCopies(documentId: string, copies: PaperCopies): Promise<SignedEvidenceOverview>;
   upload(documentId: string, input: UploadSignedEvidenceInput): Promise<SignedEvidenceOverview>;
   accept(evidenceId: string, input: AcceptSignedEvidenceInput): Promise<SignedEvidenceOverview>;
   reject(evidenceId: string, reason: string): Promise<SignedEvidenceOverview>;

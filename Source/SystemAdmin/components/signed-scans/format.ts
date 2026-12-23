@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { parseApiDate } from "@/lib/format-date-time";
 import type {
   ContractStatusKey,
+  PaperCopies,
   PersonRef,
   ScanKeywordJobStatus,
   ScanKeywordType,
@@ -44,6 +45,44 @@ export const EVIDENCE_STATUS_LABELS: Record<SignedEvidenceStatus, string> = {
   Accepted: "Hợp lệ",
   Rejected: "Không hợp lệ",
   Superseded: "Đã bị thay",
+};
+
+/** Computed from the totals, never stored. */
+/** The customer still holds copies of the contract, or of a paper sent with it, that they must send back. */
+export const paperOutstanding = (copies: PaperCopies) =>
+  copies.returned < copies.expectedReturn || (copies.items ?? []).some((item) => item.returned < item.expectedReturn);
+
+export const paperCopyStatus = (copies: PaperCopies | null): StatusLabel =>
+  !copies ? { label: "Chưa theo dõi", tone: "neutral" }
+    : copies.sent === 0 ? { label: "Chưa gửi", tone: "neutral" }
+    : !paperOutstanding(copies) ? { label: "Hoàn tất", tone: "success" }
+    : copies.returned === 0 && !(copies.items ?? []).some((item) => item.returned > 0) ? { label: "Chờ khách gửi lại", tone: "pending" }
+    : { label: "Nhận thiếu", tone: "danger" };
+
+/** Today in Vietnam (yyyy-mm-dd), as the server counts it. */
+export const vietnamToday = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+
+const dayNumber = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
+
+/** The date the copies are due back (yyyy-mm-dd), once they were sent. */
+export const paperDueDate = (copies: PaperCopies | null) =>
+  copies?.sent && copies.sentDate ? new Date((dayNumber(copies.sentDate) + copies.returnDays) * 86400000).toISOString().slice(0, 10) : null;
+
+/** Days left until the copies are due back (negative = overdue), or null when nothing is awaited; as PaperCopyPolicy.DaysLeft. */
+export const paperDaysLeft = (copies: PaperCopies | null, today = vietnamToday()) => {
+  const due = paperDueDate(copies);
+  return due && copies && paperOutstanding(copies) ? dayNumber(due) - dayNumber(today) : null;
+};
+
+/** Days before the deadline from which missing copies are flagged (PaperCopyPolicy.DueSoonDays). */
+const DUE_SOON_DAYS = 2;
+
+/** "Quá hạn" or "Sắp đến hạn" for copies still awaited; null otherwise. */
+export const paperDeadline = (copies: PaperCopies | null): StatusLabel | null => {
+  const days = paperDaysLeft(copies);
+  return days === null || days > DUE_SOON_DAYS ? null
+    : days < 0 ? { label: `Quá hạn ${-days} ngày`, tone: "danger" }
+    : { label: days === 0 ? "Hạn nhận lại hôm nay" : `Còn ${days} ngày đến hạn`, tone: "pending" };
 };
 
 export const KEYWORD_JOB_STATUS: Record<ScanKeywordJobStatus, StatusLabel> = {

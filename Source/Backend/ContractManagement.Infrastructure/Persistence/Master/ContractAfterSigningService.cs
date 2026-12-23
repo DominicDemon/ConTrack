@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
-public sealed record AfterSigningFilter(string? Search = null, string? State = null, long? OwnerId = null, int Page = 1);
+/// <param name="Method">PAPER: printed and stamped; ELECTRONIC: signed online; null: both.</param>
+public sealed record AfterSigningFilter(string? Search = null, string? State = null, long? OwnerId = null, int Page = 1, long? DocumentId = null, string? Method = null);
 public sealed record AfterSigningInstallment(long Id, string Title, decimal Amount, DateOnly? DueDate, string State, int DaysOverdue, DateTime? PaidAt);
 public sealed record HandoverChange(DateTime At, string By, DateOnly? OldDate, DateOnly NewDate, string? Note, string? Reason);
 /// <param name="Next">The most urgent unpaid installment, or null.</param>
@@ -16,6 +17,13 @@ public sealed record AfterSigningRow(long DocumentId, long VersionId, string Cod
     DateOnly? SignedOn, DateOnly? EffectiveOn, bool NeedsHandover, DateOnly? HandoverOn, DateOnly? ExpireOn, List<AfterSigningInstallment> Installments)
 {
     public List<HandoverChange> HandoverChanges { get; init; } = [];
+    public long VersionNo { get; init; }
+    public bool PaperSigned { get; init; }
+    /// <summary>This employee may open the signed PDF: a Sale manager lists every contract but opens only their own.</summary>
+    public bool CanOpenSigned { get; init; }
+    /// <summary>Signed by OTP: its printed copy with the red seal is filed, or may still be added.</summary>
+    public bool HasPaperCopy { get; init; }
+    public bool CanAddPaperCopy { get; init; }
 }
 public sealed record AfterSigningPage(List<AfterSigningRow> Items, int Total, int Page, int PageSize, Dictionary<string, int> Counts);
 /// <param name="Previous">The handover date the employee saw, so two people do not overwrite each other.</param>
@@ -32,7 +40,7 @@ public sealed class ContractAfterSigningService(MasterDbContext db)
     public async Task<AfterSigningPage> List(AfterSigningFilter filter, InternalUser actor, DateOnly today, CancellationToken ct)
     {
         InternalDraftService.RequireAccess(actor, actor.Id);
-        if (filter.Page is < 1 or > 1000000) throw new ArgumentException("Bộ lọc không hợp lệ.");
+        if (filter.Page is < 1 or > 1000000 || filter.Method is not (null or "" or "PAPER" or "ELECTRONIC")) throw new ArgumentException("Bộ lọc không hợp lệ.");
         var query = from v in CustomerSigningService.CompletedVersions(db)
                     join d in db.ContractDocuments on v.ContractDocumentId equals d.ContractDocumentId
                     join c in db.Customers on d.CustomerId equals c.CustomerId
@@ -40,12 +48,22 @@ public sealed class ContractAfterSigningService(MasterDbContext db)
                     where d.TenantId == null && (actor.CanManageContractWorkflow || d.EmployeeId == actor.Id)
                         && d.ContractDocumentStatus != ContractDocumentStatus.Cancelled && d.ContractDocumentStatus != ContractDocumentStatus.Rejected
                     select new { v, d, Customer = c.CustomerDisplayName, Owner = e.EmployeeDisplayName };
+        if (filter.DocumentId is { } document) query = query.Where(x => x.d.ContractDocumentId == document);
         if (filter.OwnerId is { } owner) query = query.Where(x => x.d.EmployeeId == owner);
         if (filter.Search?.Trim() is { Length: > 0 } term)
             query = query.Where(x => x.d.ContractDocumentName.Contains(term) || x.d.ContractDocumentCode!.Contains(term) || x.Customer.Contains(term));
         // One row per contract: its last signed version.
         var source = (await query.ToListAsync(ct)).GroupBy(x => x.d.ContractDocumentId)
             .Select(g => g.MaxBy(x => x.v.ContractVersionVersionNo)!).ToList();
+        var all = source.Select(x => x.v.ContractVersionId).ToArray();
+        var paper = (await CustomerSigningService.AcceptedPaperFiles(db).Where(f => f.ContractVersionId != null && all.Contains(f.ContractVersionId.Value))
+            .Select(f => f.ContractVersionId!.Value).ToListAsync(ct)).ToHashSet();
+        // Both parties signed by OTP: a stamped copy filed afterwards does not make it a paper signing.
+        var online = (await db.ContractElectronicSignatures.AsNoTracking().Where(s => all.Contains(s.ContractVersionId) && s.ContractElectronicStatus == 1)
+            .GroupBy(s => s.ContractVersionId).Where(g => g.Any(s => s.ContractElectronicPartytype == 1) && g.Any(s => s.ContractElectronicPartytype == 2))
+            .Select(g => g.Key).ToListAsync(ct)).ToHashSet();
+        bool IsPaper(long version) => paper.Contains(version) && !online.Contains(version);
+        if (!string.IsNullOrEmpty(filter.Method)) source = source.Where(x => IsPaper(x.v.ContractVersionId) == (filter.Method == "PAPER")).ToList();
         var versions = source.Select(x => x.v.ContractVersionId).ToArray();
         var schedule = (await db.ContractPaymentMilestones.AsNoTracking().Where(m => versions.Contains(m.ContractVersionId))
             .OrderBy(m => m.ContractPaymentMilestoneDisplayorder).ThenBy(m => m.ContractPaymentMilestoneId).ToListAsync(ct))
@@ -65,7 +83,13 @@ public sealed class ContractAfterSigningService(MasterDbContext db)
                 x.v.ContractVersionTotalamount, x.v.ContractVersionCurrencycode, paid, items.Sum(i => i.Amount) - paid, state,
                 items.Where(i => i.State == state).OrderBy(i => i.DueDate).FirstOrDefault(),
                 Day(x.v.ContractVersionSigndate ?? signedAt.GetValueOrDefault(x.v.ContractVersionId)), PlainDay(x.v.ContractVersionEffectiveDate),
-                handover.Count > 0, handover.Select(m => m.ContractPaymentMilestoneAnchordate).FirstOrDefault(d => d != null), PlainDay(x.v.ContractVersionExpireDate), items);
+                handover.Count > 0, handover.Select(m => m.ContractPaymentMilestoneAnchordate).FirstOrDefault(d => d != null), PlainDay(x.v.ContractVersionExpireDate), items)
+            {
+                VersionNo = x.v.ContractVersionVersionNo, PaperSigned = IsPaper(x.v.ContractVersionId),
+                HasPaperCopy = online.Contains(x.v.ContractVersionId) && paper.Contains(x.v.ContractVersionId),
+                CanAddPaperCopy = online.Contains(x.v.ContractVersionId) && !paper.Contains(x.v.ContractVersionId),
+                CanOpenSigned = actor.CanCheck || actor.CanApprove || x.d.EmployeeId == actor.Id,
+            };
         }).ToList();
         var counts = rows.GroupBy(r => r.State).ToDictionary(g => g.Key, g => g.Count());
         if (!string.IsNullOrEmpty(filter.State)) rows = rows.Where(r => r.State == filter.State).ToList();

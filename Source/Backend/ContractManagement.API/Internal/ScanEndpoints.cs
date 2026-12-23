@@ -119,6 +119,9 @@ public static class ScanEndpoints
         routes.MapPost("/contract-documents/{documentId:long}/paper-steps", async (long documentId, PaperStepRequest request, SignedEvidenceService service, CancellationToken ct) =>
             Results.Ok(await service.SetPaperStepAsync(documentId, request, ct))).Need(SigningPermissions.View, SigningPermissions.Upload);
 
+        routes.MapPost("/contract-documents/{documentId:long}/paper-copies", async (long documentId, PaperCopiesDto request, SignedEvidenceService service, CancellationToken ct) =>
+            Results.Ok(await service.SetPaperCopiesAsync(documentId, request, ct))).Need(SigningPermissions.View, SigningPermissions.Upload);
+
         routes.MapPost("/contract-documents/{documentId:long}/signed-evidence", async (
                 long documentId, IFormFile? file, [FromForm] string? versionId, [FromForm] string? signDate, SignedEvidenceService service, CancellationToken ct) =>
             {

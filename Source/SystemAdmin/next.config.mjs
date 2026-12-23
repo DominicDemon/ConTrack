@@ -25,6 +25,8 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // "Đã ký" was merged into "Theo dõi sau ký"; the query string is kept.
+      { source: "/workspace/contracts/signed", destination: "/workspace/contracts/after-signing", permanent: false },
       { source: "/dashboard", destination: "/workspace", permanent: false },
       { source: "/tenants", destination: "/workspace", permanent: false },
       { source: "/audit-logs", destination: "/workspace", permanent: false },

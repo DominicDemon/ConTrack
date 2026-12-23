@@ -64,6 +64,7 @@ public sealed class SignedEvidenceService(
         public string CustomerName { get; init; } = "";
         public string? TaxCode { get; init; }
         public string? Phone { get; init; }
+        public PaperCopiesDto? PaperCopies { get; init; }
     }
 
     private sealed record EvidenceRow(
@@ -128,7 +129,8 @@ public sealed class SignedEvidenceService(
                 version?.ContractVersionTotalamount ?? 0,
                 version?.ContractVersionVersionNo,
                 version is not null && online.Contains(version.ContractVersionId),
-                latest.GetValueOrDefault(row.DocumentId));
+                latest.GetValueOrDefault(row.DocumentId),
+                row.PaperCopies);
         }).ToList();
     }
 
@@ -158,7 +160,7 @@ public sealed class SignedEvidenceService(
 
     private IQueryable<ContractRow> CustomerContracts(long customerId) =>
         from document in CustomerScans.SentToCustomer(db, customerId)
-        join customer in db.Customers on document.CustomerId equals customer.CustomerId into customers
+        join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
         from customer in customers.DefaultIfEmpty()
         select new ContractRow
         {
@@ -208,7 +210,19 @@ public sealed class SignedEvidenceService(
             blocked,
             evidences.OrderByDescending(item => item.EvidenceId).ToList(),
             await HistoryAsync(rows, cancellationToken),
-            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken));
+            version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken),
+            contract.PaperCopies,
+            await AttachmentsAsync(documentId, cancellationToken));
+    }
+
+    /// <summary>The documents attached to a contract (handover record, appendix…), each with its paper copies.</summary>
+    private async Task<IReadOnlyList<AttachedPaperDto>> AttachmentsAsync(long documentId, CancellationToken cancellationToken)
+    {
+        var childIds = db.ContractDocumentRelations.AsNoTracking()
+            .Where(relation => relation.ParentDocumentId == documentId && relation.ContractDocumentRelationType == InternalRepository.ChildRelation)
+            .Select(relation => relation.ChildDocumentId);
+        return (await Contracts().Where(row => childIds.Contains(row.DocumentId)).OrderBy(row => row.DocumentId).ToListAsync(cancellationToken))
+            .Select(row => new AttachedPaperDto(row.DocumentId, row.Code, row.Name, StatusKey(row.Status), row.PaperCopies)).ToList();
     }
 
     /// <summary>The steps whose last record for this version says done.</summary>
@@ -239,6 +253,37 @@ public sealed class SignedEvidenceService(
         var versionId = contract.CurrentVersionId ?? throw new InvalidOperationException("Hợp đồng chưa có phiên bản.");
         db.AuditLogs.Add(Audit(PaperStepAction, VersionEntity, versionId, null, new { step = request.Step, done = request.Done }));
         await db.SaveChangesAsync(cancellationToken);
+        return await GetOverviewAsync(documentId, cancellationToken);
+    }
+
+    /// <summary>Saves the paper copies printed, sent to and returned by the customer (totals so far).</summary>
+    public async Task<SignedEvidenceOverviewDto> SetPaperCopiesAsync(long documentId, PaperCopiesDto request, CancellationToken cancellationToken)
+    {
+        if (request is null) throw new ArgumentException("Thiếu số bản giấy.");
+        var sentDate = request.Sent > 0 ? request.SentDate : null;
+        var returnedDate = request.Returned > 0 ? request.ReturnedDate : null;
+        var items = request.Items?.Select(item => item with { Name = item.Name?.Trim() ?? "" }).ToList();
+        if (ContractManagement.Domain.Internal.PaperCopyPolicy.Problem(request.Printed, request.ExpectedReturn, request.Sent, sentDate,
+                request.Returned, returnedDate, DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), request.ReturnDays, items) is { } problem)
+            throw new ArgumentException(problem);
+
+        var contract = await GetContractAsync(documentId, cancellationToken);
+        if (contract.Status is not ((int)ContractDocumentStatus.PendingSignature or (int)ContractDocumentStatus.Signed or (int)ContractDocumentStatus.Completed))
+            throw new InternalAppException(409, "Chỉ ghi nhận gửi, nhận bản giấy khi hợp đồng đang chờ ký hoặc đã ký.");
+        if (contract.CurrentVersionId is { } versionId && (await SignedOnlineVersionsAsync([versionId], cancellationToken)).Count > 0)
+            throw new InternalAppException(409, "Hợp đồng đang hoặc đã ký online nên không theo dõi bản giấy.");
+
+        var document = await db.ContractDocuments.SingleAsync(row => row.ContractDocumentId == documentId, cancellationToken);
+        document.PrintedCopies = request.Printed;
+        document.ExpectedReturnCopies = request.ExpectedReturn;
+        document.SentCopies = request.Sent;
+        document.SentDate = sentDate;
+        document.ReturnedCopies = request.Returned;
+        document.ReturnedDate = returnedDate;
+        document.ReturnDays = request.ReturnDays;
+        document.PaperItems = items is { Count: > 0 } ? items : null;
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException) { throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang."); }
         return await GetOverviewAsync(documentId, cancellationToken);
     }
 
@@ -971,14 +1016,14 @@ public sealed class SignedEvidenceService(
         if (businessId is null) return row;
         var chosen = await (
                 from business in db.CustomerBusinesses.AsNoTracking()
-                join document in db.ContractDocuments on business.CustomerId equals document.CustomerId
+                join document in db.ContractDocuments on (long?)business.CustomerId equals document.CustomerId
                 where document.ContractDocumentId == row.DocumentId && business.CustomerBusinessId == businessId
                 select new { business.CustomerBusinessLegalName, business.CustomerBusinessCompanyTaxIdentifier })
             .FirstOrDefaultAsync(cancellationToken);
         return chosen is null ? row : new ContractRow
         {
             DocumentId = row.DocumentId, Code = row.Code, Name = row.Name, Status = row.Status, CurrentVersionId = row.CurrentVersionId,
-            OwnerId = row.OwnerId, Phone = row.Phone,
+            OwnerId = row.OwnerId, Phone = row.Phone, PaperCopies = row.PaperCopies,
             CustomerName = chosen.CustomerBusinessLegalName, TaxCode = chosen.CustomerBusinessCompanyTaxIdentifier,
         };
     }
@@ -1056,7 +1101,7 @@ public sealed class SignedEvidenceService(
                 join file in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals file.ContractDocumentFileId
                 where file.ContractDocumentId == document.ContractDocumentId && evidence.UploadedByEmployeeid == me
                 select evidence.ContractSignedEvidenceId).Any()
-        join customer in db.Customers on document.CustomerId equals customer.CustomerId into customers
+        join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
         from customer in customers.DefaultIfEmpty()
         // One row per contract: a customer may have several legal entities, and joining them all repeated the contract
         // (twice in the list, and a 500 where one row is expected). The contract's own choice is applied in GetContractAsync.
@@ -1077,6 +1122,9 @@ public sealed class SignedEvidenceService(
                 ? business.CustomerBusinessCompanyTaxIdentifier
                 : customer != null ? customer.CustomerPersonalTaxIdentifier : null,
             Phone = customer != null ? customer.CustomerPersonalPhone : null,
+            PaperCopies = document.PrintedCopies == null ? null : new PaperCopiesDto(document.PrintedCopies.Value, document.ExpectedReturnCopies ?? 0,
+                document.SentCopies, document.SentDate, document.ReturnedCopies, document.ReturnedDate,
+                document.ReturnDays ?? ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays, document.PaperItems),
         };
     }
 

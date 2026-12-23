@@ -63,14 +63,15 @@ export function draftIssues(c: DraftContent): DraftIssue[] {
 }
 export const WORD_ITEMS_MISSING = "Bảng giá trị hợp đồng trong văn bản Word chưa có dòng nào";
 export const DEFAULT_PROVIDER_FIELDS: Record<string, string> = {
-  PROVIDER_LEGAL_NAME: "Công ty Cổ phần Công nghệ ConTrack",
-  PROVIDER_REPRESENTATIVE_NAME: "Đại diện Ban Giám Đốc",
+  PROVIDER_LEGAL_NAME: "CÔNG TY TNHH CÔNG NGHỆ ỨNG DỤNG VÀ TRUYỀN THÔNG DTC",
+  PROVIDER_REPRESENTATIVE_NAME: "Nguyễn Thành Ý",
   PROVIDER_REPRESENTATIVE_TITLE: "Giám đốc",
-  PROVIDER_ADDRESS: "Tầng 12, Tòa nhà Keangnam, Nam Từ Liêm, Hà Nội",
-  PROVIDER_PHONE: "02431234567",
-  PROVIDER_TAX_CODE: "0101234567",
-  PROVIDER_BANK_NAME: "Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)",
-  PROVIDER_BANK_ACCOUNT_NUMBER: "0011001234567"
+  PROVIDER_ADDRESS: "Số 2, ngách 6, ngõ 200, đường Vĩnh Hưng, P. Vĩnh Hưng, quận Hoàng Mai, Hà Nội.",
+  PROVIDER_PHONE: "(+84-4) 3 557-3636",
+  PROVIDER_FAX: "(+84-4) 3 569-0588",
+  PROVIDER_TAX_CODE: "0105801335",
+  PROVIDER_BANK_NAME: "Ngân hàng TMCP Á Châu – PGD Thanh Xuân, Hà Nội.",
+  PROVIDER_BANK_ACCOUNT_NUMBER: "131986829"
 };
 
 export const requiredPartyFields = [
@@ -82,6 +83,11 @@ export const requiredPartyFields = [
     {key:"PROVIDER_REPRESENTATIVE_NAME",label:"Người đại diện công ty",required:true},
     {key:"PROVIDER_ADDRESS",label:"Địa chỉ công ty",required:true},
     {key:"PROVIDER_TAX_CODE",label:"Mã số thuế công ty",required:true},
+    {key:"PROVIDER_PHONE",label:"Điện thoại công ty",required:false},
+    {key:"PROVIDER_FAX",label:"Fax công ty",required:false},
+    {key:"PROVIDER_REPRESENTATIVE_TITLE",label:"Chức vụ đại diện công ty",required:false},
+    {key:"PROVIDER_BANK_ACCOUNT_NUMBER",label:"Tài khoản số công ty",required:false},
+    {key:"PROVIDER_BANK_NAME",label:"Ngân hàng công ty",required:false},
   ];
 export function sendIssues(c: DraftContent): DraftIssue[] {
   const issues = draftIssues(c);

@@ -688,32 +688,36 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
                 Row(false, "1", "", "", "1", "", ""),
                 Row(false, "Cộng", "", "", "", "", ""), Row(false, "Thuế VAT", "", "", "", "", ""),
                 Row(true, "Tổng cộng", "", "", "", "", ""), Row(false, "Bằng chữ", "", "", "", "", ""));
-            // Bên A / Bên B as a bordered table: a label cell, then its value across the rest of the row (or Điện thoại | value | Fax: | value).
-            int[] partyWidths = [1900, 3300, 900, 2900];
-            TableCell PartyCell(int span, string text, bool bold = false)
+            // Bên A / Bên B laid out like the BA SAO contract: a borderless, indented table, label | value across the row
+            // (Điện thoại | value | Fax: | value), values vertically centred, tight line spacing.
+            int[] partyWidths = [1721, 3060, 709, 3161];
+            TableCell PartyCell(int first, int span, string text, bool bold = false)
             {
-                var width = partyWidths.Skip(partyWidths.Length - span).Sum();
-                var props = new TableCellProperties(new TableCellWidth { Width = width.ToString(), Type = TableWidthUnitValues.Dxa });
+                var props = new TableCellProperties(new TableCellWidth { Width = partyWidths.Skip(first).Take(span).Sum().ToString(), Type = TableWidthUnitValues.Dxa });
                 if (span > 1) props.Append(new GridSpan { Val = span });
-                return new TableCell(props, Line(text, bold, JustificationValues.Left));
+                props.Append(new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center });
+                var run = new Run(new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+                if (bold) run.PrependChild(new RunProperties(new Bold()));
+                return new TableCell(props, new Paragraph(new ParagraphProperties(
+                    new SpacingBetweenLines { Before = "0", After = "72", Line = "312", LineRule = LineSpacingRuleValues.Auto },
+                    new Justification { Val = JustificationValues.Left }), run));
             }
-            TableRow Pair(string label, string value, bool bold = false) => new(
-                new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[0].ToString(), Type = TableWidthUnitValues.Dxa }), Line(label, false, JustificationValues.Left)),
-                PartyCell(3, value, bold));
-            Table Party(params TableRow[] rows) => new([new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(BorderValues.Single)),
+            TableRow PartyRow(params TableCell[] cells) => new([new TableRowProperties(new TableRowHeight { Val = 302, HeightType = HeightRuleValues.AtLeast }), .. cells]);
+            TableRow Pair(string label, string value, bool bold = false) => PartyRow(PartyCell(0, 1, label), PartyCell(1, 3, value, bold));
+            Table Party(params TableRow[] rows) => new([new TableProperties(new TableWidth { Width = "8651", Type = TableWidthUnitValues.Dxa },
+                    new TableIndentation { Width = 817, Type = TableWidthUnitValues.Dxa }, Borders(none), new TableLayout { Type = TableLayoutValues.Fixed }),
                 new TableGrid(partyWidths.Select(w => new GridColumn { Width = w.ToString() })), .. rows]);
             var partyA = Party(
                 Pair("Địa chỉ", ""),
-                new TableRow(
-                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[0].ToString(), Type = TableWidthUnitValues.Dxa }), Line("Điện thoại", false, JustificationValues.Left)),
-                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[1].ToString(), Type = TableWidthUnitValues.Dxa }), Line("", false, JustificationValues.Left)),
-                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[2].ToString(), Type = TableWidthUnitValues.Dxa }), Line("Fax:", false, JustificationValues.Left)),
-                    new TableCell(new TableCellProperties(new TableCellWidth { Width = partyWidths[3].ToString(), Type = TableWidthUnitValues.Dxa }), Line("", false, JustificationValues.Left))),
+                PartyRow(PartyCell(0, 1, "Điện thoại"), PartyCell(1, 1, ""), PartyCell(2, 1, "Fax:"), PartyCell(3, 1, "")),
                 Pair("Mã số thuế", ""), Pair("Đại diện", "", true), Pair("Chức vụ", "", true),
                 Pair("Tài khoản số", ""), Pair("Tại ngân hàng", ""), Pair("Email", ""));
             var partyB = Party(
-                Pair("Địa chỉ", "{{PROVIDER_ADDRESS}}"), Pair("Mã số thuế", "{{PROVIDER_TAX_CODE}}"),
-                Pair("Đại diện", "{{PROVIDER_REPRESENTATIVE_NAME}}", true));
+                Pair("Địa chỉ", "{{PROVIDER_ADDRESS}}"),
+                PartyRow(PartyCell(0, 1, "Điện thoại"), PartyCell(1, 1, "{{PROVIDER_PHONE}}"), PartyCell(2, 1, "Fax:"), PartyCell(3, 1, "{{PROVIDER_FAX}}")),
+                Pair("Mã số thuế", "{{PROVIDER_TAX_CODE}}"), Pair("Đại diện", "{{PROVIDER_REPRESENTATIVE_NAME}}", true),
+                Pair("Chức vụ", "{{PROVIDER_REPRESENTATIVE_TITLE}}", true), Pair("Tài khoản số", "{{PROVIDER_BANK_ACCOUNT_NUMBER}}"),
+                Pair("Tại ngân hàng", "{{PROVIDER_BANK_NAME}}"));
             TableCell Signer(params Paragraph[] lines) => new([new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), .. lines]);
             var signatures = new Table(new TableProperties(new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct }, Borders(none)),
                 new TableGrid(new GridColumn { Width = "4500" }, new GridColumn { Width = "4500" }),

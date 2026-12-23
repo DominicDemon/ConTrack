@@ -139,6 +139,8 @@ public static class InternalDraftPolicy
         var allowed = template.Fields.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
         // The contact person of a business rides along with every template: never in the Word, it is who gets the link and the OTP.
         allowed.UnionWith(ReviewLink.LiaisonKeys);
+        // Bên A / Bên B details belong to every contract, also to a draft whose stored template snapshot predates a new party field.
+        allowed.UnionWith(DraftCompletionPolicy.PartyFields.Select(f => f.Key));
         if (input.Fields.Keys.Any(k => !allowed.Contains(k))) throw new ArgumentException("Trường nhập không thuộc mẫu.");
         input.Fields = input.Fields.ToDictionary(p => p.Key, p => Text(p.Value, 4000));
         decimal subtotal = 0, discount = 0, vat = 0;

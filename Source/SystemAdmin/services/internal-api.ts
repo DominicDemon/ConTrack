@@ -120,7 +120,6 @@ export const partyTypeLabel: Record<string, string> = { PERSON: "Khách cá nhâ
 export const documentStatusLabel: Record<number, string> = { 0: "Nháp", 1: "Đang thương lượng", 2: "Chờ kiểm tra", 3: "Chờ ký", 4: "Đã ký", 5: "Hoàn tất", 6: "Đã đóng", 7: "Khách từ chối" };
 export const reviewStatusLabel: Record<string, string> = { SENT: "Đã gửi, khách chưa mở", VIEWED: "Khách đã xem", APPROVED: "Khách đồng ý", CHANGES_REQUESTED: "Khách yêu cầu sửa", REJECTED: "Khách từ chối", REVOKED: "Đã thu hồi", SUPERSEDED: "Đã thay bằng bản mới" };
 
-// Older uploaded templates did not declare the company fields.
 /**
  * The draft as the server takes it: only the fields its template has. The page keeps more (the customer's position, fax, bank…)
  * to fill the Word text, but the server refuses any other key ("Trường nhập không thuộc mẫu"). Every request that sends the
@@ -130,6 +129,7 @@ export function contentForServer(content: DraftContent): DraftContent {
   const fields = content.templateSnapshot?.fields;
   return fields ? { ...content, fields: Object.fromEntries(Object.entries(content.fields).filter(([key]) => fields.some(f => f.key === key))) } : content;
 }
+// Older uploaded templates did not declare the company fields.
 export function completePartyFields(template: TemplateDefinition): TemplateDefinition {
 
   return {...template,fields:[...template.fields,...requiredPartyFields.filter(f => !template.fields.some(x => x.key === f.key))]};

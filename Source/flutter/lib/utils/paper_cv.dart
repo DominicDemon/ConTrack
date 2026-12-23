@@ -14,8 +14,10 @@ import 'scan_capture.dart';
 /// Finds the paper by its edges (it works on a white desk too, where brightness alone cannot tell paper from desk), else by
 /// brightness. Corners as [detectPaper] gives them. Safe to call in an isolate.
 List<double>? findPaper(GrayFrame frame) {
-  final printed = printedSheet(frame);
-  if (printed != null) return printed;
+  return printedSheet(frame) ?? paperByLocalEdges(frame) ?? _outline(frame);
+}
+
+List<double>? _outline(GrayFrame frame) {
   final found = _candidate(frame);
   // The viewfinder may show a clipped contour as guidance, but should
   // never apply that unreliable crop to the photo after capture.
@@ -151,9 +153,82 @@ int _median(Uint8List data, int n) {
   return 127;
 }
 
+// Homogeneous depth increments along the page's two axes. Use the same
+// projective model for metric sizing and the software warp.
+(double, double)? _perspectiveDepth(List<(double, double)> p) {
+  final [a, b, c, d] = p;
+  final dx1 = b.$1 - c.$1, dx2 = d.$1 - c.$1, dx3 = a.$1 - b.$1 + c.$1 - d.$1;
+  final dy1 = b.$2 - c.$2, dy2 = d.$2 - c.$2, dy3 = a.$2 - b.$2 + c.$2 - d.$2;
+  final det = dx1 * dy2 - dx2 * dy1;
+  if (det.abs() < 1e-8) return null;
+  final g = (dx3 * dy2 - dx2 * dy3) / det, h = (dx1 * dy3 - dx3 * dy1) / det;
+  return (g, h);
+}
+
+/// Undo foreshortening as well as convergence. A homography receives the
+/// target width and height: using the longest edges of a trapezoid there
+/// would make a portrait page look wide when the camera leans forward.
+/// Measure rays in original photo coordinates, before the bounding crop.
+double? frontViewRatio(List<double> c, int width, int height, {int? focal35}) {
+  if (c.length != 8 ||
+      width < 2 ||
+      height < 2 ||
+      c.any((p) => !p.isFinite || p <= .005 || p >= .995)) {
+    return null;
+  }
+  final p = [
+    for (int i = 0; i < 8; i += 2)
+      ((c[i] - .5) * (width - 1), (c[i + 1] - .5) * (height - 1)),
+  ];
+  final [a, b, _, d] = p;
+  final depth = _perspectiveDepth(p);
+  if (depth == null) return null;
+  final (g, h) = depth;
+  if (math.max(g.abs(), h.abs()) < .035 ||
+      1 + g < .3 ||
+      1 + h < .3 ||
+      1 + g + h < .3) {
+    return null;
+  }
+  // Up to a common scale, these are the two 3D sides of a rectangle:
+  // (ux,uy,g*f) and (vx,vy,h*f). Use their orthogonality to infer f
+  // only when both pairs of opposite edges visibly converge.
+  final ux = (1 + g) * b.$1 - a.$1, uy = (1 + g) * b.$2 - a.$2;
+  final vx = (1 + h) * d.$1 - a.$1, vy = (1 + h) * d.$2 - a.$2;
+  final dot = ux * vx + uy * vy;
+  final longest = math.max(width, height).toDouble();
+  final diagonal = math.sqrt(width * width + height * height);
+  // A typical phone main lens when JPEG metadata is absent and only
+  // one vanishing point is finite. The metric ratio is then approximate.
+  double f = longest * .82;
+  if (focal35 != null && focal35 >= 12 && focal35 <= 120) {
+    f = focal35 * diagonal / math.sqrt(36 * 36 + 24 * 24);
+  } else if (g.abs() > .055 && h.abs() > .055) {
+    final estimate = -dot / (g * h);
+    if (estimate > 0) {
+      final lens = math.sqrt(estimate);
+      if (lens > longest * .49 && lens < longest * 1.55) f = lens;
+    }
+  }
+  final u = math.sqrt(ux * ux + uy * uy + g * g * f * f);
+  final v = math.sqrt(vx * vx + vy * vy + h * h * f * f);
+  // With only one vanishing point, a skewed curl can look like a tilt.
+  // Require perpendicular recovered sides before stretching the page.
+  final tolerance = math.min(g.abs(), h.abs()) < .025 ? .025 : .085;
+  if (u < 1 || v < 1 || (dot + g * h * f * f).abs() > tolerance * u * v) {
+    return null;
+  }
+  return u / v;
+}
+
 /// Straightens the paper inside its corners into a flat page, with a true perspective correction (the far edge of a
 /// sheet photographed at an angle is stretched back to its real size). The Dart fallback uses the same projective geometry.
-img.Image warpToCorners(img.Image image, List<double> c) {
+img.Image warpToCorners(
+  img.Image image,
+  List<double> c, {
+  double? targetRatio,
+  int? maxSide,
+}) {
   final w = image.width, h = image.height;
   final p = [
     for (var i = 0; i < 4; i++)
@@ -164,14 +239,31 @@ img.Image warpToCorners(img.Image image, List<double> c) {
   ];
   double length((double, double) a, (double, double) b) =>
       math.sqrt(math.pow(a.$1 - b.$1, 2) + math.pow(a.$2 - b.$2, 2));
-  final width = math.max(
+  var width = math.max(
     16,
     math.max(length(p[0], p[1]), length(p[3], p[2])).round(),
   );
-  final height = math.max(
+  var height = math.max(
     16,
     math.max(length(p[0], p[3]), length(p[1], p[2])).round(),
   );
+  if (targetRatio != null && targetRatio.isFinite && targetRatio > 0) {
+    final factor = targetRatio * height / width;
+    // Reject extreme estimates. Preserve the better sampled dimension
+    // and cap the destination before allocating a native image.
+    if (factor >= .45 && factor <= 2.25) {
+      if (factor > 1) {
+        width = (height * targetRatio).round();
+      } else {
+        height = (width / targetRatio).round();
+      }
+    }
+  }
+  if (maxSide != null && math.max(width, height) > maxSide) {
+    final scale = maxSide / math.max(width, height);
+    width = math.max(2, (width * scale).round());
+    height = math.max(2, (height * scale).round());
+  }
   final rgb =
       image.numChannels == 3 &&
           !image.hasPalette &&
@@ -228,12 +320,10 @@ img.Image _project(
   int width,
   int height,
 ) {
-  final [a, b, c, d] = p;
-  final dx1 = b.$1 - c.$1, dx2 = d.$1 - c.$1, dx3 = a.$1 - b.$1 + c.$1 - d.$1;
-  final dy1 = b.$2 - c.$2, dy2 = d.$2 - c.$2, dy3 = a.$2 - b.$2 + c.$2 - d.$2;
-  final det = dx1 * dy2 - dx2 * dy1;
-  if (det.abs() < 1e-8) return rgb;
-  final g = (dx3 * dy2 - dx2 * dy3) / det, h = (dx1 * dy3 - dx3 * dy1) / det;
+  final [a, b, _, d] = p;
+  final depth = _perspectiveDepth(p);
+  if (depth == null) return rgb;
+  final (g, h) = depth;
   if (1 + g <= 0 || 1 + h <= 0 || 1 + g + h <= 0) return rgb;
   final ax = (1 + g) * b.$1 - a.$1, bx = (1 + h) * d.$1 - a.$1;
   final ay = (1 + g) * b.$2 - a.$2, by = (1 + h) * d.$2 - a.$2;
@@ -273,7 +363,10 @@ FrameInfo analyzeFrame(GrayFrame frame) {
   if (candidate == null ||
       candidate.any((v) => v < .012 || v > .988) ||
       pageScore(candidate, frame.width, frame.height) <= .14) {
-    return assessPage(frame, printedSheet(frame) ?? candidate);
+    return assessPage(
+      frame,
+      printedSheet(frame) ?? paperByLocalEdges(frame) ?? candidate,
+    );
   }
   return assessPage(frame, candidate);
 }
@@ -283,8 +376,9 @@ FrameInfo analyzeFrame(GrayFrame frame) {
 List<double>? findPhotoPaper((Uint8List, int, int, int) request) {
   final (rgba, w, h, turns) = request;
   final contrast = paperContrast(rgba, w, h);
+  final gray = grayFromRgba(rgba, w, h);
   return findOrientedPaper((contrast, turns), detector: printedSheet) ??
-      findOrientedPaper((grayFromRgba(rgba, w, h), turns));
+      findOrientedPaper((gray, turns));
 }
 
 /// Detect on an upright thumbnail, then map the crop back to the original

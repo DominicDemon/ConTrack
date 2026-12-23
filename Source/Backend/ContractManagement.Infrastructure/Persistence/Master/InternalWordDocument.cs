@@ -1184,6 +1184,24 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
     /// The items written in the contract's items table: each row under the header with a name is an item ("02" → 2, a
     /// missing or unreadable quantity → 1), and the "Thuế VAT (x%)" row sets the rate. null when the file has no items table.
     /// </summary>
+    /// <summary>
+    /// The amount typed in a table row labelled "Tổng cộng" (or "Tổng giá trị…"): the last cell of that row holding a number.
+    /// For a Word whose price table is not an items table (no "Số lượng" / "Đơn giá" columns, e.g. a maintenance fee table).
+    /// </summary>
+    public static decimal? ReadTableTotal(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var doc = WordprocessingDocument.Open(stream, false);
+        foreach (var row in doc.MainDocumentPart?.Document.Body?.Descendants<TableRow>() ?? [])
+        {
+            var cells = row.Elements<TableCell>().Select(CellText).ToList();
+            if (cells.Count < 2 || !Regex.IsMatch(cells[0], @"^\s*Tổng\s*(cộng|giá\s*trị)", RegexOptions.IgnoreCase)) continue;
+            var amount = cells.Skip(1).Select(ParseAmount).LastOrDefault(a => a is > 0);
+            if (amount is { } found) return Math.Round(found, 2);
+        }
+        return null;
+    }
+
     public static (List<DraftItem> Items, decimal VatPercent)? ReadItemsTable(byte[] bytes, decimal defaultVat)
     {
         using var stream = new MemoryStream(bytes, false);

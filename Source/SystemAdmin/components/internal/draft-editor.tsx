@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
-import { completePartyFields, contentForServer, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
+import { completePartyFields, contentForServer, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type DraftItem } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import { internalStyles as ui } from "./internal-theme";
 import DraftPreview from "./draft-preview";
@@ -22,7 +22,6 @@ import WordDraftPreview from "./word-draft-preview";
 import TemplateUpload from "./template-upload";
 import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
-import ItemsTableEditor from "./items-table-editor";
 import ApprovalPanel from "./approval-panel";
 import { useInternalUser } from "./internal-shell";
 import s from "./workspace.module.css";
@@ -37,7 +36,7 @@ const ENGLISH_FIELDS = ["CUSTOMER_COMPANY", "CUSTOMER_ADDRESS", "CUSTOMER_CONTAC
 function Field({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) { return <label className={s.label}><span>{label}{required && <span className="text-destructive" aria-hidden> *</span>}</span>{children}</label>; }
 export default function DraftEditor({ id }: { id?: string }) {
   const user = useInternalUser(); const categories = useDocumentCategories(); const router = useRouter(); const [content, setContent] = useState<DraftContent>(blank); const [record, setRecord] = useState<DraftRecord | null>(null);
-  const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]); const [products, setProducts] = useState<ProductOption[]>([]);
+  const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]);
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [conflict, setConflict] = useState(false);
   const [dirty, setDirty] = useState(false); const dirtyRef = useRef(false); const form = useRef<HTMLFormElement>(null);
   const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false); const [customerBusy, setCustomerBusy] = useState(false);
@@ -50,7 +49,6 @@ export default function DraftEditor({ id }: { id?: string }) {
   /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
   /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
-  const [wordItems, setWordItems] = useState(false);
   const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations } | null>(null);
   /** The contract this saved document belongs to, and the documents attached to it. */
   const [related, setRelated] = useState<{ id: string; data: DraftRelations } | null>(null);
@@ -68,11 +66,11 @@ export default function DraftEditor({ id }: { id?: string }) {
   useEffect(() => { let active = true;
     const query = id ? null : new URLSearchParams(window.location.search); const parentId = query?.get("parent") ?? null;
     const prefillCustomerId = !parentId && !query?.get("renew") ? query?.get("customerId") : null;
-    void Promise.all([internalApi<TemplateDefinition[]>("/contract-templates"), internalApi<ProductOption[]>("/products"), id ? internalApi<DraftRecord>(`/contract-drafts/${id}`) : Promise.resolve(null),
+    void Promise.all([internalApi<TemplateDefinition[]>("/contract-templates"), id ? internalApi<DraftRecord>(`/contract-drafts/${id}`) : Promise.resolve(null),
       parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null),
       prefillCustomerId ? internalApi<CustomerLookupResult>(`/customers/${encodeURIComponent(prefillCustomerId)}/profile`) : Promise.resolve(null),
-      ]).then(([ts, ps, draft, attached, source, customerProfile]) => {
-      if (!active) return; let started: TemplateDefinition | null = null; ts = ts.map(completePartyFields); setTemplates(ts); setProducts(ps); setRecord(draft);
+      ]).then(([ts, draft, attached, source, customerProfile]) => {
+      if (!active) return; let started: TemplateDefinition | null = null; ts = ts.map(completePartyFields); setTemplates(ts); setRecord(draft);
       setRenewal(source);
       if (source) {
         const next = new Date(source.content.expireDate! + "T00:00:00Z");
@@ -487,13 +485,15 @@ export default function DraftEditor({ id }: { id?: string }) {
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
-      {!(wordItems && template.wordStorageKey) && <ItemsTableEditor content={content} change={change} rule={rule} products={products} readOnly={readOnly}/>}
+      {/* Items and prices are only the price table written in the Word text; there is no separate items table to fill. */}
       {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
         inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
           onItems: value => {
-            setWordItems(!!value);
-            if (!value || readOnly || (JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent)) return;
-            change(c => ({ ...c, items: value.items, vatPercent: value.vatPercent }));
+            if (readOnly) return;
+            // No items table in the Word: no items, and none required (the server decides the same when it opens the Word).
+            if (!value) { if (content.wordItemsTable !== false || content.items.length) change(c => ({ ...c, wordItemsTable: false, items: [] })); return; }
+            if (content.wordItemsTable === true && JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent) return;
+            change(c => ({ ...c, wordItemsTable: true, items: value.items, vatPercent: value.vatPercent }));
           }}}/>}
       <fieldset hidden={!!template.wordStorageKey} disabled={!canEditTerms || showWordSections} style={{border:0,padding:0}}>
       {!template.isImported && <Field label="Căn cứ hợp đồng"><textarea className={`${ui.field} ${s.termContent}`} maxLength={4000} value={content.fields.CONTRACT_LEGAL_BASES ?? ""} onChange={e => setField("CONTRACT_LEGAL_BASES", e.target.value)}/></Field>}

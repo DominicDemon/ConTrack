@@ -21,6 +21,20 @@ public class DraftSendCompletenessTests
     }
 
     [Fact]
+    public void WordClauseWhoseTextWasSplitIntoSubSectionsIsComplete()
+    {
+        // "ĐIỀU 2" followed by "2.1 NỘI DUNG…": the upload made the sub-heading its own section, leaving the clause empty.
+        var template = new TemplateDefinition(1, "Mẫu", "1", false, [], [], WordStorageKey: "source.docx");
+        var draft = new DraftContent { TemplateSnapshot = template, Terms = [
+            new("w41", "ĐIỀU 1: NỘI DUNG HỢP ĐỒNG", "", false), new("w42", "DTC và Khách hàng cùng đồng ý…", "", false),
+            new("w43", "ĐIỀU 2: CHẾ ĐỘ VẬN HÀNH", "", false), new("w44", "2.1 NỘI DUNG:", "Đảm bảo phần mềm hoạt động.", false),
+            new("w59", "ĐIỀU 3: ĐƠN GIÁ", "", false), new("w77", "ĐIỀU 4: THANH TOÁN", "Tiền mặt hoặc chuyển khoản.", false)] };
+        var terms = DraftValidation.SendIssues(draft).Where(i => i.Path == "terms").Select(i => i.Message).ToList();
+        // Only the clause with nothing under it before the next one is still missing.
+        Assert.Equal(["Thiếu nội dung điều khoản “ĐIỀU 3: ĐƠN GIÁ”."], terms);
+    }
+
+    [Fact]
     public void ManualDraftStillRequiresProviderBeforeSending()
     {
         var draft = new DraftContent { TemplateSnapshot = new TemplateDefinition(1, "Mẫu", "1", false, [], []), Terms = [new("a", "Điều 1", "Nội dung", true)] };

@@ -13,6 +13,23 @@ public class DocumentRulesTests
     };
 
     [Fact]
+    public void WordContractWithoutAnItemsTableNeedsNoItems()
+    {
+        var word = Template(1) with { WordStorageKey = "mau.docx" };
+        var c = Draft(1);
+        c.Items = [];
+        c.ExpireDate = new(2027, 1, 1);
+        c.Milestones = [new("1", "Đợt 1", "BODY", 100)];
+        // Not known yet (an older draft): the value table is still asked for.
+        InternalDraftPolicy.Prepare(c, word);
+        Assert.Equal(["Bảng giá trị hợp đồng trong văn bản Word chưa có dòng nào"], c.MissingFields);
+        // The Word has no items table: nothing to fill, nothing missing.
+        c.WordItemsTable = false;
+        InternalDraftPolicy.Prepare(c, word);
+        Assert.Empty(c.MissingFields);
+    }
+
+    [Fact]
     public void HandoverNeedsDateAndListButNoScheduleEndDateOrPrice()
     {
         var c = Draft(DocumentRules.Handover);
@@ -25,8 +42,11 @@ public class DocumentRulesTests
 
         c.EffectiveDate = new(2026, 12, 1);
         c.Items = [];
-        InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover));
+        // The list comes from the table in the Word text: asked for on a Word template, never on one with nowhere to type it.
+        InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover) with { WordStorageKey = "bien-ban.docx" });
         Assert.Equal(["Danh mục bàn giao"], c.MissingFields);
+        InternalDraftPolicy.Prepare(c, Template(DocumentRules.Handover));
+        Assert.Empty(c.MissingFields);
     }
 
     [Theory]

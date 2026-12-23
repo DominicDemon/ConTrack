@@ -39,7 +39,8 @@ export function draftIssues(c: DraftContent): DraftIssue[] {
     if(value && f.dataType === "NUMBER" && (!Number.isFinite(Number(value)) || (f.min != null && Number(value)<f.min) || (f.max != null && Number(value)>f.max))) add("invalid_number","fields."+f.key,`${f.label}: số không hợp lệ`);
     if(value && f.dataType === "SELECT" && !f.options?.includes(value)) add("invalid_choice","fields."+f.key,`${f.label}: chọn giá trị trong danh sách`);
   }
-  if(rule.itemsRequired && !c.items.length) add("required","items",rule.itemsLabel);
+  // A Word contract's items are the rows of the value table in its own text: say so, there is no other place to type them.
+  if(rule.itemsRequired && !c.items.length) add("required","items",c.templateSnapshot?.wordStorageKey && (c.templateSnapshot.documentType ?? 1) === 1 ? WORD_ITEMS_MISSING : rule.itemsLabel);
   if(rule.amountRequired && c.items.length && renderContract(c).totals.total<=0) add("required","items","Số tiền phải lớn hơn 0");
   c.items.forEach((m,i)=> {if(!m.name.trim() || m.quantity<=0 || m.unitPrice<0) add("invalid_item",`items.${i}`,`Hạng mục ${i+1}: tên, số lượng hoặc đơn giá không hợp lệ`);});
   if(!c.terms.length || c.terms.some(t=>!t.title.trim() || (t.editable !== false && !t.content.trim()))) add("required","terms","Nội dung điều khoản");
@@ -51,13 +52,15 @@ export function draftIssues(c: DraftContent): DraftIssue[] {
   if(!rows.length && needsMilestones(rule,c.items.length)) add("required","milestones","Lịch thanh toán");
   rows.forEach((m,i)=>{
     if(!m.title.trim()) add("required",`milestones.${i}.title`,`Đợt ${i+1}: tên đợt`);
-    if(!c.terms.some(t=>t.key===m.termKey)) add("invalid_term",`milestones.${i}.termKey`,`Đợt ${i+1}: chọn điều khoản thanh toán`);
+    // No term is chosen per instalment any more: the server gives a row without one the payment term, else the first (DraftCompletionPolicy).
+    if(!c.terms.length) add("invalid_term",`milestones.${i}.termKey`,`Đợt ${i+1}: nội dung hợp đồng`);
     if(m.anchor==='DATE' && !m.dueDate) add("required",`milestones.${i}.dueDate`,`Đợt ${i+1}: ngày đến hạn`);
     if(m.percent<0 || m.percent>100 || m.amount<0 || m.offsetDays<0 || !Number.isInteger(m.offsetDays)) add("invalid_payment",`milestones.${i}`,`Đợt ${i+1}: dữ liệu không hợp lệ`);
   });
   if(rows.length && (summary.remaining!==0 || (c.paymentMode!=='AMOUNT' && summary.percent!==100))) add("payment_total","milestones","Lịch thanh toán phải đủ tổng sau VAT");
   return issues;
 }
+export const WORD_ITEMS_MISSING = "Bảng giá trị hợp đồng trong văn bản Word chưa có dòng nào";
 export const DEFAULT_PROVIDER_FIELDS: Record<string, string> = {
   PROVIDER_LEGAL_NAME: "Công ty Cổ phần Công nghệ ConTrack",
   PROVIDER_REPRESENTATIVE_NAME: "Đại diện Ban Giám Đốc",

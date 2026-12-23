@@ -72,7 +72,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       parentId ? Promise.all([internalApi<DraftRecord>(`/contract-drafts/${parentId}`), internalApi<DraftRelations>(`/contract-drafts/${parentId}/related`)]) : Promise.resolve(null), query?.get("renew") ? internalApi<DraftRecord>(`/contract-drafts/${encodeURIComponent(query.get("renew")!)}/renewal-source`) : Promise.resolve(null),
       prefillCustomerId ? internalApi<CustomerLookupResult>(`/customers/${encodeURIComponent(prefillCustomerId)}/profile`) : Promise.resolve(null),
       ]).then(([ts, ps, draft, attached, source, customerProfile]) => {
-      if (!active) return; ts = ts.map(completePartyFields); setTemplates(ts); setProducts(ps); setRecord(draft);
+      if (!active) return; let started: TemplateDefinition | null = null; ts = ts.map(completePartyFields); setTemplates(ts); setProducts(ps); setRecord(draft);
       setRenewal(source);
       if (source) {
         const next = new Date(source.content.expireDate! + "T00:00:00Z");
@@ -89,12 +89,12 @@ export default function DraftEditor({ id }: { id?: string }) {
         // Only the fields the child template has: the server refuses any other key ("Trường nhập không thuộc mẫu").
         const party = Object.fromEntries(Object.entries({ ...DEFAULT_PROVIDER_FIELDS, ...contract.content.fields })
           .filter(([key]) => (key.startsWith("CUSTOMER_") || key.startsWith("PROVIDER_")) && chosen.fields.some(f => f.key === key)));
-        setParent({ record: contract, relations: related });
+        setParent({ record: contract, relations: related }); started = chosen;
         setContent({ ...blank(), templateId: String(chosen.id), templateSnapshot: chosen, terms: structuredClone(chosen.terms), name: chosen.name,
           customerId: contract.content.customerId, partyType: contract.content.partyType, customerBusinessId: contract.content.customerBusinessId,
           fields: party });
       } else if (customerProfile) {
-        const template = ts.find(candidate => candidate.documentType === 1) ?? null;
+        const template = ts.find(candidate => candidate.documentType === 1) ?? null; started = template;
         const customerFields = Object.fromEntries(Object.entries(customerProfile.customer.fields)
           .filter(([key]) => template?.fields.some(field => field.key === key)));
         setContent({
@@ -107,11 +107,13 @@ export default function DraftEditor({ id }: { id?: string }) {
           customerBusinessId: customerProfile.businessId,
           fields: { ...withTemplateDefaults(template), ...customerFields },
         });
-      } else setContent(draft?.content
+      } else { if (!draft?.content) started = ts[0] ?? null; setContent(draft?.content
         ? { ...draft.content, fields: { ...withTemplateDefaults(draft.content.templateSnapshot), ...draft.content.fields } }
         // Only the Bên B defaults the template has: the server refuses any other key ("Trường nhập không thuộc mẫu").
-        : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []), fields: withTemplateDefaults(ts[0]) });
+        : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []), fields: withTemplateDefaults(ts[0]) }); }
       receipt.current = undefined; setCopiesEdit(null); setDirty(false); dirtyRef.current = false;
+      // A new draft starts on a template nobody picked from the list: read its Word file as picking it would (the schedule in its text included).
+      if (started?.wordStorageKey) void readWordDetails(started);
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; };
   }, [id, loadAttempt]);
   const recordId = record?.id;
@@ -313,14 +315,17 @@ export default function DraftEditor({ id }: { id?: string }) {
     const version = ++wordReadVersion.current;
     change(c => ({...c, ...(t.wordStorageKey ? {name:"",fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => c.customerId && key.startsWith("CUSTOMER_"))),items:[],milestones:[],effectiveDate:null,expireDate:null} : {fields:Object.fromEntries(Object.entries(c.fields).filter(([key]) => t.fields.some(f => f.key === key)))}), templateId:String(t.id), templateSnapshot:t, terms:structuredClone(t.terms)}));
     setWordInfo("");
-    if (!t.wordStorageKey) return;
+    if (t.wordStorageKey) await readWordDetails(t, version);
+  }
+  /** Fills what the template's Word file says (name, dates, Bên A/B, items, the payment schedule "Đợt 1: 50% …") into the empty parts of the draft. */
+  async function readWordDetails(t: TemplateDefinition, version = ++wordReadVersion.current) {
     setWordInfo("Đang đọc thông tin từ bản Word đã lưu…");
     try {
       const details = await internalApi<{name:string;fields:Record<string,string>;effectiveDate:string|null;expireDate:string|null;totalAmount:number|null;items:DraftItem[];notes:string[];milestones?:DraftMilestone[];paymentMode?:"PERCENT"|"AMOUNT"|null}>(`/contract-templates/${encodeURIComponent(String(t.id))}/word-details`);
       if (version !== wordReadVersion.current) return;
       // The instalments the text writes out ("Đợt 1: 40% …") become the schedule, unless one was typed already.
       const schedule = details.milestones?.length && details.paymentMode ? details.milestones : [];
-      change(c => c.templateId !== String(t.id) ? c : {...c,
+      change(c => String(c.templateId) !== String(t.id) ? c : {...c,
         name:c.name.trim() ? c.name : details.name,
         effectiveDate:c.effectiveDate || details.effectiveDate, expireDate:c.expireDate || details.expireDate,
         fields:{...c.fields,...Object.fromEntries(Object.entries(details.fields).filter(([key]) => !(c.customerId && key.startsWith("CUSTOMER_")) && !c.fields[key]?.trim() && t.fields.some(f => f.key === key)))},

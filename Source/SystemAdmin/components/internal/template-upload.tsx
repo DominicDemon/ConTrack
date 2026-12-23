@@ -152,12 +152,14 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [officeFailed, setOfficeFailed] = useState("");
   const [copied, setCopied] = useState("");
   const officeEditor = useRef<OnlyOfficeHandle>(null);
+  /** Typed in OnlyOffice since the draft's data was last filled in: refilling would lose it, so it is only offered then. */
+  const wordEdited = useRef(false);
   const useOffice = !officeFailed && (inline ? !inline.readOnly : !draft);
   const draftOffice = !!inline && useOffice;
   const officeDown = !!officeFailed && (inline ? !inline.readOnly : !draft);
   // The draft data the Word text was filled with; when it changes, the text (Bên A…) is stale until filled again.
   // The items come from the Word items table itself, so they are not part of it.
-  const draftData = inline ? JSON.stringify({ ...inline.content, terms: undefined, templateSnapshot: undefined, items: undefined, vatPercent: undefined, totals: undefined, missingFields: undefined }) : "";
+  const draftData = inline ? JSON.stringify({ ...inline.content, terms: undefined, templateSnapshot: undefined, items: undefined, vatPercent: undefined, totals: undefined, missingFields: undefined, wordItemsTable: undefined }) : "";
   const officeContent = () => ({ ...contentForServer(inline!.content), customerId: inline!.content.customerId || "0", templateSnapshot: null });
   // Full screen: the Word pane takes the whole dialog. Everything else is hidden or collapsed, never moved, so OnlyOffice's iframe never reloads.
   const [full, setFull] = useState(false);
@@ -286,12 +288,15 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
    */
   /** In OnlyOffice the items are typed in the Word items table: what the server read from it becomes the draft's items. */
   function takeItems(items: DraftItem[] | null, vatPercent: number) {
-    if (!inline?.onItems || !items) return;
+    if (!inline?.onItems) return;
+    // null: the Word has no items table, which the draft is told too (no item is then required).
+    if (!items) { inline.onItems(null); return; }
     ownItems.current = JSON.stringify(items) !== JSON.stringify(inline.content.items) || vatPercent !== inline.content.vatPercent;
     inline.onItems({ items, vatPercent });
   }
   async function openDraftOffice(ext: Extraction) {
     if (!inline) return;
+    wordEdited.current = false;
     setBusy(true); setError("");
     try {
       const values = wordCustomerValues(ext.blocks, inline.content.fields, inline.content.partyType);
@@ -588,6 +593,20 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
+  // Bên A, dates… changed after the Word was filled: refilled by itself while nothing was typed in Word, else offered.
+  const stale = draftOffice && !!office?.filledFor && office.filledFor !== draftData;
+  useEffect(() => {
+    if (!stale || busy || wordEdited.current || !extraction) return;
+    // Waits for typing to pause: each refill reopens the document.
+    const timer = setTimeout(() => void openDraftOffice(extraction), 1200);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale, busy, draftData]);
+  function refillDraftOffice() {
+    if (!extraction || !window.confirm("Điền lại thông tin hợp đồng vào văn bản? Những gì đã sửa trong Word sẽ mất.")) return;
+    invalidate();
+    void openDraftOffice(extraction);
+  }
   const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word"
     style={inline ? fullScreen ? { position: "fixed", inset: 0, zIndex: 50, height: "100dvh", background: "var(--background)" } : { height: "80vh" } : undefined}>
     <div className={styles.toolbar}>
@@ -599,13 +618,15 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         <optgroup label="Các bên">{PARTY_VALUES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
         {editFields.length > 0 && <optgroup label="Trường riêng của mẫu">{editFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
       </select></label>
+      {stale && !busy && wordEdited.current && <><span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…) sau khi bạn sửa trong Word.</span>
+        <Button type="button" variant="outline" onClick={refillDraftOffice}>Điền lại dữ liệu</Button></>}
       {/* Only the result of copying a field is said here; the buttons speak for themselves. */}
       <span className={styles.selection} role="status">{copied ? `Đã chép {{${copied}}}. Đặt con trỏ trong văn bản rồi nhấn Ctrl+V.` : ""}</span>
     </div>
     {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
       <div style={{ position: "absolute", inset: 0 }}>
-        <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => invalidate()} onError={setOfficeFailed}/>
+        <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
       </div>
     </div>
   </section>;

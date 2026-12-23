@@ -28,6 +28,10 @@ public sealed class DraftContent
     public bool UseTimesNewRoman { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? OfficeOrigin { get; set; }
+    /// <summary>A Word draft: whether its text has an items table (set when the Word is opened or previewed). false: no table,
+    /// so its value is not typed anywhere and no item is required; null: not known (older drafts), items stay required.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WordItemsTable { get; set; }
     /// <summary>Marks an uploaded quotation document handled by the shared review workflow.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DocumentKind { get; set; }
@@ -182,7 +186,8 @@ public static class InternalDraftPolicy
             && !(template.WordStorageKey is not null && f.Key.StartsWith("PROVIDER_", StringComparison.Ordinal))
             && string.IsNullOrWhiteSpace(input.Fields.GetValueOrDefault(f.Key))).Select(f => f.Label).ToList();
         // A Word contract's items are the rows of the value table in its own text (same wording as Shared/draft-validation.ts).
-        if (rule.ItemsRequired && input.Items.Count == 0)
+        // Items come only from the price table in the Word text (no separate items table any more): asked for when the Word has one.
+        if (rule.ItemsRequired && input.Items.Count == 0 && template.WordStorageKey is not null && input.WordItemsTable != false)
             input.MissingFields.Add(template.WordStorageKey is not null && template.DocumentType == 1 ? "Bảng giá trị hợp đồng trong văn bản Word chưa có dòng nào" : rule.ItemsLabel);
         if (rule.AmountRequired && input.Items.Count > 0 && input.Totals.Total <= 0) input.MissingFields.Add("Số tiền phải lớn hơn 0");
         if (rule.EffectiveRequired && input.EffectiveDate is null) input.MissingFields.Add(rule.EffectiveLabel);

@@ -11,6 +11,7 @@ const JPEG_QUALITY = 0.85;
 const PAGE_LONG_SIDE = 842;
 
 interface PageImage {
+  rotated?: boolean;
   jpeg: Uint8Array;
   width: number;
   height: number;
@@ -41,6 +42,23 @@ export const imagesToPdf = async (photos: Blob[], fileName: string): Promise<Fil
   const pages = [];
   for (const photo of photos) pages.push(await toPageImage(photo));
 
+  return assemblePdf(pages, fileName);
+};
+
+// Keep the original JPEGs and apply the rotation when drawing each PDF page.
+export async function scannerPagesToPdf(scans: { url: string; rotated: boolean }[], fileName: string): Promise<File> {
+  const pages: PageImage[] = [];
+  for (const { url, rotated } of scans) {
+    const blob = await (await fetch(url)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const { width, height } = bitmap;
+    bitmap.close();
+    pages.push({ width, height, rotated, jpeg: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  return assemblePdf(pages, fileName);
+}
+
+const assemblePdf = (pages: PageImage[], fileName: string): File => {
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
   let length = 0;
@@ -80,7 +98,8 @@ export const imagesToPdf = async (photos: Blob[], fileName: string): Promise<Fil
       page.jpeg,
       encoder.encode("\nendstream"),
     ]);
-    const drawing = `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q`;
+    const matrix = page.rotated ? `-${width} 0 0 -${height} ${width} ${height}` : `${width} 0 0 ${height} 0 0`;
+    const drawing = `q ${matrix} cm /Im0 Do Q`;
     object(id + 2, `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
   });
 

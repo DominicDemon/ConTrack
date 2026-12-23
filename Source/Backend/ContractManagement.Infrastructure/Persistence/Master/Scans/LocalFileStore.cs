@@ -36,6 +36,7 @@ public sealed class LocalFileStore(IOptions<FileStoreOptions> options, IHostEnvi
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default)
     {
         var path = PathOf(storageKey);
+        File.Delete(path + ".similar");
         if (File.Exists(path))
         {
             File.Delete(path);

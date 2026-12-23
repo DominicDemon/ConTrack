@@ -32,11 +32,17 @@ public static class DraftValidation
             if (string.IsNullOrWhiteSpace(content.Fields.GetValueOrDefault(field.Key)) && issues.All(i => i.Path != path))
                 issues.Add(new("required", path, field.Label));
         }
-        foreach (var term in content.Terms)
+        static bool IsClause(string title) => System.Text.RegularExpressions.Regex.IsMatch(title, @"^Điều\s*\d+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        for (var i = 0; i < content.Terms.Count; i++)
         {
+            var term = content.Terms[i];
+            // A Word "Điều" whose text the upload split into sub-sections ("2.1 Nội dung…") is complete when one of them has text
+            // (same rule as Shared/draft-validation.ts).
+            if (word && IsClause(term.Title) && string.IsNullOrWhiteSpace(term.Content)
+                && content.Terms.Skip(i + 1).TakeWhile(t => !IsClause(t.Title)).Any())
+                continue;
             // Word also produces fixed headings for cover pages and signature blocks.
-            var clause = content.TemplateSnapshot?.WordStorageKey is null || term.Editable ||
-                System.Text.RegularExpressions.Regex.IsMatch(term.Title, @"^Điều\s*\d+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var clause = !word || term.Editable || IsClause(term.Title);
             if (clause && string.IsNullOrWhiteSpace(term.Content))
                 issues.Add(new("required", "terms", $"Thiếu nội dung điều khoản “{term.Title}”."));
         }

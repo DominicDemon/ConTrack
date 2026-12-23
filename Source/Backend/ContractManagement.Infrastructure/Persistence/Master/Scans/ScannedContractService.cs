@@ -23,7 +23,8 @@ public sealed partial class ScannedContractService(
     ICurrentEmployee currentEmployee,
     IOptions<ScanOcrOptions> ocrOptions,
     FileProtectionService protection,
-    IOcrStagingStore staging)
+    IOcrStagingStore staging,
+    ScanSimilarity? similarity = null)
 {
     public const string BatchEntity = "OCR_BATCH";
     public const string ContractEntity = "CONTRACTS";
@@ -70,7 +71,22 @@ public sealed partial class ScannedContractService(
             }
 
             seen[sha256] = fileName;
-            await ScanDuplicates.EnsureNewAsync(db, fileName, sha256, cancellationToken);
+            await ScanDuplicates.EnsureNewAsync(db, fileName, sha256, employeeId, SeesAll, null, cancellationToken);
+        }
+
+        var profiles = new Queue<ScanProfile?>();
+        if (similarity != null)
+        {
+            var seesAll = SeesAll;
+            var candidates = from job in db.OcrJobs.AsNoTracking()
+                             join batch in db.OcrBatches on job.OcrBatchId equals batch.OcrPatchId
+                             join file in db.FileStorages on job.FileStorageFileid equals file.FileStorageFileid
+                             where job.ContractDocumentId == null && (seesAll || batch.UploadedByEmployeeId == employeeId)
+                             orderby file.FileStorageUploadeddate descending
+                             select new ScanSimilarity.Candidate(file.FileStorageStoragekey, file.FileStorageFilename);
+            foreach (var (name, bytes) in scans)
+                profiles.Enqueue(await similarity.CheckAsync(bytes, name, candidates, cancellationToken));
+            similarity.RequireConfirmation();
         }
 
         foreach (var (fileName, content) in scans)
@@ -84,6 +100,7 @@ public sealed partial class ScannedContractService(
             // ".pdf.enc": the file on disk is not a PDF any viewer opens, and its name says so.
             var key = $"scanned-contracts/{now:yyyyMM}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
             await files.SaveAsync(key, storedBytes, cancellationToken);
+            if (similarity != null) await similarity.IndexAsync(key, profiles.Dequeue());
             stored.Add((fileName, content, key, extension, contentType, fileKey));
         }
 

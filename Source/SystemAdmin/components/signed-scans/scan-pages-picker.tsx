@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ArrowDown, ArrowUp, Camera, Delete, FileText, ImagePlus, X } from "lucide-react";
+import { DeviceScanner } from "./device-scanner";
 import { Button } from "@/components/ui/button";
 import { formatFileSize } from "./format";
 import { ScanPhotoCropper } from "./scan-photo-cropper";
@@ -55,9 +56,10 @@ interface ScanPagesPickerProps {
   onChange: (value: ScanPages | null) => void;
   disabled?: boolean;
   error?: string;
+  allowScanner?: boolean;
 }
 
-export function ScanPagesPicker({ value, onChange, disabled, error }: ScanPagesPickerProps) {
+export function ScanPagesPicker({ value, onChange, disabled, error, allowScanner }: ScanPagesPickerProps) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
@@ -137,6 +139,7 @@ export function ScanPagesPicker({ value, onChange, disabled, error }: ScanPagesP
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
+        {allowScanner && <DeviceScanner disabled={disabled || !!value} onFile={file => onChange({ kind: "pdf", file })} />}
         <Button
           type="button"
           className="hidden sm:inline-flex" // on a phone "Chọn ảnh" already offers the camera

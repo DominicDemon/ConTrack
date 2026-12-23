@@ -205,6 +205,17 @@ public class WordItemsTableTests
         Assert.Equal(expected, InternalWordDocument.ParseAmount(text));
 
     [Fact]
+    public void Reads_the_total_of_a_price_table_that_is_not_an_items_table()
+    {
+        // A maintenance fee table: no "Số lượng" / "Đơn giá", only the total row the user types.
+        var fees = Contract(Row("Nội dung", "Hạn bảo trì", "Phí bảo trì hàng năm (VNĐ/Năm)"), Row("Phí duy trì phần mềm", "31/12/2027", "12.000.000"),
+            Row("Thuế VAT (Thuộc dạng không chịu thuế)", ""), Row("Tổng cộng", "12.000.000"), Row("Bằng chữ:…./.", ""));
+        Assert.False(InternalWordDocument.HasItemsTable(fees));
+        Assert.Equal(12000000m, InternalWordDocument.ReadTableTotal(fees));
+        Assert.Null(InternalWordDocument.ReadTableTotal(Contract(Row("Tổng cộng", ""))));
+    }
+
+    [Fact]
     public void Tells_whether_a_file_has_an_items_table_and_counts_its_fields()
     {
         Assert.True(InternalWordDocument.HasItemsTable(Screenshot()));

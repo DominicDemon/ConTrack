@@ -46,7 +46,8 @@ public sealed class CustomerVaultService(
     CustomerVaultOcrQueue ocr,
     CustomerVaultEmailLimit emailLimit,
     IEmailTransport email,
-    IOptions<SmtpEmailOptions> smtp)
+    IOptions<SmtpEmailOptions> smtp,
+    ScanSimilarity? similarity = null)
 {
     public const long LimitBytes = 1L * 1024 * 1024 * 1024;
     public const long MaxFileBytes = 20L * 1024 * 1024;
@@ -139,17 +140,26 @@ public sealed class CustomerVaultService(
             throw new InternalAppException(409, $"Kho lưu trữ đã dùng {usage.UsedBytes / 1048576.0:0.#} MB / 1 GB (kể cả thùng rác). Xóa hẳn bớt tài liệu để tải thêm.");
         var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var twin = await Stored(customerId)
-            .Join(db.FileStorages, v => v.FileStorageFileid, f => f.FileStorageFileid, (v, f) => new { v.CustomerVaultFileTitle, v.TrashedAt, f.FileStorageSha256 })
+            .Join(db.FileStorages, v => v.FileStorageFileid, f => f.FileStorageFileid, (v, f) => new { v.CustomerVaultFileId, v.CustomerVaultFileTitle, v.TrashedAt, f.FileStorageSha256 })
             .FirstOrDefaultAsync(r => r.FileStorageSha256 == sha, cancellationToken);
         if (twin is not null)
-            throw new InternalAppException(409, $"“{Path.GetFileName(fileName)}” đã có trong kho của bạn (“{twin.CustomerVaultFileTitle}”{(twin.TrashedAt is null ? "" : ", trong thùng rác")}).");
+            throw new InternalAppException(409, $"“{Path.GetFileName(fileName)}” đã có trong kho của bạn (“{twin.CustomerVaultFileTitle}”{(twin.TrashedAt is null ? "" : ", trong thùng rác")}).",
+                (twin.TrashedAt is null ? "vault_existing:" : "vault_trash:") + twin.CustomerVaultFileId);
 
+        var candidates = from v in Stored(customerId)
+                         join file in db.FileStorages on v.FileStorageFileid equals file.FileStorageFileid
+                         where v.TrashedAt == null
+                         orderby v.CreatedAt descending
+                         select new ScanSimilarity.Candidate(file.FileStorageStoragekey, v.CustomerVaultFileTitle);
+        var profile = similarity == null ? null : await similarity.CheckAsync(content, fileName, candidates, cancellationToken);
+        similarity?.RequireConfirmation();
         var safeName = Path.GetFileName(fileName);
         var cleanTitle = Clean(title, 300) ?? Path.GetFileNameWithoutExtension(safeName);
         var expires = ParseExpiry(expiresOn);
         var (stored, fileKey) = protection.Protect(content);
         var storageKey = $"customer-vault/{customerId}/{DateTime.UtcNow:yyyyMM}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, stored, cancellationToken);
+        if (similarity != null) await similarity.IndexAsync(storageKey, profile);
         CustomerVaultFile row;
         try
         {
@@ -434,6 +444,13 @@ public sealed class CustomerVaultOcrQueue(IServiceScopeFactory scopes, ILogger<C
                 row.CustomerVaultFileOcrStatus = "SUCCESS";
                 row.CustomerVaultFilePageCount = result.PageCount;
                 await db.SaveChangesAsync(stoppingToken);
+                if (row.DeletedAt == null)
+                {
+                    var key = await db.FileStorages.Where(f => f.FileStorageFileid == row.FileStorageFileid)
+                        .Select(f => f.FileStorageStoragekey).SingleOrDefaultAsync(stoppingToken);
+                    if (key != null)
+                        await scope.ServiceProvider.GetRequiredService<ScanSimilarity>().IndexAsync(key, ScanProfile.From(result));
+                }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

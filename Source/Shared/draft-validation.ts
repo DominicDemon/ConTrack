@@ -40,7 +40,8 @@ export function draftIssues(c: DraftContent): DraftIssue[] {
     if(value && f.dataType === "SELECT" && !f.options?.includes(value)) add("invalid_choice","fields."+f.key,`${f.label}: chọn giá trị trong danh sách`);
   }
   // A Word contract's items are the rows of the value table in its own text: say so, there is no other place to type them.
-  if(rule.itemsRequired && !c.items.length) add("required","items",c.templateSnapshot?.wordStorageKey && (c.templateSnapshot.documentType ?? 1) === 1 ? WORD_ITEMS_MISSING : rule.itemsLabel);
+  // Items come only from the price table in the Word text: asked for when the Word has one (or it is not known yet).
+  if(rule.itemsRequired && !c.items.length && c.templateSnapshot?.wordStorageKey && c.wordItemsTable !== false) add("required","items",c.templateSnapshot?.wordStorageKey && (c.templateSnapshot.documentType ?? 1) === 1 ? WORD_ITEMS_MISSING : rule.itemsLabel);
   if(rule.amountRequired && c.items.length && renderContract(c).totals.total<=0) add("required","items","Số tiền phải lớn hơn 0");
   c.items.forEach((m,i)=> {if(!m.name.trim() || m.quantity<=0 || m.unitPrice<0) add("invalid_item",`items.${i}`,`Hạng mục ${i+1}: tên, số lượng hoặc đơn giá không hợp lệ`);});
   if(!c.terms.length || c.terms.some(t=>!t.title.trim() || (t.editable !== false && !t.content.trim()))) add("required","terms","Nội dung điều khoản");
@@ -93,10 +94,16 @@ export function sendIssues(c: DraftContent): DraftIssue[] {
     if (f.required && !value && !issues.some(i => i.path === "fields."+f.key))
       issues.push({code:"required",path:"fields."+f.key,message:f.label});
   }
-  for (const t of c.terms) {
-    if ((!c.templateSnapshot?.wordStorageKey || t.editable !== false || /^Điều\s*\d+/iu.test(t.title)) && !t.content.trim())
+  const clause = /^Điều\s*\d+/iu;
+  c.terms.forEach((t, i) => {
+    // A Word "Điều" whose text the upload split into sub-sections ("2.1 Nội dung…") is complete when one of them has text.
+    if (c.templateSnapshot?.wordStorageKey && clause.test(t.title) && !t.content.trim()) {
+      const next = c.terms.findIndex((x, j) => j > i && clause.test(x.title));
+      if (c.terms.slice(i + 1, next < 0 ? undefined : next).length) return;
+    }
+    if ((!c.templateSnapshot?.wordStorageKey || t.editable !== false || clause.test(t.title)) && !t.content.trim())
       issues.push({code:"required",path:"terms",message:`Thiếu nội dung điều khoản “${t.title}”.`});
-  }
+  });
   return issues;
 }
 export function issueTarget(path:string) { return path.startsWith("milestones") ? "payment-schedule" : path.startsWith("fields.PROVIDER") ? "provider-fields" : path.startsWith("fields.CUSTOMER") || path==='partyType' || path==='customerBusinessId' ? "customer-fields" : path.startsWith("items") ? "contract-items" : path.startsWith("terms") ? "contract-terms" : "contract-info"; }

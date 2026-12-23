@@ -185,11 +185,13 @@ internal static class ScanDuplicates
 {
     public static string Hash(byte[] content) => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
-    public static async Task EnsureNewAsync(MasterDbContext db, string fileName, string sha256, CancellationToken cancellationToken)
+    public static async Task EnsureNewAsync(MasterDbContext db, string fileName, string sha256, long employeeId, bool seesAll, long? documentId, CancellationToken cancellationToken)
     {
         var copies = await db.FileStorages.AsNoTracking()
             .Where(file => file.FileStorageSha256 == sha256
-                && (file.FileStorageStoragekey.StartsWith("scanned-contracts/") || file.FileStorageStoragekey.StartsWith("signed-evidence/")))
+                && ((file.FileStorageStoragekey.StartsWith("scanned-contracts/") && (seesAll || file.FileStorageUploadedbyemployeeid == employeeId))
+                    || (documentId != null && file.FileStorageStoragekey.StartsWith("signed-evidence/")
+                        && db.ContractDocumentFiles.Any(link => link.ContractDocumentId == documentId && link.FileStorageFileid == file.FileStorageFileid))))
             .OrderBy(file => file.FileStorageFileid)
             .Select(file => new { file.FileStorageFileid, file.FileStorageFilename, file.FileStorageUploadeddate, file.FileStorageUploadedbyemployeeid })
             .ToListAsync(cancellationToken);
@@ -256,7 +258,10 @@ public static class ScanRegistration
             services.AddSingleton<IScanPageRasterizer, PdfiumScanPageRasterizer>();
         }
 
-        services.AddScoped<IScanKeywordReader, ContractScanKeywordReader>();
+        services.AddScoped<ScanSimilarity>();
+        services.AddSingleton<RecentScanReads>();
+        services.AddScoped<ContractScanKeywordReader>();
+        services.AddScoped<IScanKeywordReader, ReusingKeywordReader>();
         services.AddScoped<SignedEvidenceService>();
         services.AddScoped<ScannedContractService>();
         services.AddScoped<ScanSearchService>();

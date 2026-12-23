@@ -344,8 +344,19 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     {
         var read = InternalWordDocument.ReadItemsTable(bytes, content.VatPercent);
         if (read is { } found) { content.Items = found.Items; content.VatPercent = found.VatPercent; }
+        // Without an items table the contract's value is the "Tổng cộng" typed in the Word's price table, as one line, so the
+        // payment schedule is split from it; with no total either, the draft has no items and none is required.
+        else
+        {
+            content.Items = InternalWordDocument.ReadTableTotal(bytes) is { } total
+                ? [new DraftItem(null, "Tổng cộng theo bảng đơn giá trong văn bản", 1, total, 0, 0)]
+                : [];
+            content.VatPercent = 0;
+        }
+        content.WordItemsTable = read is not null;
         InternalDraftPolicy.Prepare(content, source, forPreview: true);
-        return read is null ? (bytes, null) : (InternalWordDocument.FillItemsTotals(bytes, content), content.Items);
+        // The page takes the items back from here: the "Tổng cộng" line too, or null when the Word gives no value at all.
+        return read is null ? (bytes, content.Items.Count > 0 ? content.Items : null) : (InternalWordDocument.FillItemsTotals(bytes, content), content.Items);
     }
 
     /// <summary>

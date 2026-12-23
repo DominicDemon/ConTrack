@@ -20,6 +20,14 @@ scanApi.interceptors.request.use(async (config) => {
 // A 400 may mean the token expired with the session: the next call asks for a new one.
 scanApi.interceptors.response.use(undefined, (error: unknown) => {
   if (axios.isAxiosError(error) && error.response?.status === 400) csrfToken = undefined;
+  if (axios.isAxiosError(error) && error.response?.status === 409 && error.response.data?.code === "scan_similar"
+      && error.config && error.config.data instanceof FormData && !error.config.data.has("confirmSimilar")) {
+    if (!window.confirm(error.response.data.message + "\n\nBạn vẫn muốn lưu?")) {
+      return Promise.reject(new Error("Đã hủy lưu tài liệu tương tự."));
+    }
+    error.config.data.set("confirmSimilar", "true");
+    return scanApi.request(error.config);
+  }
   return Promise.reject(error);
 });
 

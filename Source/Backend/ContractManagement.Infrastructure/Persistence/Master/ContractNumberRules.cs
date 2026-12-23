@@ -4,6 +4,12 @@ using System.Text.RegularExpressions;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
 
+/// <summary>A contract number as searched: Đ read as D, so typing HDKT finds DTC-HĐKT-… (030-document-number-vietnamese-code.sql).</summary>
+public static class ContractCodeText
+{
+    public static string Plain(string value) => value.Replace('Đ', 'D').Replace('đ', 'd');
+}
+
 public sealed class NumberRule
 {
     public string CompanyCode { get; set; } = "";

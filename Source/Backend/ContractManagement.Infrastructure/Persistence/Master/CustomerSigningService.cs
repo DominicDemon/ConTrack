@@ -146,7 +146,7 @@ public sealed class CustomerSigningService(
                     join c in db.Customers on d.CustomerId equals (long?)c.CustomerId
                     join e in db.Employees on d.EmployeeId equals e.EmployeeId
                     where (!documentId.HasValue || d.ContractDocumentId == documentId) && (string.IsNullOrEmpty(term) || d.ContractDocumentName.Contains(term)
-                        || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(term)) || c.CustomerDisplayName.Contains(term))
+                        || (d.ContractDocumentCode != null && d.ContractDocumentCode.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(term))) || c.CustomerDisplayName.Contains(term))
                     let signedAt = v.ContractVersionSigndate ?? db.ContractElectronicSignatures
                         .Where(s => s.ContractVersionId == v.ContractVersionId && s.ContractElectronicStatus == Signed)
                         .Max(s => s.ContractElectronicSignedat)

@@ -468,7 +468,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             where d.ContractDocumentType != QuotationDocumentService.DocumentType && (!status.HasValue || d.ContractDocumentStatus == status)
                 && d.TenantId == null && v.FieldKey == SnapshotKey && v.ContractVersionId == d.ContractDocumentCurrentVersionId
                 && (!owner.HasValue || d.EmployeeId == owner) && (party == null || v.FieldValue.Contains(party))
-                && (search == null || d.ContractDocumentName.Contains(search) || d.ContractDocumentCode!.Contains(search) || c.CustomerDisplayName.Contains(search))
+                && (search == null || d.ContractDocumentName.Contains(search) || d.ContractDocumentCode!.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(search)) || c.CustomerDisplayName.Contains(search))
             orderby d.UpdatedDate ?? d.CreatedDate descending
             select new { d, e.EmployeeDisplayName, c.CustomerDisplayName, v.FieldValue, Latest = db.ContractReviewRequests
                 .Where(r => r.ContractDocumentId == d.ContractDocumentId).OrderByDescending(r => r.ContractReviewRequestId).Select(r => r.ContractReviewRequestStatus).FirstOrDefault() };
@@ -495,7 +495,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 && (!createdFrom.HasValue || d.CreatedDate >= createdFrom.Value)
                 && (!createdTo.HasValue || d.CreatedDate <= createdTo.Value)
                 && (search == null || d.ContractDocumentName.Contains(search)
-                    || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(search))
+                    || (d.ContractDocumentCode != null && d.ContractDocumentCode.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(search)))
                     || c.CustomerDisplayName.Contains(search))
             orderby d.UpdatedDate ?? d.CreatedDate descending
             select new { d, e.EmployeeDisplayName, c.CustomerDisplayName, v.ContractVersionId, v.ContractVersionVersionNo,
@@ -538,7 +538,7 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             where d.TenantId == null && d.ContractDocumentType != QuotationDocumentService.DocumentType
                 && (!status.HasValue || d.ContractDocumentStatus == status)
                 && (search == null || d.ContractDocumentName.Contains(search)
-                    || (d.ContractDocumentCode != null && d.ContractDocumentCode.Contains(search))
+                    || (d.ContractDocumentCode != null && d.ContractDocumentCode.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(search)))
                     || c.CustomerDisplayName.Contains(search))
             orderby d.UpdatedDate ?? d.CreatedDate descending
             select new { d, e.EmployeeDisplayName, c.CustomerDisplayName }).Take(200).ToListAsync(ct);
@@ -883,18 +883,13 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                     if (request.ParentDocumentId is long parentId) await CheckChildDocument(parentId, content, actor, ct);
                     // The contract register follows Vietnam's calendar, including the New Year boundary.
                     var date = now.AddHours(7);
-                    var owner = content.NumberingBusinessId ?? 0;
-                    if (content.NumberingBusinessId.HasValue)
-                    {
-                        if (owner <= 0 || owner != content.CustomerBusinessId || content.PartyType != "BUSINESS")
-                            throw new InternalAppException(400, "Quy tắc không khớp pháp nhân đang chọn.");
-                        var rules = new ContractNumberRules(db);
-                        await rules.CheckOwner(owner, content.CustomerId, ct);
-                        if (await rules.Read(owner, ct) == null) throw new InternalAppException(400, "Pháp nhân chưa thiết lập quy tắc.");
-                    }
-                    // The company number carries the document type (DTC-KD-…, DTC-PL-…), each type counted on its own (026-document-number-code.sql).
+                    // Every contract takes the company's number; numbering by Bên A's rule is no longer offered (a draft that chose it
+                    // before still gets the company's number).
+                    content.NumberingBusinessId = null;
+                    // The company number carries the document type (DTC-HĐKT-…, DTC-PLHĐ-…), each type counted on its own
+                    // (026-document-number-code.sql, 030-document-number-vietnamese-code.sql).
                     var documentType = content.TemplateSnapshot?.DocumentType ?? 1;
-                    var numbers = await db.Database.SqlQuery<string>($"EXEC dbo.AllocateFormattedContractNumber @owner={owner}, @day={date.Date}, @type={documentType}").ToListAsync(ct);
+                    var numbers = await db.Database.SqlQuery<string>($"EXEC dbo.AllocateFormattedContractNumber @owner={0L}, @day={date.Date}, @type={documentType}").ToListAsync(ct);
                     var code = numbers.Single();
                     document = new ContractDocument { CustomerId = content.CustomerId, EmployeeId = actor.Id, ContractTemplateId = content.TemplateId,
                         ContractDocumentName = content.Name, ContractDocumentCode = code, ContractDocumentType = documentType,

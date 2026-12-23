@@ -46,6 +46,8 @@ const ADMIN_OFFICER_NAV_ITEMS: NavItem[] = [
   // Legal keeps the scans (the signed paper copies are under Quản lý hợp đồng): the same screens as the main menu, each still behind its permission.
   ...NAV_ITEMS.filter(item => ["/workspace/scanned-contracts", "/workspace/signed-contracts/search",
     "/workspace/my-key", "/workspace/encryption-keys"].includes(item.href)),
+  // Hành chính manages every customer (customer.manage.all), as Sale manages its own.
+  { label: "Khách hàng", icon: Contact, href: "/workspace/customers", permissions: ["customer.manage", "customer.manage.all"] },
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 

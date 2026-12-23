@@ -1275,7 +1275,8 @@ public sealed class SignedEvidenceService(
             return new ContentCheckDto(type.ToString(), expected, found, result);
         }
 
-        static string Code(string value) => value.Trim().ToUpperInvariant().Replace(" ", "");
+        // OCR reads "HĐKT" as "HDKT" too: Đ and D are the same letter here.
+        static string Code(string value) => VietnameseText.StripDiacritics(value).Trim().ToUpperInvariant().Replace(" ", "");
         static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());
         static string Name(string value) =>
             string.Join(' ', VietnameseText.StripDiacritics(value).ToUpperInvariant()

@@ -223,7 +223,7 @@ export function DocumentCategoryDialog({ category, onClose, onSaved }: { categor
   const [name, setName] = useState(category?.name ?? ""); const [active, setActive] = useState(category?.active ?? true);
   const [rule, setRule] = useState<Omit<DocumentRule, "type" | "name">>({ ...start });
   const [numberCode, setNumberCode] = useState(category?.numberCode ?? "");
-  const code = numberCode.trim().toUpperCase(); const codeValid = /^[A-Z0-9]{1,10}$/.test(code);
+  const code = numberCode.trim().toUpperCase(); const codeValid = /^[A-Z0-9Đ]{1,10}$/.test(code);
   const set = (patch: Partial<typeof rule>) => setRule(old => ({ ...old, ...patch }));
   const { busy, error, save } = useSave(onSaved);
   const check = (label: string, value: boolean, onChange: (value: boolean) => void, disabled = false) =>
@@ -235,9 +235,9 @@ export function DocumentCategoryDialog({ category, onClose, onSaved }: { categor
     onSubmit={() => void save(() => internalApi<DocumentCategory>(category ? `/document-categories/${category.id}` : "/document-categories", category ? "PUT" : "POST",
       { name, active, numberCode: code, ...rule }))}>
     <label className={field}>Tên loại văn bản *<Input required maxLength={200} value={name} disabled={busy} placeholder="Ví dụ: Biên bản nghiệm thu" onChange={e => setName(e.target.value)}/></label>
-    <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Ví dụ: NT"
+    <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Ví dụ: HĐKT"
       aria-invalid={!!numberCode && !codeValid} onChange={e => setNumberCode(e.target.value.toUpperCase())}/>
-      <span className="text-xs font-normal text-muted-foreground">Tối đa 10 chữ cái A–Z hoặc chữ số. Số văn bản sẽ có dạng DTC-{code || "NT"}-ngày-số thứ tự.</span></label>
+      <span className="text-xs font-normal text-muted-foreground">Tối đa 10 chữ cái A–Z, Đ hoặc chữ số. Số văn bản sẽ có dạng DTC-{code || "NT"}-ngày-số thứ tự.</span></label>
     <fieldset className={field} disabled={busy}><legend>Ngày trên văn bản</legend>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={field}>Tên ngày thứ nhất *<Input maxLength={100} value={rule.effectiveLabel} placeholder="Ngày hiệu lực, Ngày bàn giao…" onChange={e => set({ effectiveLabel: e.target.value })}/>

@@ -354,7 +354,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.ContractDocumentId).HasColumnName("contract_document_id");
             entity.Property(e => e.ContractDocumentCode)
                 .HasMaxLength(50)
-                .IsUnicode(false)
+                .IsUnicode(true) // HĐKT, PLHĐ… (030-document-number-vietnamese-code.sql)
                 .HasColumnName("contract_document_code");
             entity.Property(e => e.ContractDocumentCurrentVersionId).HasColumnName("contract_document_current_version_id");
             entity.Property(e => e.ContractDocumentName)
@@ -763,7 +763,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.Milestones).HasColumnName("milestones");
             entity.Property(e => e.MilestonesRequired).HasColumnName("milestones_required");
             entity.Property(e => e.ParentMilestone).HasColumnName("parent_milestone");
-            entity.Property(e => e.NumberCode).HasMaxLength(10).IsUnicode(false).HasColumnName("number_code");
+            entity.Property(e => e.NumberCode).HasMaxLength(10).IsUnicode(true).HasColumnName("number_code");
             entity.Property(e => e.CreatedDate).HasDefaultValueSql("(sysutcdatetime())").HasColumnName("created_date");
             entity.Property(e => e.UpdatedDate).HasColumnName("updated_date");
         });

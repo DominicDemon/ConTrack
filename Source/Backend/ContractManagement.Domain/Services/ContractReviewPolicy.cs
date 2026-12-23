@@ -87,6 +87,10 @@ public static class ContractReviewPolicy
 public static class ReviewLink
 {
     public const string PhoneField = "CUSTOMER_CONTACT_PHONE", EmailField = "CUSTOMER_EMAIL";
+    /// <summary>The contact person of a business customer (its account): never in the Word, yet the one who gets the link and the OTP.</summary>
+    public const string LiaisonName = "CUSTOMER_LIAISON_NAME", LiaisonTitle = "CUSTOMER_LIAISON_TITLE",
+        LiaisonPhone = "CUSTOMER_LIAISON_PHONE", LiaisonEmail = "CUSTOMER_LIAISON_EMAIL";
+    public static readonly string[] LiaisonKeys = [LiaisonName, LiaisonTitle, LiaisonPhone, LiaisonEmail];
     public static string NewToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     public static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
     public static bool IsToken(string? token) => token is { Length: 64 } && token.All(Uri.IsHexDigit);
@@ -94,11 +98,11 @@ public static class ReviewLink
     /// <returns>The expiry in UTC, or null when it is missing or not in the future.</returns>
     public static DateTime? Expiry(DateTimeOffset? value, DateTime now) => value is { } v && v.UtcDateTime > now ? v.UtcDateTime : null;
 
-    /// <summary>The contract's own contact wins; the customer record is used when the field is empty or invalid.</summary>
+    /// <summary>The contact person of a business wins, then the contract's own phone or email, then the customer record.</summary>
     public static string? ContactPhone(IReadOnlyDictionary<string, string> fields, string? customerPhone) =>
-        PhoneNumber.Normalize(fields.GetValueOrDefault(PhoneField)) ?? PhoneNumber.Normalize(customerPhone);
+        PhoneNumber.Normalize(fields.GetValueOrDefault(LiaisonPhone)) ?? PhoneNumber.Normalize(fields.GetValueOrDefault(PhoneField)) ?? PhoneNumber.Normalize(customerPhone);
     public static string? ContactEmail(IReadOnlyDictionary<string, string> fields, string? customerEmail) =>
-        new[] { fields.GetValueOrDefault(EmailField)?.Trim(), customerEmail?.Trim() }.FirstOrDefault(IsValidEmailAddress);
+        new[] { fields.GetValueOrDefault(LiaisonEmail)?.Trim(), fields.GetValueOrDefault(EmailField)?.Trim(), customerEmail?.Trim() }.FirstOrDefault(IsValidEmailAddress);
     public static bool IsValidEmailAddress(string? value) =>
         !string.IsNullOrWhiteSpace(value)
         && System.Net.Mail.MailAddress.TryCreate(value.Trim(), out var address)

@@ -137,6 +137,8 @@ public static class InternalDraftPolicy
         if (!rule.ParentMilestone) { input.ParentMilestoneKey = null; input.ParentMilestoneRequired = null; }
         else input.ParentMilestoneKey = string.IsNullOrWhiteSpace(input.ParentMilestoneKey) ? null : Text(input.ParentMilestoneKey, 50);
         var allowed = template.Fields.Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        // The contact person of a business rides along with every template: never in the Word, it is who gets the link and the OTP.
+        allowed.UnionWith(ReviewLink.LiaisonKeys);
         if (input.Fields.Keys.Any(k => !allowed.Contains(k))) throw new ArgumentException("Trường nhập không thuộc mẫu.");
         input.Fields = input.Fields.ToDictionary(p => p.Key, p => Text(p.Value, 4000));
         decimal subtotal = 0, discount = 0, vat = 0;

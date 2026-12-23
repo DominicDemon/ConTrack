@@ -17,7 +17,8 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
         return await query.OrderBy(c => c.CustomerDisplayName).Take(500)
             .Select(c => new CustomerRow(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail, c.CustomerAddress, c.CustomerPersonalTaxIdentifier,
                 c.CustomerStatus == CustomerActive, db.CustomerBusinesses.Count(b => b.CustomerId == c.CustomerId), c.CreatedAt, c.CustomerLastLoginAt,
-                c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault()))
+                c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault(),
+                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle))
             .ToListAsync(ct);
     }
 
@@ -25,7 +26,8 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
         await db.Customers.AsNoTracking().Where(c => c.CustomerId == id)
             .Select(c => new CustomerRow(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail, c.CustomerAddress, c.CustomerPersonalTaxIdentifier,
                 c.CustomerStatus == CustomerActive, db.CustomerBusinesses.Count(b => b.CustomerId == c.CustomerId), c.CreatedAt, c.CustomerLastLoginAt,
-                c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault()))
+                c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault(),
+                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle))
             .SingleOrDefaultAsync(ct) ?? throw new InternalAppException(404, "Không tìm thấy khách hàng.");
 
     public async Task<CustomerRow> UpdateCustomer(long id, CustomerUpdateInput input, InternalUser actor, CancellationToken ct)
@@ -41,6 +43,10 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
         if (customer.CustomerEmail != form.Email) customer.CustomerEmailVerifiedAt = null;
         customer.CustomerDisplayName = form.Name!; customer.CustomerPersonalPhone = form.Phone!; customer.CustomerEmail = form.Email;
         customer.CustomerAddress = form.Address; customer.CustomerPersonalTaxIdentifier = form.TaxIdentifier;
+        if (form.PartyType is not null)
+        {
+            customer.CustomerPartyType = form.PartyType; customer.CustomerGroupName = form.GroupName; customer.CustomerContactTitle = form.ContactTitle;
+        }
         customer.UpdatedAt = now; customer.UpdatedBy = actor.Id;
         ReviewData.Audit(db, "UPDATE", "CUSTOMER", id, "EMPLOYEE", actor.Id, now);
         await db.SaveChangesAsync(ct);

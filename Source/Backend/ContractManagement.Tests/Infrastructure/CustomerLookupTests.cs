@@ -1,3 +1,4 @@
+using ContractManagement.Domain.Internal;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master;
@@ -72,13 +73,19 @@ public sealed class CustomerLookupTests
         await using var db = Seed();
         var repo = Repo(db);
         var created = await repo.CreateCustomer(new("Trần Bình", "0914567890", "binh@x.vn",
-            "Công ty Bình", "0104567890", "Hà Nội", "BUSINESS"), 1, default);
+            "Công ty Bình", "0104567890", "Hà Nội", "BUSINESS", ContactTitle: "Trưởng phòng mua hàng", Representative: "Lê Đại Diện",
+            CompanyPhone: "0241234567", CompanyEmail: "info@binh.vn"), 1, default);
 
         Assert.NotNull(created.BusinessId);
         var persisted = await repo.CustomerProfileFor(created.Id, created.BusinessId, default);
         Assert.Equal(created.BusinessId, persisted!.BusinessId);
         Assert.Equal("Công ty Bình", created.Fields["CUSTOMER_COMPANY"]);
-        Assert.Equal("Trần Bình", created.Fields["CUSTOMER_CONTACT_NAME"]);
+        // Bên A names the representative and the company's phone and email; the account is the contact person, kept apart.
+        Assert.Equal("Lê Đại Diện", created.Fields["CUSTOMER_CONTACT_NAME"]);
+        Assert.Equal("info@binh.vn", created.Fields["CUSTOMER_EMAIL"]);
+        Assert.Equal(("Trần Bình", "Trưởng phòng mua hàng", "0914567890", "binh@x.vn"), (created.Fields[ReviewLink.LiaisonName],
+            created.Fields[ReviewLink.LiaisonTitle], created.Fields[ReviewLink.LiaisonPhone], created.Fields[ReviewLink.LiaisonEmail]));
+        Assert.Equal(("0914567890", "binh@x.vn"), (ReviewLink.ContactPhone(created.Fields, null), ReviewLink.ContactEmail(created.Fields, null)));
         Assert.Equal("0104567890", created.Fields["CUSTOMER_TAX_CODE"]);
     }
 
@@ -94,5 +101,28 @@ public sealed class CustomerLookupTests
         var person = await repo.CreateCustomer(input with { PartyType = "PERSON", Company = null }, 1, default);
         Assert.Null(person.BusinessId);
         Assert.Empty(await repo.Businesses(person.Id, default));
+    }
+
+    [Fact]
+    public async Task GroupNeedsItsNameAndEveryCompanyARepresentative()
+    {
+        await using var db = Seed();
+        var repo = Repo(db);
+        var input = new CustomerInput("Phạm Liên", "0915550000", "lien@x.vn", "Công ty con 1", "0109990001", "Hà Nội", "GROUP", Representative: "Ngô Đại Diện");
+        await Assert.ThrowsAsync<ArgumentException>(() => repo.CreateCustomer(input, 1, default));                          // no group name
+        await Assert.ThrowsAsync<ArgumentException>(() => repo.CreateCustomer(input with { GroupName = "Tổng công ty X", Representative = null }, 1, default));
+
+        var created = await repo.CreateCustomer(input with { GroupName = "Tổng công ty X" }, 1, default);
+        var account = await db.Customers.SingleAsync(c => c.CustomerId == created.Id);
+        Assert.Equal(("GROUP", "Tổng công ty X"), (account.CustomerPartyType, account.CustomerGroupName));
+        await repo.CreateBusiness(created.Id, new("Công ty con 2", "0109990002", "Đà Nẵng", "Võ Đại Diện", "0236111222"), 1, default);
+        Assert.Equal(["Công ty con 1", "Công ty con 2"], (await repo.Businesses(created.Id, default)).Select(b => b.Name));
+    }
+
+    [Fact]
+    public void WithoutAContactPersonTheContractPhoneAndEmailAreUsed()
+    {
+        var fields = new Dictionary<string, string> { ["CUSTOMER_CONTACT_PHONE"] = "0912000111", ["CUSTOMER_EMAIL"] = "a@x.vn" };
+        Assert.Equal(("0912000111", "a@x.vn"), (ReviewLink.ContactPhone(fields, "0988000999"), ReviewLink.ContactEmail(fields, "b@x.vn")));
     }
 }

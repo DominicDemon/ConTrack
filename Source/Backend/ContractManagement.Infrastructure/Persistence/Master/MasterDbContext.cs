@@ -940,6 +940,9 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.CustomerAddress)
                 .HasMaxLength(1000)
                 .HasColumnName("customer_address");
+            entity.Property(e => e.CustomerPartyType).HasMaxLength(20).IsUnicode(false).HasColumnName("customer_party_type");
+            entity.Property(e => e.CustomerGroupName).HasMaxLength(500).HasColumnName("customer_group_name");
+            entity.Property(e => e.CustomerContactTitle).HasMaxLength(200).HasColumnName("customer_contact_title");
             entity.Property(e => e.CustomerDisplayName)
                 .HasMaxLength(200)
                 .HasColumnName("customer_display_name");

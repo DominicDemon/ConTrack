@@ -39,7 +39,9 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]);
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [conflict, setConflict] = useState(false);
   const [dirty, setDirty] = useState(false); const dirtyRef = useRef(false); const form = useRef<HTMLFormElement>(null);
-  const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false); const [customerBusy, setCustomerBusy] = useState(false);
+  const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false);
+  /** Quick-create only: a tổng công ty is a business customer with a group name (its contracts still name one company). */
+  const [groupName, setGroupName] = useState(""); const [groupCustomer, setGroupCustomer] = useState(false); const [customerBusy, setCustomerBusy] = useState(false);
   const [customerSearch, setCustomerSearch] = useState(""); const [searching, setSearching] = useState(false); const [lookupError, setLookupError] = useState(""); const [loadAttempt, setLoadAttempt] = useState(0);
   const [wordInfo, setWordInfo] = useState("");
   /** Paper copies typed here and not saved yet; null = as saved, or 2 printed / 1 returned for a new contract. */
@@ -59,7 +61,6 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [numberSetup, setNumberSetup] = useState({ busy: false, error: "", businessId: "" });
   const refilled = useRef("");
   const receipt = useRef<string|null|undefined>(undefined);
-  const [previewHost,setPreviewHost] = useState<HTMLDivElement|null>(null);
   const wordReadVersion = useRef(0);
   const retryLoad = (next: (v: number) => number) => { setLoading(true); setError(""); setLoadAttempt(next); };
   useEffect(() => { const mq = window.matchMedia("(max-width: 850px)"); const update = () => setMobile(mq.matches); update(); mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }, []);
@@ -185,10 +186,10 @@ export default function DraftEditor({ id }: { id?: string }) {
   const setField = (key: string, value: string) => change(c => ({ ...c, fields: { ...c.fields, [key]: value } }));
   const bilingual = content.languageMode === "VI_EN";
   // A party field, plus its English wording for a bilingual contract (names, addresses, positions, banks).
-  const partyField = (f: TemplateDefinition["fields"][number]) => <Fragment key={f.key}>
+  const partyField = (field: TemplateDefinition["fields"][number]) => { const f = { ...field, label: partyLabel(field.key, content.partyType === "BUSINESS") ?? field.label }; return <Fragment key={f.key}>
     <Field required={f.required} label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>
     {bilingual && ENGLISH_FIELDS.includes(f.key) && <Field label={`${f.label} (tiếng Anh)`}><input maxLength={4000} className={ui.field} lang="en" value={content.fieldsEn?.[f.key] ?? ""} onChange={e => { const value = e.target.value; change(c => ({ ...c, fieldsEn: { ...c.fieldsEn, [f.key]: value } })); }}/></Field>}
-  </Fragment>;
+  </Fragment>; };
   const sourceTemplate = content.templateSnapshot ?? templates.find(t => t.id === content.templateId);
   const template = sourceTemplate && (!record?.locked ? completePartyFields(sourceTemplate) : sourceTemplate);
   /** What this document type needs: its dates, whether it has prices and a payment schedule (Shared/document-rules). */
@@ -205,7 +206,8 @@ export default function DraftEditor({ id }: { id?: string }) {
   function selectCustomer(customer: CustomerOption, businessId: string | null = null, justCreated = false) {
     setCreatingCustomer(false);
     change(current => {
-      const mergedFields = { ...current.fields };
+      // The contact person (CUSTOMER_LIAISON_*) belongs to the customer chosen now, or to nobody.
+      const mergedFields = Object.fromEntries(Object.entries(current.fields).filter(([key]) => !key.startsWith("CUSTOMER_LIAISON_")));
       for (const [key, val] of Object.entries(customer.fields)) {
         // A just-created customer keeps what was typed in the form; otherwise only non-empty values overwrite.
         if (justCreated && mergedFields[key]?.trim()) continue;
@@ -336,12 +338,15 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function createCustomer() {
     const f = content.fields;
     const business = content.partyType === "BUSINESS";
-    const customerForm: CustomerInput = { partyType: business ? "BUSINESS" : "PERSON",
-      name: f.CUSTOMER_CONTACT_NAME || (!business ? f.CUSTOMER_COMPANY : "") || "", phone: f.CUSTOMER_CONTACT_PHONE || "",
-      company: business ? f.CUSTOMER_COMPANY || "" : "", taxCode: business ? f.CUSTOMER_TAX_CODE || "" : "",
-      address: f.CUSTOMER_ADDRESS || "", email: f.CUSTOMER_EMAIL || "" };
+    // A business: the account is the contact person; the company, its representative, phone and email are Bên A.
+    const customerForm: CustomerInput = business ? { partyType: groupCustomer ? "GROUP" : "BUSINESS", groupName: groupCustomer ? groupName : "",
+      name: f.CUSTOMER_LIAISON_NAME || "", phone: f.CUSTOMER_LIAISON_PHONE || "", email: f.CUSTOMER_LIAISON_EMAIL || "", contactTitle: f.CUSTOMER_LIAISON_TITLE || "",
+      company: f.CUSTOMER_COMPANY || "", taxCode: f.CUSTOMER_TAX_CODE || "", address: f.CUSTOMER_ADDRESS || "",
+      representative: f.CUSTOMER_CONTACT_NAME || "", companyPhone: f.CUSTOMER_CONTACT_PHONE || "", companyEmail: f.CUSTOMER_EMAIL || "" }
+      : { partyType: "PERSON", name: f.CUSTOMER_CONTACT_NAME || f.CUSTOMER_COMPANY || "", phone: f.CUSTOMER_CONTACT_PHONE || "",
+        company: "", taxCode: "", address: f.CUSTOMER_ADDRESS || "", email: f.CUSTOMER_EMAIL || "" };
     if (customerBusy) return;
-    if (!customerCreateReady(customerForm)) { setCustomerCreateError(business ? "Điền tên doanh nghiệp, mã số thuế, người đại diện và số điện thoại ở Bên A." : "Điền tên và số điện thoại ở Bên A."); return; }
+    if (!customerCreateReady(customerForm)) { setCustomerCreateError(business ? `Điền ${groupCustomer ? "tên tổng công ty, " : ""}tên công ty, mã số thuế, người đại diện công ty, họ tên và SĐT người liên hệ.` : "Điền tên và số điện thoại ở Bên A."); return; }
     setCustomerBusy(true);
     setCustomerCreateError("");
     try {
@@ -463,13 +468,17 @@ export default function DraftEditor({ id }: { id?: string }) {
       </>}
       {id && record?.canEdit && !!content.customerId && <button type="button" className={ui.secondaryButton} onClick={() => void refillCustomer(false)}><RefreshCw size={16}/>Lấy lại thông tin khách hàng</button>}
       {customerNotice && <p role="status" className={ui.notice}>{customerNotice}</p>}
-      {creatingCustomer ? <Field label="Loại khách hàng"><select className={ui.field} value={content.partyType} onChange={e => {
-        const type = e.target.value; change(c => ({ ...c, partyType: type }));
-      }}><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option></select></Field>
+      {creatingCustomer ? <><Field label="Loại khách hàng"><select className={ui.field} value={groupCustomer ? "GROUP" : content.partyType} onChange={e => {
+        const type = e.target.value; setGroupCustomer(type === "GROUP"); change(c => ({ ...c, partyType: type === "GROUP" ? "BUSINESS" : type }));
+      }}><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option><option value="GROUP">Tổng công ty</option></select></Field>
+        {groupCustomer && <Field label="Tên tổng công ty" required><input className={ui.field} maxLength={500} value={groupName} onChange={e => setGroupName(e.target.value)}/></Field>}</>
         : renewal ? <p>{renewal.customerName}</p> : <PartyEditor key={numberSetup.businessId || "customer-party"} content={content} change={change} useDraftFields={!id}/>}
-      {template.fields.filter(f => f.key.startsWith("CUSTOMER_")).map(partyField)}
+      {content.partyType === "BUSINESS" && <ContactPerson content={content} editing={creatingCustomer} setField={setField}/>}
+      {template.fields.filter(f => f.key.startsWith("CUSTOMER_") && !f.key.startsWith("CUSTOMER_LIAISON_")
+        // The company comes from the Tên công ty dropdown once one is chosen.
+        && !(f.key === "CUSTOMER_COMPANY" && content.partyType === "BUSINESS" && content.customerBusinessId && !creatingCustomer)).map(partyField)}
       {(!id && (creatingCustomer || content.partyType === "BUSINESS")) && [
-        { key: "CUSTOMER_CONTACT_NAME", label: content.partyType === "BUSINESS" ? "Người đại diện" : "Họ và tên" },
+        { key: "CUSTOMER_CONTACT_NAME", label: content.partyType === "BUSINESS" ? "Người đại diện công ty" : "Họ và tên" },
         { key: "CUSTOMER_TAX_CODE", label: "Mã số thuế" }, { key: "CUSTOMER_EMAIL", label: "Email" }
       ].filter(f => !template.fields.some(existing => existing.key === f.key)).map(f => partyField({...f, required:false}))}
       {creatingCustomer && <button type="button" disabled={customerBusy} className={ui.secondaryButton} onClick={createCustomer}>Tạo và chọn khách hàng</button>}
@@ -487,7 +496,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
       {/* Items and prices are only the price table written in the Word text; there is no separate items table to fill. */}
       {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
-        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,previewHost,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
+        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
           onItems: value => {
             if (readOnly) return;
             // No items table in the Word: no items, and none required (the server decides the same when it opens the Word).
@@ -526,13 +535,38 @@ export default function DraftEditor({ id }: { id?: string }) {
         beforeReview={!record.content.officeOrigin && !record.content.directorOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
         : <SigningWorkflowGuide direct={directorDraft || (user.canCheck && !user.canWrite)} director={directorDraft} business={content.partyType === "BUSINESS"}/>}
     </div>
+    {/* A Word draft is edited full width: its PDF is updated and opened from the Word toolbar, no preview pane. */}
+    {inlineWord ? <div className={s.editorBody} style={{display:"block",height:"auto"}}>{editor}<WordDraftPreview downloadOnly content={content} draftId={record?.id} dirty={dirty}/></div> : <>
     <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
     <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
       <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
       {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
       <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
-        {inlineWord && <div ref={setPreviewHost} style={{height:"calc(100% - 80px)",overflow:"auto"}}/>}
-        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview downloadOnly={inlineWord} content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
-      </Panel></PanelGroup></div>
+        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
+      </Panel></PanelGroup></div></>}
   </>;
+}
+
+/** Bên A labels by party: a business names its company and representative; old templates still carry "Tên bên khách hàng". */
+function partyLabel(key: string, business: boolean): string | undefined {
+  const labels: Record<string, [string, string]> = {
+    CUSTOMER_COMPANY: ["Tên công ty", "Tên khách hàng"], CUSTOMER_CONTACT_NAME: ["Người đại diện công ty", "Họ và tên"],
+    CUSTOMER_CONTACT_PHONE: ["SĐT công ty", "Số điện thoại"], CUSTOMER_EMAIL: ["Email công ty", "Email"], CUSTOMER_ADDRESS: ["Địa chỉ công ty", "Địa chỉ"],
+  };
+  return labels[key]?.[business ? 0 : 1];
+}
+
+/** The contact person of a business: works with us, gets the review link and the OTP, never in the contract.
+ * Typed only while quick-creating the customer; otherwise read from the customer account. */
+function ContactPerson({ content, editing, setField }: { content: DraftContent; editing: boolean; setField: (key: string, value: string) => void }) {
+  const f = content.fields;
+  const rows: [string, string, boolean][] = [["CUSTOMER_LIAISON_NAME", "Họ tên", true], ["CUSTOMER_LIAISON_TITLE", "Chức vụ", false],
+    ["CUSTOMER_LIAISON_PHONE", "SĐT (đăng nhập cổng khách hàng)", true], ["CUSTOMER_LIAISON_EMAIL", "Email", false]];
+  if (!editing && !rows.some(([key]) => f[key]?.trim())) return null;
+  return <div className={s.lineItem}><strong>Người liên hệ</strong>
+    <p className={s.muted}>Không ghi vào hợp đồng. Link xem hợp đồng và OTP gửi cho người này.</p>
+    {editing ? rows.map(([key, label, required]) => <Field key={key} label={label} required={required}>
+        <input className={ui.field} maxLength={key.endsWith("EMAIL") ? 255 : 200} value={f[key] ?? ""} onChange={e => setField(key, e.target.value)}/></Field>)
+      : <p>{[f.CUSTOMER_LIAISON_NAME, f.CUSTOMER_LIAISON_TITLE, f.CUSTOMER_LIAISON_PHONE, f.CUSTOMER_LIAISON_EMAIL].filter(v => v?.trim()).join(" · ")}</p>}
+  </div>;
 }

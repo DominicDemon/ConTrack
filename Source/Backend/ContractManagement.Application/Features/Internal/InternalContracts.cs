@@ -80,9 +80,13 @@ public static class EmployeeAdminRules
 }
 public sealed record CustomerLookupResult(CustomerOption Customer, long? BusinessId, string? BusinessName);
 public sealed record CustomerOption(long Id, string Name, string Phone, Dictionary<string, string> Fields, long? BusinessId = null);
-public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address, string? PartyType = null);
-public sealed record BusinessInput(string Name, string TaxCode, string Address, string Representative);
-public sealed record BusinessOption(long Id, string Name, string TaxCode, string Address, string Representative);
+/// <summary>Name, Phone, Email: the customer account, which is the contact person (Người liên hệ) of a business or a group.
+/// Company, TaxCode, Address, Representative, CompanyPhone, CompanyEmail: its first legal entity, the one a contract names.
+/// PartyType PERSON, BUSINESS or GROUP (tổng công ty, whose companies are its legal entities; needs GroupName).</summary>
+public sealed record CustomerInput(string Name, string Phone, string? Email, string? Company, string? TaxCode, string? Address, string? PartyType = null,
+    string? GroupName = null, string? ContactTitle = null, string? Representative = null, string? CompanyPhone = null, string? CompanyEmail = null);
+public sealed record BusinessInput(string Name, string TaxCode, string Address, string Representative, string? Phone = null, string? Email = null);
+public sealed record BusinessOption(long Id, string Name, string TaxCode, string Address, string Representative, string Phone = "", string Email = "");
 public sealed record ProductOption(long Id, string Name, decimal Price, string? Unit = null);
 public sealed record EmployeeOption(long Id, string Name);
 public sealed record DraftSummary(long Id, string Code, string Name, string CustomerName, long EmployeeId, string EmployeeName, DateTime UpdatedAt, int MissingCount,

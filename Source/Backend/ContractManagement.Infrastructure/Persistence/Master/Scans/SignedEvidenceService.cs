@@ -24,7 +24,8 @@ public sealed class SignedEvidenceService(
     Microsoft.Extensions.Options.IOptions<ScanOcrOptions> ocrOptions,
     FileProtectionService protection,
     IOcrStagingStore staging,
-    ScanSimilarity? similarity = null)
+    ScanSimilarity? similarity = null,
+    InternalWordTemplates? words = null)
 {
     public const string EvidenceEntity = "CONTRACT_SIGNED_EVIDENCE";
     private const string DocumentEntity = "CONTRACT_DOCUMENTS";
@@ -430,7 +431,7 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, "Hệ thống đang đọc nội dung bản ký để đối chiếu. Hãy chờ đọc xong rồi xác nhận.");
         }
 
-        var checks = ContentChecks(contract, state, await OwnTaxCodeAsync(contract, cancellationToken));
+        var checks = ContentChecks(contract, state, await PartiesAsync(contract, cancellationToken));
         // A different customer tax code means another legal entity signed: no note makes that paper valid.
         if (checks.Any(check => check.Field == nameof(ScanKeywordType.TaxCode) && check.Result == "Mismatch"))
         {
@@ -1194,13 +1195,13 @@ public sealed class SignedEvidenceService(
                 .Concat(reviews.Values.Select(log => log.ActorId)),
             cancellationToken);
         string Name(long? id) => id is { } value ? people.GetValueOrDefault(value)?.DisplayName ?? $"#{value}" : "";
-        var ownTaxCode = await OwnTaxCodeAsync(contract, cancellationToken);
+        var parties = await PartiesAsync(contract, cancellationToken);
 
         return rows.Select(row =>
         {
             var evidence = row.Evidence;
             var state = KeywordState(jobs.GetValueOrDefault(row.FileId), keywords[row.FileId].ToList(), ocrOptions.Value.KeywordMaxPages);
-            var checks = ContentChecks(contract, state, ownTaxCode);
+            var checks = ContentChecks(contract, state, parties);
             var review = reviews.GetValueOrDefault(evidence.ContractSignedEvidenceId) is { } log
                 ? new EvidenceReviewDto(
                     log.ActionType == AcceptedAction ? "Accepted" : "Rejected",
@@ -1254,24 +1255,60 @@ public sealed class SignedEvidenceService(
     }
 
     /// <summary>Bên B's (our company's) tax code as the contract prints it.</summary>
-    private async Task<string?> OwnTaxCodeAsync(ContractRow contract, CancellationToken cancellationToken)
+    /// <summary>What the contract itself says about both parties, to read the paper against.</summary>
+    /// <param name="OwnTaxCode">Bên B's tax code: left out of the customer's tax codes found on the paper.</param>
+    /// <param name="CustomerPhone">Bên A's phone as printed on the contract (the customer's own phone when none is).</param>
+    /// <param name="OwnPhones">Bên B's phones (and fax) as printed in the contract's Word: every phone in it that is not Bên A's.</param>
+    private sealed record PartyNumbers(string? OwnTaxCode, string? CustomerPhone, IReadOnlyList<string> OwnPhones);
+
+    private async Task<PartyNumbers> PartiesAsync(ContractRow contract, CancellationToken cancellationToken)
     {
-        if (contract.CurrentVersionId is null) return null;
+        if (contract.CurrentVersionId is null) return new(null, contract.Phone, []);
         var snapshot = await db.ContractDynamicValues.AsNoTracking()
             .Where(v => v.ContractDocumentId == contract.DocumentId && v.ContractVersionId == contract.CurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
             .Select(v => v.FieldValue).FirstOrDefaultAsync(cancellationToken);
-        return snapshot is null ? null
-            : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json)?.Fields.GetValueOrDefault("PROVIDER_TAX_CODE");
+        var content = snapshot is null ? null : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json);
+        if (content is null) return new(null, contract.Phone, []);
+        var customerPhone = content.Fields.GetValueOrDefault("CUSTOMER_CONTACT_PHONE") is { Length: > 0 } printed ? printed : contract.Phone;
+        var customer = new[] { customerPhone, contract.Phone }.Select(PhoneDigits).Where(p => p.Length > 0).ToHashSet();
+        var own = new List<string>();
+        if (content.Fields.GetValueOrDefault("PROVIDER_PHONE") is { Length: > 0 } providerPhone) own.Add(providerPhone);
+        // A Word contract prints Bên B's details from the file itself (not from the fields): read its phones there.
+        if (words != null && content.TemplateSnapshot?.WordStorageKey != null)
+        {
+            try
+            {
+                var bytes = await words.ReadWord(content.TemplateSnapshot, cancellationToken);
+                var text = string.Join("\n", InternalWordDocument.Blocks(bytes).Select(block => block.Text));
+                own.AddRange(ContractScanKeywordExtractor.Extract(text).Where(k => k.Type == ScanKeywordType.PhoneNumber).Select(k => k.Value));
+            }
+            catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+            {
+                // Without the file Bên B's phone is simply not compared.
+            }
+        }
+        var ownPhones = own.Where(p => !customer.Contains(PhoneDigits(p))).DistinctBy(PhoneDigits).ToList();
+        return new(content.Fields.GetValueOrDefault("PROVIDER_TAX_CODE"), customerPhone, ownPhones);
+    }
+
+    private static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());
+    /// <summary>A phone's digits, "+84 24 …" written as "024 …", so both spellings compare equal.</summary>
+    private static string PhoneDigits(string? value)
+    {
+        var digits = Digits(value ?? "");
+        return digits.StartsWith("84", StringComparison.Ordinal) && digits.Length >= 11 ? "0" + digits[2..] : digits;
     }
 
     /// <summary>
     /// F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.
     /// The paper carries both parties' tax codes: our own (Bên B) is left out, so the customer's is compared with the customer's.
     /// </summary>
-    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state, string? ownTaxCode = null)
+    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state, PartyNumbers? parties = null)
     {
         var done = state.Status == nameof(ScanKeywordJobStatus.Done);
-        var own = Digits(ownTaxCode ?? "");
+        var own = Digits(parties?.OwnTaxCode ?? "");
+        var ownPhones = (parties?.OwnPhones ?? []).Select(PhoneDigits).ToHashSet();
+        var customerPhone = parties is null ? contract.Phone : parties.CustomerPhone;
         ContentCheckDto Check(ScanKeywordType type, string? expected, Func<string, string> normalise)
         {
             var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value)
@@ -1286,7 +1323,6 @@ public sealed class SignedEvidenceService(
 
         // OCR reads "HĐKT" as "HDKT" too: Đ and D are the same letter here.
         static string Code(string value) => VietnameseText.StripDiacritics(value).Trim().ToUpperInvariant().Replace(" ", "");
-        static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());
         static string Name(string value) =>
             string.Join(' ', VietnameseText.StripDiacritics(value).ToUpperInvariant()
                 .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -1295,10 +1331,28 @@ public sealed class SignedEvidenceService(
         [
             Check(ScanKeywordType.ContractCode, contract.Code, Code),
             Check(ScanKeywordType.TaxCode, contract.TaxCode, Digits),
-            Check(ScanKeywordType.PhoneNumber, contract.Phone, Digits),
+            // The paper prints both parties' phones: each is compared with its own party, never with the other's.
+            PhoneCheck(nameof(ScanKeywordType.PhoneNumber), customerPhone, phone => !ownPhones.Contains(PhoneDigits(phone))),
+            .. ownPhones.Count == 0 ? Array.Empty<ContentCheckDto>()
+                : [PhoneCheck(ProviderPhoneField, string.Join(" / ", parties!.OwnPhones), phone => ownPhones.Contains(PhoneDigits(phone)) || PhoneDigits(phone) != PhoneDigits(customerPhone))],
             Check(ScanKeywordType.CustomerName, contract.CustomerName, Name),
         ];
+
+        ContentCheckDto PhoneCheck(string field, string? expected, Func<string, bool> belongs)
+        {
+            var found = state.Items.Where(item => item.Type == nameof(ScanKeywordType.PhoneNumber)).Select(item => item.Value)
+                .Where(belongs).Distinct().ToList();
+            var wanted = field == ProviderPhoneField ? ownPhones : [PhoneDigits(expected)];
+            var result = !done ? "Pending"
+                : string.IsNullOrWhiteSpace(expected) || found.Count == 0 ? "NotFound"
+                : found.Any(value => wanted.Contains(PhoneDigits(value))) ? "Match"
+                : "Mismatch";
+            return new ContentCheckDto(field, expected, found, result);
+        }
     }
+
+    /// <summary>Bên B's phone check (Bên A's keeps the keyword name PhoneNumber).</summary>
+    public const string ProviderPhoneField = "ProviderPhone";
 
     /// <summary>The paper could not be compared, or something on it differs: the checker writes down why it is still valid.</summary>
     private static bool NeedsNote(ScanKeywordStateDto state, IReadOnlyList<ContentCheckDto> checks) =>

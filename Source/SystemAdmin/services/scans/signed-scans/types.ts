@@ -111,7 +111,8 @@ export type ContentCheckResult = "Match" | "Mismatch" | "NotFound" | "Pending";
 
 /** F18 step 1: what OCR read on the paper against the contract. */
 export interface ContentCheck {
-  field: ScanKeywordType;
+  /** ProviderPhone: Bên B's phone (PhoneNumber is Bên A's). */
+  field: ScanKeywordType | "ProviderPhone";
   expected: string | null;
   found: string[];
   result: ContentCheckResult;

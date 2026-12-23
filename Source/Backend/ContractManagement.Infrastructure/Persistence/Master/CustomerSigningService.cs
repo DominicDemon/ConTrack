@@ -309,8 +309,7 @@ public sealed class CustomerSigningService(
                     FileStorageFileid = file.FileStorageFileid, ContractDocumentFileRole = 1, IsPrimary = true, CreatedDate = now, CreatedEmployeeId = document.EmployeeId };
                 db.ContractDocumentFiles.Add(finalRelation);
                 await db.SaveChangesAsync(ct);
-                db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractDocumentFileId = finalRelation.ContractDocumentFileId,
-                    ContractSignedEvidenceStatus = 1, ContractSignedEvidenceSigndate = DateOnly.FromDateTime(now), UploadedByEmployeeid = document.EmployeeId, UploadedAt = now });
+                // The OTP-signed PDF is not a scan: no signed-evidence record, or the paper screen would wait forever to read it.
                 ReviewData.Audit(db, "CUSTOMER_SIGNED", "CONTRACT_ELECTRONIC_SIGNATURE", signer.ContractElectronicSignatureId, "CUSTOMER", customerId, now);
                 await db.SaveChangesAsync(ct);
                 return signed;

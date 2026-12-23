@@ -57,7 +57,11 @@ const FILTERS: { value: Filter; label: string; steps: Step[] }[] = [
   { value: "all", label: "Tất cả", steps: ["review", "resend", "upload", "accepted", "other"] },
 ];
 
-const inFilter = (filter: Filter, item: ContractListItem) =>
+type Party = "" | ContractListItem["partyType"];
+const PARTY_LABEL: Record<ContractListItem["partyType"], string> = { BUSINESS: "Doanh nghiệp", PERSON: "Cá nhân" };
+
+const inFilter = (filter: Filter, item: ContractListItem, party: Party = "") =>
+  (!party || item.partyType === party) &&
   FILTERS.find((f) => f.value === filter)!.steps.includes(stepOf(item)) &&
   (filter !== "copies" || (!!item.paperCopies && item.paperCopies.sent > 0 && paperOutstanding(item.paperCopies))) &&
   (filter !== "overdue" || (paperDaysLeft(item.paperCopies) ?? 0) < 0);
@@ -100,6 +104,7 @@ export function ContractList() {
   const [state, setState] = useState<{ items: ContractListItem[] | null; error: string | null }>({ items: null, error: null });
   const [filter, setFilter] = useState<Filter>("todo");
   const [search, setSearch] = useState("");
+  const [party, setParty] = useState<Party>("");
 
   useEffect(() => {
     let cancelled = false;
@@ -123,13 +128,14 @@ export function ContractList() {
   );
   const counts = useMemo(() => {
     const result = {} as Record<Filter, number>;
-    for (const f of FILTERS) result[f.value] = sorted.filter((item) => inFilter(f.value, item)).length;
+    for (const f of FILTERS) result[f.value] = sorted.filter((item) => inFilter(f.value, item, party)).length;
     return result;
-  }, [sorted]);
+  }, [sorted, party]);
 
-  const list = useListView(sorted, { search, fields: item => [item.documentCode, item.documentName, item.customerName], filterKey: filter,
-    filter: item => inFilter(filter, item),
-    sorts: { step: item => STEPS[stepOf(item)].order, code: item => item.documentCode, name: item => item.documentName, customer: item => item.customerName, amount: item => item.totalAmount },
+  const list = useListView(sorted, { search, fields: item => [item.documentCode, item.documentName, item.customerName], filterKey: `${filter}|${party}`,
+    filter: item => inFilter(filter, item, party),
+    sorts: { step: item => STEPS[stepOf(item)].order, code: item => item.documentCode, name: item => item.documentName, customer: item => item.customerName,
+      party: item => PARTY_LABEL[item.partyType], amount: item => item.totalAmount },
     initial: { key: "step", dir: "asc" } });
 
   if (state.error) {
@@ -147,7 +153,19 @@ export function ContractList() {
   return (
     <Card className="gap-0 border-border bg-card p-0 shadow-sm">
       <CardContent className="space-y-4 p-4">
+        <div className="flex flex-wrap items-center gap-2">
         <Input type="search" aria-label="Tìm hợp đồng" placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-md" />
+          <select
+            aria-label="Lọc loại khách hàng"
+            className="h-9 rounded-md border bg-transparent px-3 text-sm"
+            value={party}
+            onChange={(event) => setParty(event.target.value as Party)}
+          >
+            <option value="">Cá nhân và doanh nghiệp</option>
+            <option value="BUSINESS">Doanh nghiệp</option>
+            <option value="PERSON">Cá nhân</option>
+          </select>
+        </div>
         <div role="group" aria-label="Lọc theo bước ký giấy" className="flex flex-wrap gap-2">
           {FILTERS.map((f) => {
             const selected = filter === f.value;
@@ -191,6 +209,7 @@ export function ContractList() {
                     <SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
                     <SortHeader label="Tên hợp đồng" column="name" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
                     <SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
+                    <SortHeader label="Loại khách" column="party" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
                     <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-right" firstDir="desc"/>
                     <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-center"/>
                     <TableHead>Bản giấy đã nhận lại</TableHead>
@@ -203,6 +222,7 @@ export function ContractList() {
                       <TableCell className="font-semibold">{item.documentCode ?? "Chưa cấp mã"}</TableCell>
                       <TableCell className="max-w-64 whitespace-normal">{item.documentName}</TableCell>
                       <TableCell className="max-w-64 whitespace-normal">{item.customerName}</TableCell>
+                      <TableCell><StatusBadge tone="neutral">{PARTY_LABEL[item.partyType]}</StatusBadge></TableCell>
                       <TableCell className="text-right font-semibold text-primary tabular-nums">{formatMoney(item.totalAmount)}</TableCell>
                       <TableCell className="text-center">
                         <StepBadge item={item} />
@@ -244,6 +264,7 @@ export function ContractList() {
                       <div>
                         <p className="text-xs text-muted-foreground">Khách hàng</p>
                         <p className="truncate font-medium">{item.customerName}</p>
+                        <p className="text-xs text-muted-foreground">{PARTY_LABEL[item.partyType]}</p>
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Giá trị</p>

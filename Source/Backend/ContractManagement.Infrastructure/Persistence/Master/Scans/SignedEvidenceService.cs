@@ -99,7 +99,7 @@ public sealed class SignedEvidenceService(
                         && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business)))
                 || (from evidence in db.ContractSignedEvidences
                     join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
-                    where documentFile.ContractDocumentId == row.DocumentId
+                    where documentFile.ContractDocumentId == row.DocumentId && documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                     select evidence.ContractSignedEvidenceId).Any())
             .OrderByDescending(row => row.DocumentId).Take(200).ToListAsync(cancellationToken);
         var ids = contracts.Select(row => row.DocumentId).ToList();
@@ -116,8 +116,15 @@ public sealed class SignedEvidenceService(
                 group => ((SignedEvidenceStatus)group.MaxBy(row => row.Evidence.ContractSignedEvidenceId)!
                     .Evidence.ContractSignedEvidenceStatus).ToString());
 
-        // A contract signed (or being signed) online takes no paper copy.
-        return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId)).Select(row =>
+        var businessIds = (await db.ContractDynamicValues.AsNoTracking()
+                .Where(value => ids.Contains(value.ContractDocumentId) && versionIds.Contains(value.ContractVersionId)
+                    && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business))
+                .Select(value => new { value.ContractDocumentId, value.ContractVersionId }).ToListAsync(cancellationToken))
+            .Where(value => contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId))
+            .Select(value => value.ContractDocumentId).ToHashSet();
+
+        // A contract signed (or being signed) online is listed only once its printed copy with the red seal was filed.
+        return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId) || latest.ContainsKey(row.DocumentId)).Select(row =>
         {
             var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
             return new ContractListItemDto(
@@ -130,7 +137,12 @@ public sealed class SignedEvidenceService(
                 version?.ContractVersionVersionNo,
                 version is not null && online.Contains(version.ContractVersionId),
                 latest.GetValueOrDefault(row.DocumentId),
-                row.PaperCopies);
+                row.PaperCopies)
+            {
+                PartyType = businessIds.Contains(row.DocumentId)
+                    ? ContractManagement.Domain.Internal.InternalDraftPolicy.Business
+                    : ContractManagement.Domain.Internal.InternalDraftPolicy.Person,
+            };
         }).ToList();
     }
 
@@ -781,6 +793,7 @@ public sealed class SignedEvidenceService(
                         join waitingFile in db.ContractDocumentFiles on waiting.ContractDocumentFileId equals waitingFile.ContractDocumentFileId
                         where waitingFile.ContractDocumentId == contract.DocumentId
                             && waitingFile.ContractVersionId == versionId
+                            && waitingFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                             && waiting.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
                         select waiting.ContractSignedEvidenceId)
                     .AnyAsync(cancellationToken);
@@ -1065,7 +1078,9 @@ public sealed class SignedEvidenceService(
         IReadOnlyCollection<long>? fileIds = null) =>
         from evidence in db.ContractSignedEvidences.AsNoTracking()
         join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
-        where (documentIds == null || documentIds.Contains(documentFile.ContractDocumentId))
+        // Only scans filed on this screen: older OTP signings also recorded their signed PDF here, never to be read or checked.
+        where documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+            && (documentIds == null || documentIds.Contains(documentFile.ContractDocumentId))
             && (evidenceId == null || evidence.ContractSignedEvidenceId == evidenceId)
             && (fileIds == null || fileIds.Contains(documentFile.FileStorageFileid))
         join file in db.FileStorages on documentFile.FileStorageFileid equals file.FileStorageFileid

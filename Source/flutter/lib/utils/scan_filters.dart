@@ -110,6 +110,12 @@ img.Image _preparePage(ScanPageEdit edit) {
     final w = xs.reduce(math.max).ceil() - x + 1,
         h = ys.reduce(math.max).ceil() - y + 1;
     if (w > 1 && h > 1) {
+      final ratio = frontViewRatio(
+        corners,
+        image.width,
+        image.height,
+        focal35: decoded.exif.exifIfd[0xa405]?.toInt(),
+      );
       if (w < image.width || h < image.height) {
         image = img.copyCrop(image, x: x, y: y, width: w, height: h);
       }
@@ -119,7 +125,12 @@ img.Image _preparePage(ScanPageEdit edit) {
           (ys[i] - y) / (h - 1),
         ],
       ];
-      image = warpToCorners(_limitSide(image, edit.maxSide), local);
+      image = warpToCorners(
+        _limitSide(image, edit.maxSide),
+        local,
+        targetRatio: ratio,
+        maxSide: edit.maxSide,
+      );
     }
   }
   return _limitSide(image, edit.maxSide);

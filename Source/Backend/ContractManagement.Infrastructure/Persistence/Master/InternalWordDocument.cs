@@ -65,7 +65,9 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
     /// A .doc converted by LibreOffice (templates stored before OnlyOffice did it, or files saved there) may keep a paragraph's font,
     /// bold, size… on the paragraph alone and leave a run of it without any of its own: LibreOffice shows that run with the
     /// paragraph's look, Word and OnlyOffice with the document default ("CÔNG TY TN" in Times bold, "HH CÔNG NGHỆ…" in Calibri).
-    /// Such a run is given the paragraph's look, so the file prints as it was written. Files from elsewhere are left alone.
+    /// Such a run is given the paragraph's look, so the file prints as it was written. A run with only part of a look of its own
+    /// (bold, but no font or size) takes the rest from the paragraph. A run with a character style keeps it. Files from elsewhere
+    /// are left alone.
     /// </summary>
     internal static byte[] RestoreParagraphLook(byte[] bytes)
     {
@@ -86,9 +88,14 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
                     if (look.Count == 0) continue;
                     foreach (var run in paragraph.Descendants<Run>().Where(r => ReferenceEquals(r.Ancestors<Paragraph>().FirstOrDefault(), paragraph)))
                     {
-                        if (run.RunProperties is { HasChildren: true } || !run.Elements<Text>().Any()) continue;
+                        if (!run.Elements<Text>().Any() || run.RunProperties?.RunStyle != null) continue;
+                        var own = run.RunProperties?.ChildElements.ToList() ?? [];
+                        var missing = look.Where(e => own.All(o => o.GetType() != e.GetType())).ToList();
+                        if (missing.Count == 0) continue;
                         run.RunProperties?.Remove();
-                        run.PrependChild(new RunProperties(look.Select(e => e.CloneNode(true))));
+                        // The run keeps its own values and gains only what it lacks, in the order the Word schema requires.
+                        run.PrependChild(new RunProperties(own.Concat(missing.Select(e => e.CloneNode(true)))
+                            .OrderBy(e => RunPropertyOrder(e.LocalName)).Select(e => e.CloneNode(true))));
                         changed = true;
                     }
                 }
@@ -97,6 +104,11 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         }
         return changed ? stream.ToArray() : bytes;
     }
+
+    private static readonly string[] RunPropertySequence = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike",
+        "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position",
+        "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath"];
+    private static int RunPropertyOrder(string name) => Array.IndexOf(RunPropertySequence, name) is var i and >= 0 ? i : RunPropertySequence.Length;
 
     public static void Validate(byte[] bytes)
     {

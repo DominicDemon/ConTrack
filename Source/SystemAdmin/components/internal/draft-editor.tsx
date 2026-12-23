@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
-import { completePartyFields, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
+import { completePartyFields, contentForServer, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import { internalStyles as ui } from "./internal-theme";
 import DraftPreview from "./draft-preview";
@@ -109,7 +109,8 @@ export default function DraftEditor({ id }: { id?: string }) {
         });
       } else setContent(draft?.content
         ? { ...draft.content, fields: { ...withTemplateDefaults(draft.content.templateSnapshot), ...draft.content.fields } }
-        : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []) });
+        // Only the Bên B defaults the template has: the server refuses any other key ("Trường nhập không thuộc mẫu").
+        : { ...blank(), templateId: ts[0]?.id ?? "", templateSnapshot: ts[0] ?? null, terms: structuredClone(ts[0]?.terms ?? []), fields: withTemplateDefaults(ts[0]) });
       receipt.current = undefined; setCopiesEdit(null); setDirty(false); dirtyRef.current = false;
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; };
   }, [id, loadAttempt]);
@@ -353,7 +354,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   async function save() { if (!form.current?.reportValidity()) return;
     if (!content.customerId) { setError("Tìm và chọn khách hàng trước khi lưu nháp."); focusIssue("partyType"); return; } setBusy(true); setError(""); setSuccess(""); setConflict(false);
     try { if (receipt.current === null) throw new Error("Cập nhật bản xem trước Word trước khi lưu nháp.");
-      const payload = { content, wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected };
+      const payload = { content: contentForServer(content), wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected };
       const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", payload);
       receipt.current = undefined;
       refilled.current = `${saved.id}:${saved.versionNo}`;

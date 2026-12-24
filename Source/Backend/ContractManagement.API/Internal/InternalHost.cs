@@ -527,7 +527,8 @@ public static class InternalHost
         secured.MapGet("/contract-progress", async ([AsParameters] ProgressFilter filter, HttpContext c, ContractProgressService service, CancellationToken ct) => Results.Ok(await service.List(filter, Current(c), ct)));
         secured.MapGet("/contract-drafts/{id:long}/word/content", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
             var draft = await drafts.Get(id, Current(c), ct);
-            var bytes = await service.ReadWord(draft.Content.TemplateSnapshot!, ct);
+            // Filled as it prints: the stored Word keeps {{…}} for the amounts.
+            var bytes = await service.Render(draft.Content, draft.Content.TemplateSnapshot!, pdf: false, ct);
             return Results.Ok(new { name = draft.Content.Name, blocks = InternalWordDocument.Blocks(bytes, true), sourceToken = "", documentBase64 = "" });
         });
         var wordDrafts = secured.MapGroup("/contract-drafts/{id:long}/word").AddEndpointFilter(async (invocation, next) => {

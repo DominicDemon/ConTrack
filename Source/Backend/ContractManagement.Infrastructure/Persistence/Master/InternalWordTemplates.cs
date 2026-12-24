@@ -316,10 +316,12 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     }
 
     private const string OfficeFingerprint = "onlyoffice";
+    /// <summary>The values worked out from the items table: filled each time the contract is printed, never into the stored Word.</summary>
+    private static readonly HashSet<string> AmountKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "CONTRACT_TOTAL_AMOUNT", "ITEM_LIST", "PAYMENT_SCHEDULE"];
 
     /// <summary>
     /// The draft's Word to open in OnlyOffice: the page's block edits (Bên A, contract number) applied, the items table's
-    /// amounts and totals computed and the draft's values filled in. A value still empty keeps its placeholder for the print.
+    /// amounts and totals computed and the draft's values filled in. An empty value and every amount keep their placeholder for the print.
     /// </summary>
     public WordOfficeDocument OfficeOpen(WordEditorPreview input, TemplateDefinition source, long actor)
     {
@@ -333,7 +335,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var print = PrintValues(input.Content, source);
         // Bên A's lines take the draft's values even where the template wrote sample text instead of {{…}}.
         bytes = InternalWordDetails.FillParty(bytes, print, clearMissing: input.Content.CustomerId > 0);
-        var values = print.Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary();
+        // Amounts keep their placeholder too: prices are typed after this, and a filled amount would never change again.
+        var values = print.Where(p => !string.IsNullOrWhiteSpace(p.Value) && !AmountKeys.Contains(p.Key)).ToDictionary();
         bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
         var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, OfficeFingerprint, extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddHours(8))));
         return new(Convert.ToBase64String(bytes), token, items, input.Content.VatPercent);

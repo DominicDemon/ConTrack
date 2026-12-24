@@ -307,7 +307,8 @@ abstract class SignedScanLabels {
   static const Map<String, String> _checkField = {
     'ContractCode': 'Số hợp đồng',
     'TaxCode': 'Mã số thuế',
-    'PhoneNumber': 'Số điện thoại',
+    'PhoneNumber': 'Số điện thoại Bên A (khách hàng)',
+    'ProviderPhone': 'Số điện thoại Bên B (công ty mình)',
     'CustomerName': 'Tên khách hàng',
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -20,10 +20,36 @@ export const vnToIso = (text: string): string | null => {
   return `${match[3]}-${match[2]}-${match[1]}`;
 };
 
-/** Digits typed in order become dd/mm/yyyy; the slashes are added on the way. */
-const mask = (typed: string) => {
-  const digits = typed.replace(/\D/g, "").slice(0, 8);
-  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join("/");
+/**
+ * Digits typed in order become dd/mm/yyyy, the slashes added on the way. Once a slash is there the day, month and year keep
+ * their own place: fixing one digit of the day never shifts the month and year (re-flowing every digit turned 22/12/2025
+ * into 21/22/025 when a digit of the day was deleted).
+ */
+export const mask = (typed: string) => {
+  const digits = (part: string) => part.replace(/\D/g, "");
+  const parts = typed.split("/");
+  // No slash yet, or a slash between month and year deleted: lay all the digits out again.
+  if (parts.length === 1 || (parts.length === 2 && digits(parts[1]).length > 2)) {
+    const all = digits(typed).slice(0, 8);
+    return [all.slice(0, 2), all.slice(2, 4), all.slice(4, 8)].filter(Boolean).join("/");
+  }
+  let day = digits(parts[0]), month = digits(parts[1]), year = digits(parts.slice(2).join(""));
+  // A digit typed past a full day or month spills into the next part only while that part is still empty.
+  if (day.length > 2 && month === "") { month = day.slice(2); day = day.slice(0, 2); }
+  if (month.length > 2 && year === "") { year = month.slice(2); month = month.slice(0, 2); }
+  day = day.slice(0, 2); month = month.slice(0, 2); year = year.slice(0, 4);
+  return day + "/" + month + (parts.length > 2 || year ? "/" + year : "");
+};
+
+/** Where the caret goes in `text` to stay after the same number of digits as it was in what was typed. */
+const caretAfter = (text: string, digitsBefore: number) => {
+  if (digitsBefore === 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < text.length; i++) if (/\d/.test(text[i]) && ++seen === digitsBefore) {
+    // Past a slash added right after it, so the next digit goes into the next part.
+    return text[i + 1] === "/" && i + 2 === text.length ? i + 2 : i + 1;
+  }
+  return text.length;
 };
 
 /**
@@ -51,6 +77,9 @@ export function DateInput({
 }) {
   const [text, setText] = useState(isoToVn(value));
   const [touched, setTouched] = useState(false);
+  // A Vietnamese keyboard (Telex, VNI, Unikey) types each key as a composition; reformatting the text before it ends makes the
+  // keyboard write the key a second time (2412 came out as 24/11/22), so the slashes wait until it ends.
+  const composing = useRef(false);
 
   // A value set from outside (cleared filter, date read by OCR) is shown; what is being typed is left alone.
   const [seen, setSeen] = useState(value);
@@ -61,7 +90,7 @@ export function DateInput({
 
   const iso = vnToIso(text);
   const problem = !touched || text === "" ? null
-    : iso === null ? "Nhập ngày dạng dd/mm/yyyy."
+    : iso === null ? (/^\d{2}\/\d{2}\/\d{4}$/.test(text) ? "Ngày không có thật: ngày từ 01 đến 31, tháng từ 01 đến 12." : "Nhập đủ ngày dạng dd/mm/yyyy, ví dụ 05/12/2026.")
     : min && iso < min ? `Không trước ${isoToVn(min)}.`
     : max && iso > max ? `Không sau ${isoToVn(max)}.`
     : null;
@@ -78,16 +107,27 @@ export function DateInput({
         disabled={disabled}
         aria-invalid={problem ? true : undefined}
         className={cn("font-mono", className)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={(event) => { composing.current = false; apply(event.currentTarget); }}
         onChange={(event) => {
-          const next = mask(event.target.value);
-          setText(next);
-          const parsed = vnToIso(next);
-          if (next === "") onChange("");
-          else if (parsed && (!min || parsed >= min) && (!max || parsed <= max)) onChange(parsed);
+          if (composing.current || (event.nativeEvent as InputEvent).isComposing) { setText(event.target.value); return; }
+          apply(event.target);
         }}
         onBlur={() => setTouched(true)}
       />
       {problem && <span className="block text-xs text-destructive">{problem}</span>}
     </span>
   );
+
+  function apply(input: HTMLInputElement) {
+    const caret = input.selectionStart ?? input.value.length;
+    const digitsBefore = input.value.slice(0, caret).replace(/\D/g, "").length;
+    const next = mask(input.value);
+    setText(next);
+    // Keeps the caret where the person was typing, not at the end of the field.
+    requestAnimationFrame(() => { if (document.activeElement === input) { const at = caretAfter(next, digitsBefore); input.setSelectionRange(at, at); } });
+    const parsed = vnToIso(next);
+    if (next === "") onChange("");
+    else if (parsed && (!min || parsed >= min) && (!max || parsed <= max)) onChange(parsed);
+  }
 }

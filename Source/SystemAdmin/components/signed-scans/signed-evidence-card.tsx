@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import type { ContentCheck, SignedEvidence } from "@/services/scans/signed-scans";
+import type { ContentCheck, ScanKeywordType, SignedEvidence } from "@/services/scans/signed-scans";
 import { formatDateTime, formatFileSize, formatKeywordValue, formatSignDate, KEYWORD_TYPE_LABELS } from "./format";
 import { AcceptEvidenceDialog, RejectEvidenceDialog } from "./signed-evidence-forms";
 import { EvidenceStatusBadge, StatusBadge } from "./status-badge";
@@ -20,6 +20,15 @@ const CHECK_LABELS: Record<ContentCheck["result"], { label: string; tone: "succe
 };
 
 /** F18 step 1: the contract's own values next to what OCR read on the paper. */
+
+// The paper prints both parties' phones; each is compared with its own party.
+const CHECK_FIELD_LABELS: Record<ContentCheck["field"], string> = {
+  ...KEYWORD_TYPE_LABELS,
+  PhoneNumber: "Số điện thoại Bên A (khách hàng)",
+  ProviderPhone: "Số điện thoại Bên B (công ty mình)",
+};
+const checkKind = (field: ContentCheck["field"]): ScanKeywordType => (field === "ProviderPhone" ? "PhoneNumber" : field);
+
 function ContentChecks({ evidence }: { evidence: SignedEvidence }) {
   const failed = evidence.keywords.status === "Failed";
   return (
@@ -36,19 +45,19 @@ function ContentChecks({ evidence }: { evidence: SignedEvidence }) {
             return (
               <li key={check.field} className="space-y-1 px-3 py-2.5 text-sm">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-medium">{KEYWORD_TYPE_LABELS[check.field]}</span>
+                  <span className="font-medium">{CHECK_FIELD_LABELS[check.field]}</span>
                   <StatusBadge tone={result.tone}>{result.label}</StatusBadge>
                 </div>
                 <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-muted-foreground">
                   <dt>Trên hồ sơ</dt>
                   <dd className="break-words text-foreground tabular-nums">
-                    {check.expected ? formatKeywordValue(check.field, check.expected) : "—"}
+                    {check.expected ? check.expected.split(" / ").map((value) => formatKeywordValue(checkKind(check.field), value)).join(" / ") : "—"}
                   </dd>
                   <dt>Trên bản ký</dt>
                   <dd className="break-words tabular-nums">
                     {check.found.length === 0
                       ? "—"
-                      : check.found.map((value) => formatKeywordValue(check.field, value)).join(" · ")}
+                      : check.found.map((value) => formatKeywordValue(checkKind(check.field), value)).join(" · ")}
                   </dd>
                 </dl>
               </li>

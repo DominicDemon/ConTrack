@@ -1,5 +1,8 @@
+using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Persistence.Master;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.Tests.Infrastructure;
 
@@ -38,5 +41,24 @@ public class BlankContractWordTests
         Assert.DoesNotContain(filled, t => t.Contains("{{CUSTOMER_") && !t.Contains("CONTACT_NAME")); // only the signer line keeps one
         Assert.Contains("Bên B: {{PROVIDER_LEGAL_NAME}}", filled);  // Bên B is left to Fill
         Assert.Contains("{{PROVIDER_ADDRESS}}", filled);
+    }
+
+    [Fact]
+    public async Task OpeningItInOnlyOfficeKeepsTheAmountsOpenUntilThePricesAreTyped()
+    {
+        using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var service = new InternalWordTemplates(db, new InternalTemplateStorage(Path.GetTempPath()), new InternalWordDocument(LiveOnlyOffice.Converter()), new EphemeralDataProtectionProvider());
+        var template = InternalWordTemplates.WithBlankWord(new TemplateDefinition(7, "Mẫu", "v1", true, DraftCompletionPolicy.PartyFields.ToList(), []));
+        var blank = Convert.ToBase64String(await service.ReadWord(template, default));
+        var opened = await service.Extract(new("hop-dong.docx", blank), 5, default);
+        var document = new WordTemplateInput("hop-dong.docx", opened.DocumentBase64, opened.DocumentBase64, "Hợp đồng", 1, opened.Blocks, [], [], opened.SourceToken, ManualContent: true);
+
+        var office = service.OfficeOpen(new(document, new DraftContent { TemplateId = 7 }), template, 5);
+
+        // Filled in here, "0 VND" would stay in the contract whatever is typed in the table afterwards.
+        Assert.Contains(InternalWordDocument.Blocks(Convert.FromBase64String(office.DocumentBase64)), b => b.Text.Contains("{{TOTAL_AMOUNT}} VND"));
+        var draft = new DraftContent { TemplateId = 7, ContractNumber = "DTC-1", VatPercent = 10, Items = [new(null, "Phần mềm", 2, 1_000_000, 0, 0)], Terms = template.Terms.ToList() };
+        var printed = InternalWordDocument.Blocks(await service.Render(draft, template, pdf: false, default)).Select(b => b.Text);
+        Assert.Contains(printed, t => t.Contains("Tổng giá trị hợp đồng (đã gồm VAT): 2.200.000 VND."));
     }
 }

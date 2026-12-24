@@ -214,6 +214,36 @@ public sealed class SignedEvidenceContractsTests
         Assert.Equal("Match", check.Result);
     }
 
+    [Fact]
+    public async Task EachPartysPhoneOnThePaperIsComparedWithThatParty()
+    {
+        await using var db = Seed(snapshot: """{"customerId":"1","customerBusinessId":4,"partyType":"BUSINESS","fields":{"CUSTOMER_CONTACT_PHONE":"0911 259 922","PROVIDER_PHONE":"(+84-24) 3 557 3636"}}""");
+        db.FileStorages.Add(new FileStorage { FileStorageFileid = 7, FileStorageObjectid = 1, FileStorageObjecttype = "CONTRACT_DOCUMENT",
+            FileStorageFiletype = "SIGNED_PAPER", FileStorageFilename = "scan.pdf", FileStorageFilepath = "scan.pdf", FileStorageStoragekey = "scan.pdf",
+            FileStorageContenttype = "application/pdf", FileStorageFilesize = 1, FileStorageSha256 = "x" });
+        db.ContractDocumentFiles.Add(new ContractDocumentFile { ContractDocumentFileId = 7, ContractDocumentId = 1, ContractVersionId = 10,
+            FileStorageFileid = 7, ContractDocumentFileRole = ContractManagement.Domain.Internal.Scans.ContractDocumentFileRoles.SignedPaper });
+        db.ContractSignedEvidences.Add(new ContractSignedEvidence { ContractSignedEvidenceId = 7, ContractDocumentFileId = 7, Rowversion = [1],
+            ContractSignedEvidenceSigndate = new DateOnly(2026, 12, 23), UploadedByEmployeeid = 5,
+            ContractSignedEvidenceStatus = (int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.PendingReview });
+        db.OcrJobs.Add(new OcrJob { OcrJobId = 7, OcrBatchId = 1, FileStorageFileid = 7, PageCount = 1, ScannedAt = DateTime.UtcNow,
+            OcrJobProcessingStatus = ContractManagement.Domain.Internal.Scans.OcrJobStatuses.Success });
+        // Only Bên B's phone could be read on the paper.
+        db.ContractScanKeywords.Add(new ContractScanKeyword { FileStorageFileid = 7, ContractScanKeywordValue = "02435573636", ContractScanKeywordPagenumber = 1,
+            ContractScanKeywordType = (int)ContractManagement.Domain.Internal.Scans.ScanKeywordType.PhoneNumber,
+            ContractScanKeywordSource = (int)ContractManagement.Domain.Internal.Scans.ScanKeywordSource.Ocr, CreatedAt = DateTime.UtcNow });
+        db.SaveChanges();
+
+        var checks = Assert.Single((await Service(db).GetOverviewAsync(1, default)).Evidences).ContentChecks;
+
+        var customer = Assert.Single(checks, c => c.Field == "PhoneNumber");
+        Assert.Equal("0911 259 922", customer.Expected);
+        Assert.Empty(customer.Found);
+        Assert.Equal("NotFound", customer.Result); // not "Mismatch" against Bên B's number
+        var own = Assert.Single(checks, c => c.Field == SignedEvidenceService.ProviderPhoneField);
+        Assert.Equal("Match", own.Result);
+    }
+
     [Theory]
     [InlineData("HDKT")]
     [InlineData("hđkt")]

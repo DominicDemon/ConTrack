@@ -573,17 +573,20 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       </>}/></div> : <p className={styles.empty}>Chọn file Word để mở tài liệu.</p>}
     </div>
   </section>;
-  // Bên A, dates… changed after the Word was filled: refilled by itself while nothing was typed in Word, else offered.
+  // Bên A, dates… changed after the Word was filled. The Word is never refilled while someone types (each refill reopens it and
+  // ONLYOFFICE takes the focus): only when the customer is set (chosen or just created), and otherwise by the Điền dữ liệu button.
   const stale = draftOffice && !!office?.filledFor && office.filledFor !== draftData;
+  const customerId = inline?.content.customerId ?? "";
+  const filledCustomer = useRef(customerId);
   useEffect(() => {
-    if (!stale || busy || wordEdited.current || !extraction) return;
-    // Waits for typing to pause: each refill reopens the document.
-    const timer = setTimeout(() => void openDraftOffice(extraction), 1200);
-    return () => clearTimeout(timer);
+    if (customerId === filledCustomer.current) return;
+    filledCustomer.current = customerId;
+    if (!customerId || !draftOffice || !office || busy || wordEdited.current || !extraction) return;
+    void openDraftOffice(extraction);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stale, busy, draftData]);
+  }, [customerId]);
   function refillDraftOffice() {
-    if (!extraction || !window.confirm("Điền lại thông tin hợp đồng vào văn bản? Những gì đã sửa trong Word sẽ mất.")) return;
+    if (!extraction || (wordEdited.current && !window.confirm("Điền lại thông tin hợp đồng vào văn bản? Những gì đã sửa trong Word sẽ mất."))) return;
     invalidate();
     void openDraftOffice(extraction);
   }
@@ -599,8 +602,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       <Button type="button" variant="outline" disabled={busy || !preview || !previewCurrent} onClick={() => setPreviewOpen(true)}>Xem trước</Button>
       <span className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật."
         : inline ? "Cập nhật bản xem trước trước khi lưu nháp." : extraction ? "Cập nhật bản xem trước để kiểm tra trước khi lưu." : ""}</span>
-      {stale && !busy && wordEdited.current && <><span role="alert" className="text-amber-700">Thông tin hợp đồng đã đổi (Bên A, ngày…) sau khi bạn sửa trong Word.</span>
-        <Button type="button" variant="outline" onClick={refillDraftOffice}>Điền lại dữ liệu</Button></>}
+      {stale && !busy && <Button type="button" onClick={refillDraftOffice}>Điền dữ liệu</Button>}
     </div>
     {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>

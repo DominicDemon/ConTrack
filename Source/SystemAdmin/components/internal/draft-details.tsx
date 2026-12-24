@@ -31,7 +31,7 @@ export function PartyEditor({ content, change, useDraftFields }: Props & {useDra
     if (partyType === "PERSON") {
       try { const customers = await internalApi<CustomerOption[]>(`/customers?search=${encodeURIComponent(content.fields.CUSTOMER_CONTACT_PHONE || "")}`); const customer = customers.find(c => c.id === content.customerId);
         change(c => c.customerId !== content.customerId ? c : ({ ...c, partyType, customerBusinessId: null,
-          fields: { ...Object.fromEntries(Object.entries(c.fields).filter(([k]) => !k.startsWith("CUSTOMER_LIAISON_"))), ...(customer?.fields ?? {}), CUSTOMER_TAX_CODE: "" } }));
+          fields: { ...Object.fromEntries(Object.entries(c.fields).filter(([k]) => !k.startsWith("CUSTOMER_LIAISON_"))), ...(customer?.fields ?? {}) } }));
       } catch(e) { if (currentCustomer.current === content.customerId) setPartyError((e as Error).message); }
     } else change(c => ({ ...c, partyType, customerBusinessId: null, fields: c.fields.CUSTOMER_LIAISON_PHONE ? c.fields : { ...c.fields,
       // The person chosen so far becomes the contact person of the company.

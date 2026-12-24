@@ -60,14 +60,57 @@ public class InternalWordDetailsTests
         Assert.Contains("Bên A: CÔNG TY BA SAO", filled);
         foreach (var value in new[] { "Hà Nội", "0815317158", "0815317159", "Nguyễn Việt Hoàng", "Trưởng phòng", "999", "VCB", "Ông Trần Bên B" })
             Assert.Contains(value, filled);
-        // No fax in the draft: the other company's fax is cleared, the label stays.
+        // No fax in the draft: the other company's fax goes, and so does its label; the phone beside it stays.
         Assert.DoesNotContain("(+84-4) 3 569-0588", filled);
-        Assert.Contains("Fax:", filled);
+        Assert.DoesNotContain("Fax:", filled);
+        Assert.Contains("Điện thoại", filled);
         Assert.DoesNotContain(filled, t => t.Contains("Nguyễn Thành Ý") || t.Contains("Á Châu"));
+
+        // The representative and the title read in bold, whatever the template's cell had.
+        using (var read = new MemoryStream(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: true)))
+        using (var result = WordprocessingDocument.Open(read, false))
+            foreach (var strong in new[] { "Nguyễn Việt Hoàng", "Trưởng phòng" })
+                Assert.NotNull(result.MainDocumentPart!.Document!.Body!.Descendants<Run>().Single(r => r.InnerText == strong).RunProperties?.Bold);
 
         // Without a customer yet, a line the draft has no value for keeps the template's text.
         var kept = InternalWordDocument.Blocks(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: false)).Select(b => b.Text);
         Assert.Contains("(+84-4) 3 569-0588", kept);
+    }
+
+    [Fact]
+    public void AValueTypedIntoAnEmptyCellTakesTheFontOfTheTextBesideIt()
+    {
+        // The template's value cell is empty (no run): the typed value must not fall back to the document default font.
+        RunProperties Times() => new(new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman" }, new FontSize { Val = "26" });
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+            doc.AddMainDocumentPart().Document = new Document(new Body(
+                new Paragraph(new Run(Times(), new Text("Bên A:"))),
+                new Table(new TableRow(new TableCell(new Paragraph(new Run(Times(), new Text("Địa chỉ")))), new TableCell(new Paragraph())))));
+        var filled = InternalWordDetails.FillParty(stream.ToArray(), new Dictionary<string, string> { ["CUSTOMER_ADDRESS"] = "Hà Nội" }, clearMissing: false);
+        using var read = new MemoryStream(filled);
+        using var result = WordprocessingDocument.Open(read, false);
+        var run = result.MainDocumentPart!.Document!.Body!.Descendants<Run>().Single(r => r.InnerText == "Hà Nội");
+        Assert.Equal("Times New Roman", run.RunProperties?.RunFonts?.Ascii?.Value);
+        Assert.Equal("26", run.RunProperties?.FontSize?.Val?.Value);
+    }
+
+    [Fact]
+    public void AnEmptyFaxAtTheEndOfItsRowLeavesTheContract()
+    {
+        // As some templates write it: Điện thoại | number | "Fax: number" in one last cell; the page has already emptied the number.
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+            doc.AddMainDocumentPart().Document = new Document(new Body(new Paragraph(new Run(new Text("Bên A: CÔNG TY BA SAO"))),
+                new Table(new TableRow(new TableCell(new Paragraph(new Run(new Text("Điện thoại")))), new TableCell(new Paragraph(new Run(new Text("0815317159")))),
+                    new TableCell(new Paragraph(new Run(new Text("Fax:"))))))));
+        var values = new Dictionary<string, string> { ["CUSTOMER_CONTACT_PHONE"] = "0815317159" };
+        var cleared = InternalWordDocument.Blocks(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: true)).Select(b => b.Text).ToList();
+        Assert.DoesNotContain("Fax:", cleared);
+        Assert.Contains("0815317159", cleared);
+        values["CUSTOMER_FAX"] = "024 3569 0588";
+        var kept = InternalWordDocument.Blocks(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: true)).Select(b => b.Text).ToList();
+        Assert.Contains("Fax: 024 3569 0588", kept);
     }
 
     private static byte[] Text(params string[] lines)

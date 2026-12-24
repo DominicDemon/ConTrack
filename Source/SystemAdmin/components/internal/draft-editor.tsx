@@ -344,10 +344,13 @@ export default function DraftEditor({ id }: { id?: string }) {
       company: f.CUSTOMER_COMPANY || "", taxCode: f.CUSTOMER_TAX_CODE || "", address: f.CUSTOMER_ADDRESS || "",
       representative: f.CUSTOMER_CONTACT_NAME || "", companyPhone: f.CUSTOMER_CONTACT_PHONE || "", companyEmail: f.CUSTOMER_EMAIL || "",
       representativeTitle: f.CUSTOMER_CONTACT_TITLE || "", fax: f.CUSTOMER_FAX || "", bankAccountNumber: f.CUSTOMER_BANK_ACCOUNT_NUMBER || "", bankName: f.CUSTOMER_BANK_NAME || "" }
-      : { partyType: "PERSON", name: f.CUSTOMER_CONTACT_NAME || f.CUSTOMER_COMPANY || "", phone: f.CUSTOMER_CONTACT_PHONE || "",
-        company: "", taxCode: "", address: f.CUSTOMER_ADDRESS || "", email: f.CUSTOMER_EMAIL || "" };
+      // A person too: the account is the contact person; who the contract names (Bên A) is the holder.
+      : { partyType: "PERSON", name: f.CUSTOMER_LIAISON_NAME || "", phone: f.CUSTOMER_LIAISON_PHONE || "", email: f.CUSTOMER_LIAISON_EMAIL || "",
+        contactTitle: f.CUSTOMER_LIAISON_TITLE || "", company: "", taxCode: f.CUSTOMER_TAX_CODE || "", address: f.CUSTOMER_ADDRESS || "",
+        representative: f.CUSTOMER_CONTACT_NAME || f.CUSTOMER_COMPANY || "", companyPhone: f.CUSTOMER_CONTACT_PHONE || "", companyEmail: f.CUSTOMER_EMAIL || "",
+        bankAccountNumber: f.CUSTOMER_BANK_ACCOUNT_NUMBER || "", bankName: f.CUSTOMER_BANK_NAME || "" };
     if (customerBusy) return;
-    if (!customerCreateReady(customerForm)) { setCustomerCreateError(business ? `Điền ${groupCustomer ? "tên tổng công ty, " : ""}tên công ty, mã số thuế, người đại diện công ty, họ tên và SĐT người liên hệ.` : "Điền tên và số điện thoại ở Bên A."); return; }
+    if (!customerCreateReady(customerForm)) { setCustomerCreateError(business ? `Điền ${groupCustomer ? "tên tổng công ty, " : ""}tên công ty, mã số thuế, người đại diện công ty, họ tên và SĐT người liên hệ.` : "Điền họ và tên người đứng tên ở Bên A, họ tên và SĐT người liên hệ."); return; }
     setCustomerBusy(true);
     setCustomerCreateError("");
     try {
@@ -477,7 +480,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       }}><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option><option value="GROUP">Tổng công ty</option></select></Field>
         {groupCustomer && <Field label="Tên tổng công ty" required><input className={ui.field} maxLength={500} value={groupName} onChange={e => setGroupName(e.target.value)}/></Field>}</>
         : renewal ? <p>{renewal.customerName}</p> : <PartyEditor key={numberSetup.businessId || "customer-party"} content={content} change={change} useDraftFields={!id}/>}
-      {content.partyType === "BUSINESS" && <ContactPerson content={content} editing={creatingCustomer} setField={setField}/>}
+      {content.partyType && <ContactPerson content={content} editing={creatingCustomer} setField={setField}/>}
     </div></section>
     {/* What Bên A of the contract says: the company and its representative (or the person), apart from who we work with. */}
     <section id="customer-party-fields" tabIndex={-1} className={s.section}>
@@ -571,7 +574,7 @@ function partyLabel(key: string, business: boolean): string | undefined {
   return labels[key]?.[business ? 0 : 1];
 }
 
-/** The contact person of a business: works with us, gets the review link and the OTP, never in the contract.
+/** The contact person of a business or a person: works with us, gets the review link and the OTP, never in the contract.
  * Typed only while quick-creating the customer; otherwise read from the customer account. */
 function ContactPerson({ content, editing, setField }: { content: DraftContent; editing: boolean; setField: (key: string, value: string) => void }) {
   const f = content.fields;
@@ -579,7 +582,6 @@ function ContactPerson({ content, editing, setField }: { content: DraftContent; 
     ["CUSTOMER_LIAISON_PHONE", "SĐT (đăng nhập cổng khách hàng)", true], ["CUSTOMER_LIAISON_EMAIL", "Email", false]];
   if (!editing && !rows.some(([key]) => f[key]?.trim())) return null;
   return <div className={s.lineItem}><strong>Người liên hệ</strong>
-    <p className={s.muted}>Không ghi vào hợp đồng. Link xem hợp đồng và OTP gửi cho người này.</p>
     {editing ? rows.map(([key, label, required]) => <Field key={key} label={label} required={required}>
         <input className={ui.field} maxLength={key.endsWith("EMAIL") ? 255 : 200} value={f[key] ?? ""} onChange={e => setField(key, e.target.value)}/></Field>)
       : <p>{[f.CUSTOMER_LIAISON_NAME, f.CUSTOMER_LIAISON_TITLE, f.CUSTOMER_LIAISON_PHONE, f.CUSTOMER_LIAISON_EMAIL].filter(v => v?.trim()).join(" · ")}</p>}

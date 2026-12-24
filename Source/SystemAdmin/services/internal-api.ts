@@ -139,7 +139,9 @@ export function completePartyFields(template: TemplateDefinition): TemplateDefin
 
   return {...template,fields:[...template.fields,...requiredPartyFields.filter(f => !template.fields.some(x => x.key === f.key))]};
 }
-export type CustomerRow = { id: string; name: string; phone: string; email: string | null; address: string | null; taxIdentifier: string | null; active: boolean; businessCount: number; createdAt: string; lastLoginAt: string | null; ownerId: string | null; ownerName: string | null; partyType?: CustomerPartyType | null; groupName?: string | null; contactTitle?: string | null };
+export type CustomerRow = { id: string; name: string; phone: string; email: string | null; address: string | null; taxIdentifier: string | null; active: boolean; businessCount: number; createdAt: string; lastLoginAt: string | null; ownerId: string | null; ownerName: string | null; partyType?: CustomerPartyType | null; groupName?: string | null; contactTitle?: string | null; holder?: PersonHolder | null };
+/** Who a person customer's contracts name as Bên A, apart from the account (the contact person). Empty = the account itself. */
+export type PersonHolder = { name: string | null; phone: string | null; email: string | null; bankAccountNumber: string | null; bankName: string | null };
 export type CustomerOwnerOption = { id: string; name: string };
 export type ProductRow = { id: string; code: string | null; name: string; unit: string | null; categoryId: number | null; categoryName: string | null; price: number | null; description: string | null };
 export type CategoryOption = { id: number; name: string };

@@ -385,14 +385,23 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         return c is null ? null : CustomerProfile(c);
     }
 
-    private static CustomerOption CustomerProfile(Customer c) =>
-        new(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, new()
+    /// <summary>A person as Bên A: the holder the contract names (falling back to the account when none is stored) and, kept apart, the account
+    /// as the contact person (CUSTOMER_LIAISON_*), who gets the review link and the OTP. BusinessProfile overwrites the Bên A part for a company.</summary>
+    private static CustomerOption CustomerProfile(Customer c)
+    {
+        static string Or(string? value, string? fallback) => string.IsNullOrWhiteSpace(value) ? fallback ?? "" : value;
+        var name = Or(c.CustomerHolderName, c.CustomerDisplayName);
+        return new(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, new()
         {
-            ["CUSTOMER_CONTACT_NAME"] = c.CustomerDisplayName, ["CUSTOMER_CONTACT_PHONE"] = c.CustomerPersonalPhone,
-            ["CUSTOMER_COMPANY"] = c.CustomerDisplayName,
-            ["CUSTOMER_ADDRESS"] = c.CustomerAddress ?? "",
-            ["CUSTOMER_EMAIL"] = c.CustomerEmail ?? "", ["CUSTOMER_TAX_CODE"] = ""
+            ["CUSTOMER_CONTACT_NAME"] = name, ["CUSTOMER_COMPANY"] = name,
+            ["CUSTOMER_CONTACT_PHONE"] = Or(c.CustomerHolderPhone, c.CustomerPersonalPhone),
+            ["CUSTOMER_EMAIL"] = Or(c.CustomerHolderEmail, c.CustomerEmail),
+            ["CUSTOMER_ADDRESS"] = c.CustomerAddress ?? "", ["CUSTOMER_TAX_CODE"] = c.CustomerPersonalTaxIdentifier ?? "",
+            ["CUSTOMER_BANK_ACCOUNT_NUMBER"] = c.CustomerHolderBankAccountNumber ?? "", ["CUSTOMER_BANK_NAME"] = c.CustomerHolderBankName ?? "",
+            [ReviewLink.LiaisonName] = c.CustomerDisplayName, [ReviewLink.LiaisonTitle] = c.CustomerContactTitle ?? "",
+            [ReviewLink.LiaisonPhone] = c.CustomerPersonalPhone, [ReviewLink.LiaisonEmail] = c.CustomerEmail ?? ""
         });
+    }
 
     /// <summary>A customer whose companies are a tổng công ty's; its contracts still name one company (party BUSINESS).</summary>
     public const string Group = "GROUP";
@@ -429,8 +438,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (companyPhone.Length > 0 && PhoneNumber.Normalize(companyPhone) is null) throw new ArgumentException("Số điện thoại công ty không hợp lệ.");
         var companyEmail = InternalDraftPolicy.Text(input.CompanyEmail, 255);
         if (companyEmail.Length > 0 && !System.Net.Mail.MailAddress.TryCreate(companyEmail, out _)) throw new ArgumentException("Email công ty không hợp lệ.");
-        if (input.PartyType == InternalDraftPolicy.Person && (company.Length > 0 || tax.Length > 0))
+        if (input.PartyType == InternalDraftPolicy.Person && company.Length > 0)
             throw new ArgumentException("Hồ sơ cá nhân không nhận thông tin pháp nhân khi tạo.");
+        var person = input.PartyType == InternalDraftPolicy.Person;
+        if (person && tax.Length > 0 && !tax.All(char.IsLetterOrDigit)) throw new ArgumentException("Mã số thuế chỉ gồm chữ và số.");
         if (companyLike && (company.Length == 0 || tax.Length == 0))
             throw new ArgumentException("Nhập tên công ty và mã số thuế.");
         if (company.Length > 0 && tax.Length == 0) throw new ArgumentException("Thông tin doanh nghiệp cần mã số thuế.");
@@ -445,7 +456,17 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
                 CustomerOwnerEmployeeId = actor,
                 CustomerPartyType = input.PartyType ?? (company.Length > 0 ? InternalDraftPolicy.Business : InternalDraftPolicy.Person),
                 CustomerGroupName = input.PartyType == Group ? groupName : null,
-                CustomerContactTitle = companyLike ? NullIfEmpty(InternalDraftPolicy.Text(input.ContactTitle, 200)) : null };
+                CustomerContactTitle = companyLike || person ? NullIfEmpty(InternalDraftPolicy.Text(input.ContactTitle, 200)) : null };
+            if (person)
+            {
+                // A person's Bên A apart from the account (the contact person); empty = the contact person is also the holder.
+                customer.CustomerPersonalTaxIdentifier = NullIfEmpty(tax);
+                customer.CustomerHolderName = NullIfEmpty(representative);
+                customer.CustomerHolderPhone = companyPhone.Length == 0 ? null : PhoneNumber.Normalize(companyPhone);
+                customer.CustomerHolderEmail = NullIfEmpty(companyEmail);
+                customer.CustomerHolderBankAccountNumber = NullIfEmpty(InternalDraftPolicy.Text(input.BankAccountNumber, 50));
+                customer.CustomerHolderBankName = NullIfEmpty(InternalDraftPolicy.Text(input.BankName, 500));
+            }
             customer.CustomerPasswordHash = new PasswordHasher<Customer>().HashPassword(customer, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
             db.Customers.Add(customer);
             await db.SaveChangesAsync(ct);

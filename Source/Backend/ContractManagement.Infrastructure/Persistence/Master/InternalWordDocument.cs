@@ -206,6 +206,33 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
         return result;
     }
 
+    /// <summary>Takes out lines the contract has nothing to say on (Bên A's empty fields), by block id: a table row whose other cells are
+    /// empty goes, a field sharing its row with another (Điện thoại | … | Fax: | …) only loses its text, a line outside a table goes.</summary>
+    internal static byte[] DropLines(byte[] bytes, IReadOnlySet<string> ids)
+    {
+        if (ids.Count == 0) return bytes;
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using (var doc = WordprocessingDocument.Open(stream, true))
+        {
+            var chosen = Paragraphs(doc).Where(p => ids.Contains(p.Block.Id)).Select(p => p.Paragraph).ToList();
+            foreach (var row in chosen.Select(p => p.Ancestors<TableRow>().FirstOrDefault()).OfType<TableRow>().Distinct().ToList())
+            {
+                var mine = chosen.Where(p => p.Ancestors<TableRow>().FirstOrDefault() == row).ToList();
+                if (row.Descendants<Paragraph>().Except(mine).All(p => p.InnerText.Trim().Length == 0))
+                {
+                    var table = row.Parent as Table;
+                    row.Remove();
+                    if (table is not null && !table.Elements<TableRow>().Any()) table.Remove();
+                }
+                else foreach (var text in mine.SelectMany(p => p.Descendants<Text>())) text.Text = "";
+            }
+            foreach (var paragraph in chosen.Where(p => p.Parent is not null && !p.Ancestors<TableRow>().Any())) paragraph.Remove();
+        }
+        return stream.ToArray();
+    }
+
     public static List<WordBlock> Blocks(byte[] bytes, bool includeImages = false)
     {
         using var stream = new MemoryStream(bytes);
@@ -972,7 +999,13 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
     {
         if (oldText == newText) return;
         var nodes = TextNodes(paragraph).ToList();
-        if (nodes.Count == 0) { paragraph.Append(new Run(new Text(newText) { Space = SpaceProcessingModeValues.Preserve })); return; }
+        if (nodes.Count == 0)
+        {
+            var run = new Run(new Text(newText) { Space = SpaceProcessingModeValues.Preserve });
+            if (LookFor(paragraph) is { } look) run.PrependChild(look);
+            paragraph.Append(run);
+            return;
+        }
         var prefix = 0;
         while (prefix < oldText.Length && prefix < newText.Length && oldText[prefix] == newText[prefix]) prefix++;
         var suffix = 0;
@@ -996,6 +1029,42 @@ public sealed class InternalWordDocument(OnlyOfficeConverter converter)
             }
             offset = nodeEnd;
         }
+    }
+
+    /// <summary>The look for text typed into an empty paragraph (an empty table cell filled with Bên A's data): the text beside it in the
+    /// same row, else the same table, else the paragraph before, with the paragraph's own mark formatting (bold, size…) on top. Without it
+    /// the new text falls back to the document default font and stands out from the contract.</summary>
+    private static RunProperties? LookFor(Paragraph paragraph)
+    {
+        static RunProperties? FirstLook(IEnumerable<Paragraph> paragraphs) => paragraphs
+            .SelectMany(p => p.Elements<Run>()).Where(r => r.Elements<Text>().Any(t => t.Text.Trim().Length > 0))
+            .Select(r => r.RunProperties).FirstOrDefault(p => p != null);
+        var row = paragraph.Ancestors<TableRow>().FirstOrDefault();
+        var table = paragraph.Ancestors<Table>().FirstOrDefault();
+        // An empty run left in the paragraph keeps its own look; otherwise the neighbours'.
+        var source = paragraph.Elements<Run>().Select(r => r.RunProperties).FirstOrDefault(p => p?.RunFonts != null)
+            ?? (row is null ? null : FirstLook(row.Descendants<Paragraph>()))
+            ?? (table is null ? null : FirstLook(table.Descendants<Paragraph>()))
+            ?? FirstLook(paragraph.ElementsBefore().OfType<Paragraph>().Reverse());
+        var look = (RunProperties?)source?.CloneNode(true) ?? new RunProperties();
+        // Text of its own is never copied from a neighbour: bold, italic and underline come only from this paragraph's mark.
+        foreach (var own in look.Elements().Where(e => e is Bold or BoldComplexScript or Italic or ItalicComplexScript or Underline).ToList()) own.Remove();
+        if (paragraph.ParagraphProperties?.ParagraphMarkRunProperties is { } mark)
+            foreach (var item in mark.Elements().Where(e => e is not Inserted and not Deleted and not MoveFrom and not MoveTo))
+            {
+                foreach (var same in look.Elements().Where(e => e.GetType() == item.GetType()).ToList()) same.Remove();
+                look.Append(item.CloneNode(true));
+            }
+        if (!look.HasChildren) return null;
+        // Keep the schema order of rPr's children, which Word insists on.
+        Type[] order = [typeof(RunStyle), typeof(RunFonts), typeof(Bold), typeof(BoldComplexScript), typeof(Italic), typeof(ItalicComplexScript),
+            typeof(Caps), typeof(SmallCaps), typeof(Strike), typeof(DoubleStrike), typeof(Outline), typeof(Shadow), typeof(Emboss), typeof(Imprint),
+            typeof(NoProof), typeof(SnapToGrid), typeof(Vanish), typeof(WebHidden), typeof(Color), typeof(Spacing), typeof(CharacterScale), typeof(Kern),
+            typeof(Position), typeof(FontSize), typeof(FontSizeComplexScript), typeof(Highlight), typeof(Underline), typeof(TextEffect), typeof(Border),
+            typeof(Shading), typeof(FitText), typeof(VerticalTextAlignment), typeof(RightToLeftText), typeof(ComplexScript), typeof(Emphasis),
+            typeof(Languages), typeof(EastAsianLayout), typeof(SpecVanish)];
+        var sorted = look.Elements().OrderBy(e => Array.IndexOf(order, e.GetType()) is var i && i < 0 ? order.Length : i).Select(e => e.CloneNode(true)).ToList();
+        return new RunProperties(sorted);
     }
 
     internal static byte[] StandardizeContractFont(byte[] bytes, string font = DraftContent.ContractFont)

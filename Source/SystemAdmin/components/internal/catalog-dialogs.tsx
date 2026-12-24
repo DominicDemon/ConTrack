@@ -38,6 +38,8 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
   const [address, setAddress] = useState(customer?.address ?? ""); const [tax, setTax] = useState(customer?.taxIdentifier ?? "");
   const [partyType, setPartyType] = useState<CustomerPartyType>(customer?.partyType ?? (customer?.businessCount ? "BUSINESS" : "PERSON"));
   const [groupName, setGroupName] = useState(customer?.groupName ?? ""); const [contactTitle, setContactTitle] = useState(customer?.contactTitle ?? "");
+  const [holder, setHolder] = useState({ name: customer?.holder?.name ?? "", phone: customer?.holder?.phone ?? "", email: customer?.holder?.email ?? "",
+    bankAccountNumber: customer?.holder?.bankAccountNumber ?? "", bankName: customer?.holder?.bankName ?? "" });
   const [createForm, setCreateForm] = useState(newCustomer);
   const [businesses, setBusinesses] = useState<BusinessOption[] | null>(null);
   const [adding, setAdding] = useState(false); const [addBusy, setAddBusy] = useState(false); const [addError, setAddError] = useState("");
@@ -60,20 +62,29 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
     description={creating ? "Khách dùng số điện thoại này để đăng nhập cổng khách hàng. Có email thì khách nhận thư mời kèm nút đặt mật khẩu." : "Đổi số điện thoại hoặc email thì khách phải xác minh lại ở lần đăng nhập kế tiếp."}
     onSubmit={() => void save(() => creating
       ? internalApi<CustomerRow>(createUrl, "POST", createForm)
-      : internalApi<CustomerRow>(`/crm/customers/${customer.id}`, "PUT", { name, phone, email, address, taxIdentifier: tax, partyType, groupName, contactTitle }))}>
+      : internalApi<CustomerRow>(`/crm/customers/${customer.id}`, "PUT", { name, phone, email, address, taxIdentifier: tax, partyType, groupName, contactTitle, holder: business ? null : holder }))}>
     {creating ? <CustomerCreateFields value={createForm} onChange={setCreateForm} busy={busy}/> : <div className="grid gap-4 sm:grid-cols-2">
       <label className={`${field} sm:col-span-2`}>Loại khách hàng<select className={ui.field} value={partyType} disabled={busy} onChange={e => setPartyType(e.target.value as CustomerPartyType)}>
         {(Object.keys(PARTY_TYPE_LABELS) as CustomerPartyType[]).map(type => <option key={type} value={type}>{PARTY_TYPE_LABELS[type]}</option>)}</select></label>
       {partyType === "GROUP" && <label className={`${field} sm:col-span-2`}>Tên tổng công ty *<Input required maxLength={500} value={groupName} disabled={busy} onChange={e => setGroupName(e.target.value)}/></label>}
-      {business && <p className="text-sm text-muted-foreground sm:col-span-2">Người liên hệ: làm việc trực tiếp với công ty mình, đăng nhập cổng khách hàng, không ghi vào hợp đồng.</p>}
-      <label className={`${field} ${business ? "" : "sm:col-span-2"}`}>{business ? "Họ tên người liên hệ *" : "Tên khách hàng *"}<Input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
-      {business && <label className={field}>Chức vụ<Input maxLength={200} value={contactTitle} disabled={busy} onChange={e => setContactTitle(e.target.value)}/></label>}
-      <label className={field}>Số điện thoại *<Input required type="tel" maxLength={20} value={phone} disabled={busy} placeholder="VD: 0912345678" onChange={e => setPhone(e.target.value)}/></label>
+      <strong className="text-sm sm:col-span-2">Người liên hệ</strong>
+      <label className={field}>Họ tên người liên hệ *<Input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
+      <label className={field}>Chức vụ<Input maxLength={200} value={contactTitle} disabled={busy} onChange={e => setContactTitle(e.target.value)}/></label>
+      <label className={field}>Số điện thoại (đăng nhập) *<Input required type="tel" maxLength={20} value={phone} disabled={busy} placeholder="VD: 0912345678" onChange={e => setPhone(e.target.value)}/></label>
       <label className={field}>Email<Input type="email" maxLength={255} value={email} disabled={busy} onChange={e => setEmail(e.target.value)}/></label>
-      <label className={`${field} sm:col-span-2`}>Địa chỉ<Input maxLength={1000} value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></label>
-      {!business && <label className={field}>Mã số thuế cá nhân<Input maxLength={20} value={tax} disabled={busy} onChange={e => setTax(e.target.value)}/></label>}
+      {business && <label className={`${field} sm:col-span-2`}>Địa chỉ<Input maxLength={1000} value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></label>}
+      {!business && <>
+        <strong className="text-sm sm:col-span-2">Người đứng tên hợp đồng</strong>
+        <label className={`${field} sm:col-span-2`}>Họ và tên người đứng tên<Input maxLength={200} value={holder.name} disabled={busy} onChange={e => setHolder({ ...holder, name: e.target.value })}/></label>
+        <label className={`${field} sm:col-span-2`}>Địa chỉ<Input maxLength={1000} value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></label>
+        <label className={field}>Điện thoại<Input type="tel" maxLength={20} value={holder.phone} disabled={busy} onChange={e => setHolder({ ...holder, phone: e.target.value })}/></label>
+        <label className={field}>Email<Input type="email" maxLength={255} value={holder.email} disabled={busy} onChange={e => setHolder({ ...holder, email: e.target.value })}/></label>
+        <label className={field}>Mã số thuế cá nhân<Input maxLength={20} value={tax} disabled={busy} onChange={e => setTax(e.target.value)}/></label>
+        <label className={field}>Tài khoản số<Input maxLength={50} value={holder.bankAccountNumber} disabled={busy} onChange={e => setHolder({ ...holder, bankAccountNumber: e.target.value })}/></label>
+        <label className={`${field} sm:col-span-2`}>Tại ngân hàng<Input maxLength={500} value={holder.bankName} disabled={busy} onChange={e => setHolder({ ...holder, bankName: e.target.value })}/></label>
+      </>}
     </div>}
-    {!creating && <div className="grid gap-2 text-sm"><strong>{partyType === "GROUP" ? "Công ty con" : "Công ty"}</strong>{businesses === null ? <span className="text-muted-foreground">Đang tải…</span>
+    {!creating && business && <div className="grid gap-2 text-sm"><strong>{partyType === "GROUP" ? "Công ty con" : "Công ty"}</strong>{businesses === null ? <span className="text-muted-foreground">Đang tải…</span>
       : businesses.length === 0 ? <span className="text-muted-foreground">Chưa có công ty.</span>
       : <ul className="grid gap-1">{businesses.map(b => <li key={b.id}>{b.name} <span className="text-muted-foreground">· MST {b.taxCode}{b.representative && ` · Đại diện: ${b.representative}`}</span></li>)}</ul>}
       {business && <Button type="button" variant="outline" className="w-fit" disabled={busy || addBusy} onClick={() => setAdding(v => !v)}>{adding ? "Đóng" : partyType === "GROUP" ? "Thêm công ty con" : "Thêm công ty"}</Button>}

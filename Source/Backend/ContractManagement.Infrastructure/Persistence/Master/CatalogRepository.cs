@@ -18,7 +18,8 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
             .Select(c => new CustomerRow(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail, c.CustomerAddress, c.CustomerPersonalTaxIdentifier,
                 c.CustomerStatus == CustomerActive, db.CustomerBusinesses.Count(b => b.CustomerId == c.CustomerId), c.CreatedAt, c.CustomerLastLoginAt,
                 c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault(),
-                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle))
+                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle,
+                new PersonHolder(c.CustomerHolderName, c.CustomerHolderPhone, c.CustomerHolderEmail, c.CustomerHolderBankAccountNumber, c.CustomerHolderBankName)))
             .ToListAsync(ct);
     }
 
@@ -27,7 +28,8 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
             .Select(c => new CustomerRow(c.CustomerId, c.CustomerDisplayName, c.CustomerPersonalPhone, c.CustomerEmail, c.CustomerAddress, c.CustomerPersonalTaxIdentifier,
                 c.CustomerStatus == CustomerActive, db.CustomerBusinesses.Count(b => b.CustomerId == c.CustomerId), c.CreatedAt, c.CustomerLastLoginAt,
                 c.CustomerOwnerEmployeeId, db.Employees.Where(e => e.EmployeeId == c.CustomerOwnerEmployeeId).Select(e => e.EmployeeDisplayName).FirstOrDefault(),
-                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle))
+                c.CustomerPartyType ?? (db.CustomerBusinesses.Any(b => b.CustomerId == c.CustomerId) ? "BUSINESS" : "PERSON"), c.CustomerGroupName, c.CustomerContactTitle,
+                new PersonHolder(c.CustomerHolderName, c.CustomerHolderPhone, c.CustomerHolderEmail, c.CustomerHolderBankAccountNumber, c.CustomerHolderBankName)))
             .SingleOrDefaultAsync(ct) ?? throw new InternalAppException(404, "Không tìm thấy khách hàng.");
 
     public async Task<CustomerRow> UpdateCustomer(long id, CustomerUpdateInput input, InternalUser actor, CancellationToken ct)
@@ -46,6 +48,10 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
         if (form.PartyType is not null)
         {
             customer.CustomerPartyType = form.PartyType; customer.CustomerGroupName = form.GroupName; customer.CustomerContactTitle = form.ContactTitle;
+            // A person's Bên A apart from the contact person; companies keep theirs in CUSTOMER_BUSINESS.
+            var holder = form.PartyType == "PERSON" ? form.Holder : null;
+            customer.CustomerHolderName = holder?.Name; customer.CustomerHolderPhone = holder?.Phone; customer.CustomerHolderEmail = holder?.Email;
+            customer.CustomerHolderBankAccountNumber = holder?.BankAccountNumber; customer.CustomerHolderBankName = holder?.BankName;
         }
         customer.UpdatedAt = now; customer.UpdatedBy = actor.Id;
         ReviewData.Audit(db, "UPDATE", "CUSTOMER", id, "EMPLOYEE", actor.Id, now);

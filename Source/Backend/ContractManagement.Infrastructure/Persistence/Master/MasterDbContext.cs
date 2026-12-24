@@ -943,6 +943,11 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.CustomerPartyType).HasMaxLength(20).IsUnicode(false).HasColumnName("customer_party_type");
             entity.Property(e => e.CustomerGroupName).HasMaxLength(500).HasColumnName("customer_group_name");
             entity.Property(e => e.CustomerContactTitle).HasMaxLength(200).HasColumnName("customer_contact_title");
+            entity.Property(e => e.CustomerHolderName).HasMaxLength(200).HasColumnName("customer_holder_name");
+            entity.Property(e => e.CustomerHolderPhone).HasMaxLength(20).IsUnicode(false).HasColumnName("customer_holder_phone");
+            entity.Property(e => e.CustomerHolderEmail).HasMaxLength(255).HasColumnName("customer_holder_email");
+            entity.Property(e => e.CustomerHolderBankAccountNumber).HasMaxLength(50).HasColumnName("customer_holder_bank_account_number");
+            entity.Property(e => e.CustomerHolderBankName).HasMaxLength(500).HasColumnName("customer_holder_bank_name");
             entity.Property(e => e.CustomerDisplayName)
                 .HasMaxLength(200)
                 .HasColumnName("customer_display_name");

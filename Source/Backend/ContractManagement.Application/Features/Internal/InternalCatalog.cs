@@ -4,10 +4,12 @@ namespace ContractManagement.Application.Features.Internal;
 
 public sealed record CustomerRow(long Id, string Name, string Phone, string? Email, string? Address, string? TaxIdentifier, bool Active,
     int BusinessCount, DateTime CreatedAt, DateTime? LastLoginAt, long? OwnerId = null, string? OwnerName = null,
-    string? PartyType = null, string? GroupName = null, string? ContactTitle = null);
+    string? PartyType = null, string? GroupName = null, string? ContactTitle = null, PersonHolder? Holder = null);
+/// <summary>Who a person customer's contracts name as Bên A, apart from the account (the contact person). Address and tax code stay on the customer.</summary>
+public sealed record PersonHolder(string? Name, string? Phone, string? Email, string? BankAccountNumber, string? BankName);
 /// <summary>The account is the contact person; PartyType PERSON, BUSINESS or GROUP (tổng công ty, which needs GroupName). Null keeps the stored type.</summary>
 public sealed record CustomerUpdateInput(string? Name, string? Phone, string? Email, string? Address, string? TaxIdentifier,
-    string? PartyType = null, string? GroupName = null, string? ContactTitle = null);
+    string? PartyType = null, string? GroupName = null, string? ContactTitle = null, PersonHolder? Holder = null);
 public sealed record ActiveInput(bool Active);
 public sealed record ProductRow(long Id, string? Code, string Name, string? Unit, int? CategoryId, string? CategoryName, decimal? Price, string? Description);
 public sealed record ProductInput(string? Code, string? Name, string? Unit, int? CategoryId, decimal? Price, string? Description);
@@ -63,7 +65,20 @@ public static class CatalogRules
         var group = Optional(input.GroupName, 500, "Tên tổng công ty");
         if (type == "GROUP" && group is null) throw new ArgumentException("Nhập tên tổng công ty.");
         return new(Required(input.Name, 200, "Tên khách hàng"), phone, email, Optional(input.Address, 1000, "Địa chỉ"), tax,
-            type, type == "GROUP" ? group : null, type is "BUSINESS" or "GROUP" ? Optional(input.ContactTitle, 200, "Chức vụ người liên hệ") : null);
+            type, type == "GROUP" ? group : null, Optional(input.ContactTitle, 200, "Chức vụ người liên hệ"),
+            type == "PERSON" ? Holder(input.Holder) : null);
+    }
+
+    /// <summary>A person customer's Bên A, apart from the contact person. Empty = the contact person is also the holder.</summary>
+    public static PersonHolder? Holder(PersonHolder? input)
+    {
+        if (input is null) return null;
+        var holderPhone = Optional(input.Phone, 20, "Điện thoại người đứng tên");
+        if (holderPhone is not null) holderPhone = PhoneNumber.Normalize(holderPhone) ?? throw new ArgumentException("Điện thoại người đứng tên không hợp lệ.");
+        var holderEmail = Optional(input.Email, 255, "Email người đứng tên")?.ToLowerInvariant();
+        if (holderEmail is not null && !System.Net.Mail.MailAddress.TryCreate(holderEmail, out _)) throw new ArgumentException("Email người đứng tên không hợp lệ.");
+        return new(Optional(input.Name, 200, "Họ tên người đứng tên"), holderPhone, holderEmail,
+            Optional(input.BankAccountNumber, 50, "Tài khoản số"), Optional(input.BankName, 500, "Ngân hàng"));
     }
 
     public static ProductInput Product(ProductInput input)

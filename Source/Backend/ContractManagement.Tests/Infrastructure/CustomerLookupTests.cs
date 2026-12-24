@@ -135,6 +135,26 @@ public sealed class CustomerLookupTests
     }
 
     [Fact]
+    public async Task APersonKeepsTheContactApartFromWhoTheContractNames()
+    {
+        await using var db = Seed();
+        var repo = Repo(db);
+        var created = await repo.CreateCustomer(new CustomerInput("Trần Liên Hệ", "0915550021", "lienhe@x.vn", null, "8012345678", "Hà Nội", "PERSON",
+            ContactTitle: "Con trai", Representative: "Trần Văn Chủ", CompanyPhone: "0915550022", CompanyEmail: "chu@x.vn",
+            BankAccountNumber: "123456", BankName: "VCB"), 1, default);
+        var f = created.Fields;
+        // Bên A is the holder; the account is the contact person, who gets the link and the OTP but never reaches the Word.
+        Assert.Equal(("Trần Văn Chủ", "Trần Văn Chủ", "0915550022", "chu@x.vn", "8012345678", "123456", "VCB"),
+            (f["CUSTOMER_COMPANY"], f["CUSTOMER_CONTACT_NAME"], f["CUSTOMER_CONTACT_PHONE"], f["CUSTOMER_EMAIL"], f["CUSTOMER_TAX_CODE"],
+             f["CUSTOMER_BANK_ACCOUNT_NUMBER"], f["CUSTOMER_BANK_NAME"]));
+        Assert.Equal(("Trần Liên Hệ", "Con trai"), (f[ReviewLink.LiaisonName], f[ReviewLink.LiaisonTitle]));
+        Assert.Equal(("0915550021", "lienhe@x.vn"), (ReviewLink.ContactPhone(f, null), ReviewLink.ContactEmail(f, null)));
+        // An older person without a holder: the contact person is also who the contract names.
+        var plain = await repo.CreateCustomer(new CustomerInput("Ngô Một Mình", "0915550023", null, null, null, "Huế", "PERSON"), 1, default);
+        Assert.Equal(("Ngô Một Mình", "0915550023"), (plain.Fields["CUSTOMER_CONTACT_NAME"], plain.Fields["CUSTOMER_CONTACT_PHONE"]));
+    }
+
+    [Fact]
     public void WithoutAContactPersonTheContractPhoneAndEmailAreUsed()
     {
         var fields = new Dictionary<string, string> { ["CUSTOMER_CONTACT_PHONE"] = "0912000111", ["CUSTOMER_EMAIL"] = "a@x.vn" };

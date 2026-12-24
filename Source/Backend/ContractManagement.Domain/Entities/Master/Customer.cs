@@ -43,6 +43,12 @@ public partial class Customer
     public string? CustomerPartyType { get; set; }
     public string? CustomerGroupName { get; set; }
     public string? CustomerContactTitle { get; set; }
+    /// <summary>A person customer's Bên A (who the contract names); null = the account itself. The account is the contact person.</summary>
+    public string? CustomerHolderName { get; set; }
+    public string? CustomerHolderPhone { get; set; }
+    public string? CustomerHolderEmail { get; set; }
+    public string? CustomerHolderBankAccountNumber { get; set; }
+    public string? CustomerHolderBankName { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

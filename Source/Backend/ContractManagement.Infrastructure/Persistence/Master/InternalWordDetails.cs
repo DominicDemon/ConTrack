@@ -152,25 +152,39 @@ public static class InternalWordDetails
         var blocks = InternalWordDocument.Blocks(document);
         var texts = blocks.ToDictionary(b => b.Id, b => b.Text);
         var changed = false;
+        var drop = new HashSet<string>();
+        // Bên A's representative and title read in bold, as contracts write them.
+        var bold = new Dictionary<string, List<WordTextFormat>>();
+        static bool strong(PartyHit hit) => hit.Key is "CUSTOMER_CONTACT_NAME" or "CUSTOMER_CONTACT_TITLE";
         foreach (var hit in PartyHits(blocks.Where(b => b.Location.StartsWith("Nội dung")).ToList(), []))
         {
             if (!hit.Key.StartsWith("CUSTOMER_", StringComparison.Ordinal)) continue;
             var value = values.TryGetValue(hit.Key, out var given) ? Clean(given) : "";
             if (value.Length == 0 && !clearMissing) continue;
+            // The chosen customer has nothing for this line (no fax, no bank…): the line leaves the contract. "Bên A:" itself stays.
+            if (value.Length == 0 && hit.Key != "CUSTOMER_COMPANY")
+            {
+                drop.Add(hit.Label.Id);
+                foreach (var cell in hit.ValueBlocks.Where(b => b.TableId != null)) drop.Add(cell.Id);
+                continue;
+            }
             if (hit.ValueBlocks.Count > 0)
             {
                 texts[hit.ValueBlocks[0].Id] = value;
                 foreach (var rest in hit.ValueBlocks.Skip(1)) texts[rest.Id] = "";
+                if (strong(hit)) bold[hit.ValueBlocks[0].Id] = [new(0, value.Length, Bold: true)];
             }
             else
             {
                 var colon = hit.Label.Text.IndexOfAny([':', '：']);
                 if (colon < 0) continue;
                 texts[hit.Label.Id] = hit.Label.Text[..(colon + 1)] + (value.Length > 0 ? " " + value : "");
+                if (strong(hit)) bold[hit.Label.Id] = [new(colon + 2, texts[hit.Label.Id].Length, Bold: true)];
             }
             changed = true;
         }
-        return changed ? InternalWordDocument.Edit(document, blocks.Select(b => b with { Text = texts[b.Id] }).ToList()) : document;
+        var edited = changed ? InternalWordDocument.Edit(document, blocks.Select(b => b with { Text = texts[b.Id], Formatting = bold.GetValueOrDefault(b.Id) }).ToList()) : document;
+        return InternalWordDocument.DropLines(edited, drop); // the ids are paragraph positions, unchanged by Edit
     }
 
     /// <summary>A Bên A / Bên B line the contract writes out: its field, its value, the label's block and, when the value sits
@@ -224,8 +238,9 @@ public static class InternalWordDetails
                         .TakeWhile(b => b.Cell == block.Cell + 1);
                 valueBlocks = candidates.ToList();
                 var parts = valueBlocks.Select(b => Clean(b.Text)).ToList();
-                // "Bên A:" followed straight by its table: the name goes after the colon.
-                if (heading.Success && parts.Count == 0) { hits.Add(new PartyHit(key, "", block, [])); continue; }
+                // "Bên A:" followed straight by its table, or a label that ends its row ("Fax:" with the number in the same cell,
+                // now emptied): the value goes after the colon.
+                if ((heading.Success || block.TableId is not null) && parts.Count == 0) { hits.Add(new PartyHit(key, "", block, [])); continue; }
                 if (parts.Count == 0 || parts.Any(t => labelPattern.IsMatch(t) || boundary.IsMatch(t)))
                 {
                     notes.Add($"Kiểm tra vị trí điền thông tin sau “{text}”.");

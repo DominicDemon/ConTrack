@@ -33,7 +33,11 @@ public class BlankContractWordTests
         string After(string label) => filled[filled.IndexOf(label) + 1];
         Assert.Equal("024 3569 0588", After("Fax:"));
         Assert.Equal("VCB", After("Tại ngân hàng"));
-        Assert.Equal("", After("Chức vụ"));                        // no value: the cell stays empty, the label stays
+        // No value: the line leaves Bên A (a shared row only loses that field's label).
+        var benA = filled.Skip(filled.IndexOf("Bên A: CÔNG TY BA SAO")).TakeWhile(t => !t.StartsWith("Bên B")).ToList();
+        Assert.DoesNotContain("Chức vụ", benA);
+        Assert.DoesNotContain("Điện thoại", benA);
+        Assert.DoesNotContain("Email", benA);
         Assert.DoesNotContain(filled, t => t.Contains("{{CUSTOMER_") && !t.Contains("CONTACT_NAME")); // only the signer line keeps one
         Assert.Contains("Bên B: {{PROVIDER_LEGAL_NAME}}", filled);  // Bên B is left to Fill
         Assert.Contains("{{PROVIDER_ADDRESS}}", filled);

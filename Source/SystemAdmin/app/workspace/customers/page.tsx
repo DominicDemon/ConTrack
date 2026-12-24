@@ -9,6 +9,10 @@ import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalApi, dateTime, type CustomerOwnerOption, type CustomerRow } from "@/services/internal-api";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { SortHeader, useListView } from "@/components/internal/list-tools";
+import { PARTY_TYPE_LABELS } from "@/components/internal/customer-create-fields";
+
+/** Rows of an old API had no type: a customer with a company was a business. */
+const partyOf = (r: CustomerRow) => r.partyType ?? (r.businessCount ? "BUSINESS" : "PERSON");
 
 export default function CustomersPage() {
   // Sale: the customers they look after. Hành chính and Ban Giám Đốc (customer.manage.all): every customer and who looks after it.
@@ -23,9 +27,9 @@ export default function CustomersPage() {
       .catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; }; }, [reload]);
   useEffect(() => { if (all) void internalApi<CustomerOwnerOption[]>("/crm/owners").then(setOwners).catch(() => setOwners([])); }, [all]);
-  const list = useListView(rows, { search, fields: r => [r.name, r.phone, r.email, r.address, r.taxIdentifier], filterKey: [status, owner, kind],
+  const list = useListView(rows, { search, fields: r => [r.name, r.phone, r.email, r.address, r.taxIdentifier, r.groupName], filterKey: [status, owner, kind],
     filter: r => (!status || (status === "ACTIVE") === r.active) && (!owner || (owner === "NONE" ? !r.ownerId : r.ownerId === owner))
-      && (!kind || (kind === "BUSINESS") === r.businessCount > 0),
+      && (!kind || kind === partyOf(r)),
     sorts: { name: r => r.name, contact: r => r.phone, business: r => r.businessCount, owner: r => r.ownerName, status: r => r.active, created: r => r.createdAt },
     initial: { key: "created", dir: "desc" } });
   const filtered = !!(search || status || owner || kind);
@@ -54,16 +58,17 @@ export default function CustomersPage() {
     {notice && <p role="status" className={ui.notice} style={{ marginBottom: 16 }}>{notice}</p>}
     <section className={ui.card}><div className={s.toolbar}><input aria-label="Tìm khách hàng" className={ui.field} placeholder="Tìm tên, số điện thoại hoặc email…" value={search} onChange={e => setSearch(e.target.value)}/>
       <select aria-label="Lọc trạng thái" className={ui.field} style={{ maxWidth: 220 }} value={status} onChange={e => setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="ACTIVE">Đang hoạt động</option><option value="LOCKED">Đã khóa</option></select>
-      <select aria-label="Lọc loại khách hàng" className={ui.field} style={{ maxWidth: 220 }} value={kind} onChange={e => setKind(e.target.value)}><option value="">Cá nhân và doanh nghiệp</option><option value="PERSON">Cá nhân</option><option value="BUSINESS">Có pháp nhân</option></select>
+      <select aria-label="Lọc loại khách hàng" className={ui.field} style={{ maxWidth: 220 }} value={kind} onChange={e => setKind(e.target.value)}><option value="">Mọi loại khách hàng</option><option value="PERSON">Cá nhân</option><option value="BUSINESS">Doanh nghiệp</option><option value="GROUP">Tổng công ty</option></select>
       {all && <select aria-label="Lọc người phụ trách" className={ui.field} style={{ maxWidth: 240 }} value={owner} onChange={e => setOwner(e.target.value)}><option value="">Mọi người phụ trách</option><option value="NONE">Chưa giao ai</option>{owners.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}
       <button className={ui.secondaryButton} disabled={busy} onClick={() => { setBusy(true); setError(""); setReload(reload + 1); }} aria-label="Làm mới"><RefreshCw size={16}/></button></div>
       {busy ? <div className={s.empty}>Đang tải danh sách khách hàng…</div> : list.total === 0 ? <div className={s.empty}><Contact size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy khách hàng phù hợp" : "Chưa có khách hàng"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Thêm khách hàng đầu tiên để soạn hợp đồng."}</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Khách hàng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Liên hệ" column="contact" sort={list.sort} onSort={list.sortBy}/>
-          <SortHeader label="Pháp nhân" column="business" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>{all && <SortHeader label="Người phụ trách" column="owner" sort={list.sort} onSort={list.sortBy}/>}
+          <SortHeader label="Loại khách hàng" column="business" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>{all && <SortHeader label="Người phụ trách" column="owner" sort={list.sort} onSort={list.sortBy}/>}
           <SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Ngày tạo" column="created" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong>{r.address && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.address}</div>}</td>
           <td>{r.phone}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.email ?? "Chưa có email"}</div></td>
-          <td>{r.businessCount ? <span className={s.badge}>{r.businessCount} pháp nhân</span> : <span className={s.muted}>Cá nhân</span>}</td>
+          <td>{partyOf(r) === "PERSON" ? <span className={s.muted}>Cá nhân</span> : <><span className={s.badge}>{PARTY_TYPE_LABELS[partyOf(r)]} · {r.businessCount} công ty</span>
+            {r.groupName && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.groupName}</div>}</>}</td>
           {all && <td><select aria-label={`Người phụ trách ${r.name}`} className={ui.field} style={{ minWidth: 170 }} disabled={acting} value={r.ownerId ?? ""} onChange={e => transfer(r, e.target.value)}>
             <option value="">Chưa giao ai</option>{owners.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             {r.ownerId && !owners.some(o => o.id === r.ownerId) && <option value={r.ownerId}>{r.ownerName ?? "Nhân viên khác"}</option>}</select></td>}

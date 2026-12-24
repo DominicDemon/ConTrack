@@ -8,11 +8,15 @@ public sealed record DraftMilestone(string Key, string Title, string TermKey, de
 
 public static class DraftCompletionPolicy
 {
-    public static readonly DraftField[] PartyFields = [new("CUSTOMER_CONTACT_NAME", "Người đại diện khách hàng", true),
-        new("CUSTOMER_COMPANY", "Tên bên khách hàng", true), new("CUSTOMER_CONTACT_PHONE", "SĐT khách hàng", true),
-        new("CUSTOMER_ADDRESS", "Địa chỉ khách hàng", true), new("CUSTOMER_EMAIL", "Email"), new("CUSTOMER_TAX_CODE", "Mã số thuế"),
+    public static readonly DraftField[] PartyFields = [new("CUSTOMER_CONTACT_NAME", "Người đại diện", true),
+        new("CUSTOMER_COMPANY", "Tên công ty", true), new("CUSTOMER_CONTACT_PHONE", "SĐT", true),
+        new("CUSTOMER_ADDRESS", "Địa chỉ", true), new("CUSTOMER_EMAIL", "Email"), new("CUSTOMER_TAX_CODE", "Mã số thuế"),
+        new("CUSTOMER_CONTACT_TITLE", "Chức vụ"), new("CUSTOMER_FAX", "Fax"), new("CUSTOMER_BANK_ACCOUNT_NUMBER", "Tài khoản số"),
+        new("CUSTOMER_BANK_NAME", "Tại ngân hàng"),
         new("PROVIDER_LEGAL_NAME", "Tên pháp lý công ty", true), new("PROVIDER_REPRESENTATIVE_NAME", "Đại diện công ty", true),
-        new("PROVIDER_ADDRESS", "Địa chỉ công ty", true), new("PROVIDER_TAX_CODE", "Mã số thuế công ty", true)];
+        new("PROVIDER_ADDRESS", "Địa chỉ công ty", true), new("PROVIDER_TAX_CODE", "Mã số thuế công ty", true),
+        new("PROVIDER_PHONE", "Điện thoại công ty"), new("PROVIDER_FAX", "Fax công ty"), new("PROVIDER_REPRESENTATIVE_TITLE", "Chức vụ đại diện công ty"),
+        new("PROVIDER_BANK_ACCOUNT_NUMBER", "Tài khoản số công ty"), new("PROVIDER_BANK_NAME", "Ngân hàng công ty")];
     public static readonly string[] ComputedKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "PAYMENT_SCHEDULE", "ITEM_LIST", "CONTRACT_NAME", "EFFECTIVE_DATE", "EXPIRE_DATE", "CONTRACT_NUMBER", "PAYMENT_METHOD"];
     public static TemplateDefinition UpgradeTemplate(TemplateDefinition template) => template with { Fields = template.Fields.Concat(PartyFields.Where(f => template.Fields.All(x => x.Key != f.Key))).ToList() };
     public static void ValidateTemplate(TemplateDefinition template)

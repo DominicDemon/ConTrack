@@ -3,8 +3,11 @@ using ContractManagement.Domain.Internal;
 namespace ContractManagement.Application.Features.Internal;
 
 public sealed record CustomerRow(long Id, string Name, string Phone, string? Email, string? Address, string? TaxIdentifier, bool Active,
-    int BusinessCount, DateTime CreatedAt, DateTime? LastLoginAt, long? OwnerId = null, string? OwnerName = null);
-public sealed record CustomerUpdateInput(string? Name, string? Phone, string? Email, string? Address, string? TaxIdentifier);
+    int BusinessCount, DateTime CreatedAt, DateTime? LastLoginAt, long? OwnerId = null, string? OwnerName = null,
+    string? PartyType = null, string? GroupName = null, string? ContactTitle = null);
+/// <summary>The account is the contact person; PartyType PERSON, BUSINESS or GROUP (tổng công ty, which needs GroupName). Null keeps the stored type.</summary>
+public sealed record CustomerUpdateInput(string? Name, string? Phone, string? Email, string? Address, string? TaxIdentifier,
+    string? PartyType = null, string? GroupName = null, string? ContactTitle = null);
 public sealed record ActiveInput(bool Active);
 public sealed record ProductRow(long Id, string? Code, string Name, string? Unit, int? CategoryId, string? CategoryName, decimal? Price, string? Description);
 public sealed record ProductInput(string? Code, string? Name, string? Unit, int? CategoryId, decimal? Price, string? Description);
@@ -55,7 +58,12 @@ public static class CatalogRules
         if (email is not null && !System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new ArgumentException("Email không hợp lệ.");
         var tax = Optional(input.TaxIdentifier, 20, "Mã số thuế cá nhân");
         if (tax is not null && !tax.All(char.IsLetterOrDigit)) throw new ArgumentException("Mã số thuế chỉ gồm chữ và số.");
-        return new(Required(input.Name, 200, "Tên khách hàng"), phone, email, Optional(input.Address, 1000, "Địa chỉ"), tax);
+        var type = Optional(input.PartyType, 20, "Loại khách hàng")?.ToUpperInvariant();
+        if (type is not (null or "PERSON" or "BUSINESS" or "GROUP")) throw new ArgumentException("Loại khách hàng là Cá nhân, Doanh nghiệp hoặc Tổng công ty.");
+        var group = Optional(input.GroupName, 500, "Tên tổng công ty");
+        if (type == "GROUP" && group is null) throw new ArgumentException("Nhập tên tổng công ty.");
+        return new(Required(input.Name, 200, "Tên khách hàng"), phone, email, Optional(input.Address, 1000, "Địa chỉ"), tax,
+            type, type == "GROUP" ? group : null, type is "BUSINESS" or "GROUP" ? Optional(input.ContactTitle, 200, "Chức vụ người liên hệ") : null);
     }
 
     public static ProductInput Product(ProductInput input)

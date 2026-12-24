@@ -38,6 +38,38 @@ public class InternalWordDetailsTests
         Assert.Empty(result.Milestones); Assert.Null(result.PaymentMode);
     }
 
+    private static Table PartyTable(params string[][] rows) => new(rows.Select(cells =>
+        new TableRow(cells.Select(c => new TableCell(new Paragraph(new Run(new Text(c))))))));
+
+    [Fact]
+    public void FillsBenAsTableWithTheDraftsValuesAndLeavesBenBAlone()
+    {
+        using var stream = new MemoryStream();
+        using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+            doc.AddMainDocumentPart().Document = new Document(new Body(
+                new Paragraph(new Run(new Text("HỢP ĐỒNG"))), new Paragraph(new Run(new Text("Bên A: CÔNG TY MẪU"))),
+                PartyTable(["Địa chỉ", "Số 2, ngõ 200, Vĩnh Hưng"], ["Điện thoại", "(+84-4) 3 557-3636", "Fax:", "(+84-4) 3 569-0588"],
+                    ["Mã số thuế", "0105801335"], ["Đại diện", "Ông Nguyễn Thành Ý"], ["Chức vụ", "Giám đốc"],
+                    ["Tài khoản số", "131986829"], ["Tại ngân hàng", "Ngân hàng TMCP Á Châu"]),
+                new Paragraph(new Run(new Text("Bên B: CÔNG TY DTC"))), PartyTable(["Đại diện", "Ông Trần Bên B"])));
+        var values = new Dictionary<string, string> { ["CUSTOMER_COMPANY"] = "CÔNG TY BA SAO", ["CUSTOMER_ADDRESS"] = "Hà Nội",
+            ["CUSTOMER_CONTACT_PHONE"] = "0815317158", ["CUSTOMER_TAX_CODE"] = "0815317159", ["CUSTOMER_CONTACT_NAME"] = "Nguyễn Việt Hoàng",
+            ["CUSTOMER_CONTACT_TITLE"] = "Trưởng phòng", ["CUSTOMER_BANK_ACCOUNT_NUMBER"] = "999", ["CUSTOMER_BANK_NAME"] = "VCB" };
+
+        var filled = InternalWordDocument.Blocks(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: true)).Select(b => b.Text).ToList();
+        Assert.Contains("Bên A: CÔNG TY BA SAO", filled);
+        foreach (var value in new[] { "Hà Nội", "0815317158", "0815317159", "Nguyễn Việt Hoàng", "Trưởng phòng", "999", "VCB", "Ông Trần Bên B" })
+            Assert.Contains(value, filled);
+        // No fax in the draft: the other company's fax is cleared, the label stays.
+        Assert.DoesNotContain("(+84-4) 3 569-0588", filled);
+        Assert.Contains("Fax:", filled);
+        Assert.DoesNotContain(filled, t => t.Contains("Nguyễn Thành Ý") || t.Contains("Á Châu"));
+
+        // Without a customer yet, a line the draft has no value for keeps the template's text.
+        var kept = InternalWordDocument.Blocks(InternalWordDetails.FillParty(stream.ToArray(), values, clearMissing: false)).Select(b => b.Text);
+        Assert.Contains("(+84-4) 3 569-0588", kept);
+    }
+
     private static byte[] Text(params string[] lines)
     {
         using var stream = new MemoryStream();

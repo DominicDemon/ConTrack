@@ -31,60 +31,7 @@ public static class InternalWordDetails
             }
         var name = names.Count > 0 ? string.Join(" ", names) : fallbackName;
         var notes = new List<string>();
-        const string labels = @"Địa chỉ|Số điện thoại|Điện thoại|Fax|Đại diện|Người đại diện|Chức vụ|Mã số thuế|Email";
-        var labelPattern = new Regex(@"^(" + labels + @")\s*(?:[:：]\s*(.*))?$", RegexOptions.IgnoreCase);
-        var boundary = new Regex(@"^(?:Bên\s*[AB]\s*[:：]|Điều\s*\d|Hai bên|Sau khi|Căn cứ)", RegexOptions.IgnoreCase);
-        var party = "";
-        for (var i = 0; i < blocks.Count; i++)
-        {
-            var block = blocks[i];
-            var text = Clean(block.Text);
-            var heading = Regex.Match(text, @"^Bên\s*([AB])\s*[:：]\s*(.*)$", RegexOptions.IgnoreCase);
-            var label = labelPattern.Match(text);
-            string key, value;
-            if (heading.Success)
-            {
-                party = heading.Groups[1].Value.ToUpperInvariant() == "A" ? "CUSTOMER" : "PROVIDER";
-                key = party == "CUSTOMER" ? "CUSTOMER_COMPANY" : "PROVIDER_LEGAL_NAME";
-                value = heading.Groups[2].Value;
-            }
-            else
-            {
-                if (boundary.IsMatch(text)) party = "";
-                if (party.Length == 0 || !label.Success) continue;
-                value = label.Groups[2].Value;
-                key = label.Groups[1].Value.ToLowerInvariant() switch {
-                    "địa chỉ" => party + "_ADDRESS", "mã số thuế" => party + "_TAX_CODE",
-                    "đại diện" or "người đại diện" => party == "CUSTOMER" ? "CUSTOMER_CONTACT_NAME" : "PROVIDER_REPRESENTATIVE_NAME",
-                    "điện thoại" or "số điện thoại" when party == "CUSTOMER" => "CUSTOMER_CONTACT_PHONE",
-                    "fax" when party == "CUSTOMER" => "CUSTOMER_FAX",
-                    "chức vụ" when party == "CUSTOMER" => "CUSTOMER_CONTACT_TITLE",
-                    "email" when party == "CUSTOMER" => "CUSTOMER_EMAIL", _ => "" };
-            }
-            if (key.Length == 0) continue;
-            if (value.Length == 0)
-            {
-                var next = blocks.Skip(i + 1);
-                var candidates = block.TableId is null
-                    ? next.Take(1).Where(b => b.TableId is null)
-                    : next.TakeWhile(b => b.TableId == block.TableId && b.Row == block.Row)
-                        .SkipWhile(b => b.Cell == block.Cell && Clean(b.Text).Length == 0)
-                        .TakeWhile(b => b.Cell == block.Cell + 1);
-                var parts = candidates.Select(b => Clean(b.Text)).ToList();
-                if (parts.Count == 0 || parts.Any(t => labelPattern.IsMatch(t) || boundary.IsMatch(t)))
-                {
-                    notes.Add($"Kiểm tra vị trí điền thông tin sau “{text}”.");
-                    continue;
-                }
-                value = string.Join(" ", parts).Trim();
-            }
-            if (Regex.IsMatch(value, @"(?:^|\s)(?:Fax|Điện thoại|Chức vụ)\s*[:：]", RegexOptions.IgnoreCase))
-            {
-                notes.Add($"Kiểm tra dòng chứa nhiều trường “{text}”.");
-                continue;
-            }
-            Put(key, value);
-        }
+        foreach (var hit in PartyHits(blocks, notes)) Put(hit.Key, hit.Value);
         var all = string.Join("\n", lines);
         var totals = Regex.Matches(all, @"(?:Tổng giá trị hợp đồng|Tổng giá trị của hợp đồng|Tổng cộng)\s*[:：]?\s*([\d][\d., ]*)", RegexOptions.IgnoreCase)
             .Select(m => Amount(m.Groups[1].Value)).Where(n => n.HasValue).Select(n => n!.Value).Distinct().ToList();
@@ -191,6 +138,109 @@ public static class InternalWordDetails
         if (mode == "PERCENT" && milestones.Sum(m => m.Percent) is var sum && sum != 100)
             notes.Add($"Các đợt thanh toán trong văn bản cộng {sum:0.##}%, cần kiểm tra.");
         return (milestones, mode);
+    }
+
+    /// <summary>
+    /// Bên A written into the Word itself, wherever its party block names a line ("Bên A:", Địa chỉ, Điện thoại, Fax, Mã số thuế,
+    /// Đại diện, Chức vụ, Tài khoản số, Tại ngân hàng, Email): the draft's value replaces the template's sample text, so a
+    /// template needs no {{…}} for them; a line holding its placeholder gets the same value Fill would give. A line read
+    /// unclearly is left as it is (the same lines Extract skips). With clearMissing, a line the draft has no value for is emptied instead of
+    /// keeping another company's sample; otherwise it keeps it. Bên B is never touched.
+    /// </summary>
+    public static byte[] FillParty(byte[] document, IReadOnlyDictionary<string, string> values, bool clearMissing)
+    {
+        var blocks = InternalWordDocument.Blocks(document);
+        var texts = blocks.ToDictionary(b => b.Id, b => b.Text);
+        var changed = false;
+        foreach (var hit in PartyHits(blocks.Where(b => b.Location.StartsWith("Nội dung")).ToList(), []))
+        {
+            if (!hit.Key.StartsWith("CUSTOMER_", StringComparison.Ordinal)) continue;
+            var value = values.TryGetValue(hit.Key, out var given) ? Clean(given) : "";
+            if (value.Length == 0 && !clearMissing) continue;
+            if (hit.ValueBlocks.Count > 0)
+            {
+                texts[hit.ValueBlocks[0].Id] = value;
+                foreach (var rest in hit.ValueBlocks.Skip(1)) texts[rest.Id] = "";
+            }
+            else
+            {
+                var colon = hit.Label.Text.IndexOfAny([':', '：']);
+                if (colon < 0) continue;
+                texts[hit.Label.Id] = hit.Label.Text[..(colon + 1)] + (value.Length > 0 ? " " + value : "");
+            }
+            changed = true;
+        }
+        return changed ? InternalWordDocument.Edit(document, blocks.Select(b => b with { Text = texts[b.Id] }).ToList()) : document;
+    }
+
+    /// <summary>A Bên A / Bên B line the contract writes out: its field, its value, the label's block and, when the value sits
+    /// in the next cell (or the next paragraph), the blocks that hold it.</summary>
+    private sealed record PartyHit(string Key, string Value, WordBlock Label, List<WordBlock> ValueBlocks);
+
+    private static List<PartyHit> PartyHits(List<WordBlock> blocks, List<string> notes)
+    {
+        const string labels = @"Địa chỉ|Số điện thoại|Điện thoại|Fax|Đại diện|Người đại diện|Chức vụ|Mã số thuế|Tài khoản số|Số tài khoản|Tại ngân hàng|Ngân hàng|Email";
+        var labelPattern = new Regex(@"^(" + labels + @")\s*(?:[:：]\s*(.*))?$", RegexOptions.IgnoreCase);
+        var boundary = new Regex(@"^(?:Bên\s*[AB]\s*[:：]|Điều\s*\d|Hai bên|Sau khi|Căn cứ)", RegexOptions.IgnoreCase);
+        var party = "";
+        var hits = new List<PartyHit>();
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            var text = Clean(block.Text);
+            var heading = Regex.Match(text, @"^Bên\s*([AB])\s*[:：]\s*(.*)$", RegexOptions.IgnoreCase);
+            var label = labelPattern.Match(text);
+            string key, value;
+            if (heading.Success)
+            {
+                party = heading.Groups[1].Value.ToUpperInvariant() == "A" ? "CUSTOMER" : "PROVIDER";
+                key = party == "CUSTOMER" ? "CUSTOMER_COMPANY" : "PROVIDER_LEGAL_NAME";
+                value = heading.Groups[2].Value;
+            }
+            else
+            {
+                if (boundary.IsMatch(text)) party = "";
+                if (party.Length == 0 || !label.Success) continue;
+                value = label.Groups[2].Value;
+                key = label.Groups[1].Value.ToLowerInvariant() switch {
+                    "địa chỉ" => party + "_ADDRESS", "mã số thuế" => party + "_TAX_CODE",
+                    "đại diện" or "người đại diện" => party == "CUSTOMER" ? "CUSTOMER_CONTACT_NAME" : "PROVIDER_REPRESENTATIVE_NAME",
+                    "điện thoại" or "số điện thoại" when party == "CUSTOMER" => "CUSTOMER_CONTACT_PHONE",
+                    "fax" when party == "CUSTOMER" => "CUSTOMER_FAX",
+                    "chức vụ" when party == "CUSTOMER" => "CUSTOMER_CONTACT_TITLE",
+                    "tài khoản số" or "số tài khoản" when party == "CUSTOMER" => "CUSTOMER_BANK_ACCOUNT_NUMBER",
+                    "tại ngân hàng" or "ngân hàng" when party == "CUSTOMER" => "CUSTOMER_BANK_NAME",
+                    "email" when party == "CUSTOMER" => "CUSTOMER_EMAIL", _ => "" };
+            }
+            if (key.Length == 0) continue;
+            List<WordBlock> valueBlocks = [];
+            if (value.Length == 0)
+            {
+                var next = blocks.Skip(i + 1);
+                var candidates = block.TableId is null
+                    ? next.Take(1).Where(b => b.TableId is null)
+                    : next.TakeWhile(b => b.TableId == block.TableId && b.Row == block.Row)
+                        .SkipWhile(b => b.Cell == block.Cell && Clean(b.Text).Length == 0)
+                        .TakeWhile(b => b.Cell == block.Cell + 1);
+                valueBlocks = candidates.ToList();
+                var parts = valueBlocks.Select(b => Clean(b.Text)).ToList();
+                // "Bên A:" followed straight by its table: the name goes after the colon.
+                if (heading.Success && parts.Count == 0) { hits.Add(new PartyHit(key, "", block, [])); continue; }
+                if (parts.Count == 0 || parts.Any(t => labelPattern.IsMatch(t) || boundary.IsMatch(t)))
+                {
+                    notes.Add($"Kiểm tra vị trí điền thông tin sau “{text}”.");
+                    continue;
+                }
+                value = string.Join(" ", parts).Trim();
+            }
+            if (Regex.IsMatch(value, @"(?:^|\s)(?:Fax|Điện thoại|Chức vụ)\s*[:：]", RegexOptions.IgnoreCase))
+            {
+                notes.Add($"Kiểm tra dòng chứa nhiều trường “{text}”.");
+                continue;
+            }
+            hits.Add(new PartyHit(key, value, block, valueBlocks));
+        }
+        return hits;
     }
 
     private static string Clean(string value) => Regex.Replace(value, @"\s+", " ").Trim();

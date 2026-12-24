@@ -25,6 +25,14 @@ public partial class CustomerBusiness
 
     public string? CustomerBusinessRepresentativeName { get; set; }
 
+    public string? CustomerBusinessRepresentativeTitle { get; set; }
+
+    public string? CustomerBusinessFax { get; set; }
+
+    public string? CustomerBusinessBankAccountNumber { get; set; }
+
+    public string? CustomerBusinessBankName { get; set; }
+
     public DateOnly? CustomerBusinessOperationStartDate { get; set; }
 
     public DateTime CreatedAt { get; set; }

@@ -47,6 +47,8 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
   const [ready, setReady] = useState(false);
   const callbacks = useRef({ onChange, onError, onReady });
   callbacks.current = { onChange, onError, onReady };
+  /** Ends the focus guard below a moment after the editor is up (it takes the focus then). */
+  const settled = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -60,7 +62,8 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
         if (!active) return;
         if (!window.DocsAPI) throw new Error("Không khởi tạo được ONLYOFFICE Document Editor.");
         editor.current = new window.DocsAPI.DocEditor(id, { ...session.config, token: session.token, width: "100%", height: "100%", events: {
-          onAppReady: () => { setReady(true); callbacks.current.onReady?.(); },
+          onAppReady: () => { setReady(true); settled.current?.(); callbacks.current.onReady?.(); },
+          onDocumentReady: () => settled.current?.(),
           onDocumentStateChange: (event: { data: boolean }) => {
             unsent.current = event.data;
             if (event.data) callbacks.current.onChange(); else { sent.current?.(); sent.current = null; }
@@ -76,6 +79,38 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
     })();
     return () => { active = false; editor.current?.destroyEditor(); editor.current = null; };
   }, [id, fileName, base64, spreadsheet, readOnly, customerMode]);
+
+  // ONLYOFFICE takes the focus when a document opens, and the browser scrolls to it: a draft refilled while
+  // someone types Bên A (or reads elsewhere) jumped to the Word. Until a while after it opens, a scroll made
+  // while the focus sits in its frame is undone and the focus goes back where it was; the person's own
+  // scrolling elsewhere is followed. Someone already working in the editor is left alone.
+  useEffect(() => {
+    const box = document.getElementById(id)?.parentElement;
+    if (!box) return;
+    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    if (before && box.contains(before)) return;
+    const scrollers = (): (HTMLElement | Window)[] => {
+      const list: (HTMLElement | Window)[] = [window];
+      for (let el = box.parentElement; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight) list.push(el);
+      return list;
+    };
+    const where = (el: HTMLElement | Window) => el instanceof Window ? [el.scrollX, el.scrollY] : [el.scrollLeft, el.scrollTop];
+    let saved = scrollers().map(el => [el, ...where(el)] as const);
+    const stolen = () => !!document.activeElement && box.contains(document.activeElement);
+    const onScroll = () => {
+      if (!stolen()) { saved = scrollers().map(el => [el, ...where(el)] as const); return; }
+      for (const [el, x, y] of saved) el.scrollTo(x, y);
+      before?.focus({ preventScroll: true });
+    };
+    const onBlur = () => setTimeout(() => { if (stolen()) onScroll(); }, 0);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("blur", onBlur);
+    const stop = () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("blur", onBlur); };
+    // Until 2 s after the editor and its document are ready (each pushes it back), at most 30 s.
+    let timer = setTimeout(stop, 30000);
+    settled.current = () => { clearTimeout(timer); timer = setTimeout(stop, 2000); };
+    return () => { clearTimeout(timer); stop(); settled.current = null; };
+  }, [id, fileName, base64]);
 
   const getEditedFile = useCallback(async (format: "docx" | "xlsx") => {
     const activeEditor = editor.current;

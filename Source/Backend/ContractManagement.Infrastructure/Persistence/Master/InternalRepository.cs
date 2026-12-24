@@ -71,7 +71,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         (configuration?["LocalTesting:SupportUsers"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Contains(username, StringComparer.OrdinalIgnoreCase);
 
-    public Task<List<TemplateDefinition>> Templates(CancellationToken ct) => TemplateLibrary(false, ct);
+    /// <summary>The templates a new draft can start from. One without a Word of its own (a term template, the SQL demo) opens
+    /// the blank contract in OnlyOffice like any Word template; drafts already made from it keep their own snapshot.</summary>
+    public async Task<List<TemplateDefinition>> Templates(CancellationToken ct) => (await TemplateLibrary(false, ct))
+        .Select(t => t.WordStorageKey is null ? InternalWordTemplates.WithBlankWord(t) with { PrintFormat = ContractFormatSettings.ForWord(null) } : t).ToList();
     public Task<List<TemplateDefinition>> TemplateLibrary(bool allTypes, CancellationToken ct) => TemplateLibrary(allTypes, ct, null);
 
     internal async Task<List<TemplateDefinition>> TemplateLibrary(bool allTypes, CancellationToken ct, long? editorTemplateId)
@@ -346,11 +349,19 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             : !string.IsNullOrWhiteSpace(b.CustomerBusinessHeadOfficeAddress)
                 ? b.CustomerBusinessHeadOfficeAddress
                 : (customer.CustomerAddress ?? "");
-        contact.Fields["CUSTOMER_CONTACT_NAME"] = !string.IsNullOrWhiteSpace(b.CustomerBusinessRepresentativeName)
-            ? b.CustomerBusinessRepresentativeName
-            : customer.CustomerDisplayName;
-        contact.Fields["CUSTOMER_CONTACT_PHONE"] = b.CustomerBusinessPhone ?? customer.CustomerPersonalPhone;
-        contact.Fields["CUSTOMER_EMAIL"] = b.CustomerBusinessEmail ?? customer.CustomerEmail ?? "";
+        // Bên A names the company and its representative; the account is the contact person, kept apart (CUSTOMER_LIAISON_*):
+        // no template has those keys, so they never reach the Word, yet the review link and OTP go to them (ReviewLink).
+        contact.Fields["CUSTOMER_CONTACT_NAME"] = b.CustomerBusinessRepresentativeName ?? "";
+        contact.Fields["CUSTOMER_CONTACT_PHONE"] = b.CustomerBusinessPhone ?? "";
+        contact.Fields["CUSTOMER_EMAIL"] = b.CustomerBusinessEmail ?? "";
+        contact.Fields["CUSTOMER_CONTACT_TITLE"] = b.CustomerBusinessRepresentativeTitle ?? "";
+        contact.Fields["CUSTOMER_FAX"] = b.CustomerBusinessFax ?? "";
+        contact.Fields["CUSTOMER_BANK_ACCOUNT_NUMBER"] = b.CustomerBusinessBankAccountNumber ?? "";
+        contact.Fields["CUSTOMER_BANK_NAME"] = b.CustomerBusinessBankName ?? "";
+        contact.Fields[ReviewLink.LiaisonName] = customer.CustomerDisplayName;
+        contact.Fields[ReviewLink.LiaisonTitle] = customer.CustomerContactTitle ?? "";
+        contact.Fields[ReviewLink.LiaisonPhone] = customer.CustomerPersonalPhone;
+        contact.Fields[ReviewLink.LiaisonEmail] = customer.CustomerEmail ?? "";
         contact.Fields["CUSTOMER_TAX_CODE"] = b.CustomerBusinessCompanyTaxIdentifier;
         return new CustomerLookupResult(contact, b.CustomerBusinessId, b.CustomerBusinessLegalName);
     }
@@ -383,6 +394,21 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             ["CUSTOMER_EMAIL"] = c.CustomerEmail ?? "", ["CUSTOMER_TAX_CODE"] = ""
         });
 
+    /// <summary>A customer whose companies are a tổng công ty's; its contracts still name one company (party BUSINESS).</summary>
+    public const string Group = "GROUP";
+    private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
+    /// <summary>The rest of a company's Bên A block: the representative's title, fax and bank account. All optional.</summary>
+    private static void SetCompanyExtras(CustomerBusiness b, string? title, string? fax, string? account, string? bank)
+    {
+        b.CustomerBusinessRepresentativeTitle = NullIfEmpty(InternalDraftPolicy.Text(title, 200));
+        b.CustomerBusinessFax = NullIfEmpty(InternalDraftPolicy.Text(fax, 50));
+        b.CustomerBusinessBankAccountNumber = NullIfEmpty(InternalDraftPolicy.Text(account, 50));
+        b.CustomerBusinessBankName = NullIfEmpty(InternalDraftPolicy.Text(bank, 500));
+    }
+    private static BusinessOption Option(CustomerBusiness b) => new(b.CustomerBusinessId, b.CustomerBusinessLegalName, b.CustomerBusinessCompanyTaxIdentifier,
+        b.CustomerBusinessOfficeAddress ?? "", b.CustomerBusinessRepresentativeName ?? "", b.CustomerBusinessPhone ?? "", b.CustomerBusinessEmail ?? "",
+        b.CustomerBusinessRepresentativeTitle ?? "", b.CustomerBusinessFax ?? "", b.CustomerBusinessBankAccountNumber ?? "", b.CustomerBusinessBankName ?? "");
+
     public async Task<CustomerOption> CreateCustomer(CustomerInput input, long actor, CancellationToken ct)
     {
         var name = InternalDraftPolicy.Text(input.Name, 200);
@@ -392,12 +418,21 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         if (email.Length > 0 && !System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new ArgumentException("Email không hợp lệ.");
         var company = InternalDraftPolicy.Text(input.Company, 1000);
         var tax = InternalDraftPolicy.Text(input.TaxCode, 20);
-        if (input.PartyType is not (null or InternalDraftPolicy.Person or InternalDraftPolicy.Business))
-            throw new ArgumentException("Chọn loại khách hàng: Cá nhân hoặc Doanh nghiệp.");
+        if (input.PartyType is not (null or InternalDraftPolicy.Person or InternalDraftPolicy.Business or Group))
+            throw new ArgumentException("Chọn loại khách hàng: Cá nhân, Doanh nghiệp hoặc Tổng công ty.");
+        var companyLike = input.PartyType is InternalDraftPolicy.Business or Group;
+        var groupName = InternalDraftPolicy.Text(input.GroupName, 500);
+        if (input.PartyType == Group && groupName.Length == 0) throw new ArgumentException("Nhập tên tổng công ty.");
+        var representative = InternalDraftPolicy.Text(input.Representative, 200);
+        if (companyLike && representative.Length == 0) throw new ArgumentException("Nhập người đại diện công ty.");
+        var companyPhone = InternalDraftPolicy.Text(input.CompanyPhone, 20);
+        if (companyPhone.Length > 0 && PhoneNumber.Normalize(companyPhone) is null) throw new ArgumentException("Số điện thoại công ty không hợp lệ.");
+        var companyEmail = InternalDraftPolicy.Text(input.CompanyEmail, 255);
+        if (companyEmail.Length > 0 && !System.Net.Mail.MailAddress.TryCreate(companyEmail, out _)) throw new ArgumentException("Email công ty không hợp lệ.");
         if (input.PartyType == InternalDraftPolicy.Person && (company.Length > 0 || tax.Length > 0))
             throw new ArgumentException("Hồ sơ cá nhân không nhận thông tin pháp nhân khi tạo.");
-        if (input.PartyType == InternalDraftPolicy.Business && (company.Length == 0 || tax.Length == 0))
-            throw new ArgumentException("Nhập tên pháp lý và mã số thuế doanh nghiệp.");
+        if (companyLike && (company.Length == 0 || tax.Length == 0))
+            throw new ArgumentException("Nhập tên công ty và mã số thuế.");
         if (company.Length > 0 && tax.Length == 0) throw new ArgumentException("Thông tin doanh nghiệp cần mã số thuế.");
         if (await db.Customers.AnyAsync(c => c.CustomerPersonalPhone == phone || c.CustomerDisplayName == name || (email != "" && c.CustomerEmail == email), ct))
             throw new InternalAppException(409, "Khách hàng đã có trong hệ thống (trùng tên, SĐT hoặc email). Không thấy trong danh sách của bạn thì liên hệ Phòng Hành Chính - Pháp Chế để được chuyển khách.");
@@ -407,7 +442,10 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var customer = new Customer { CustomerDisplayName = name, CustomerPersonalPhone = phone, CustomerEmail = email.Length == 0 ? null : email,
                 CustomerAddress = InternalDraftPolicy.Text(input.Address, 1000), CustomerStatus = 1, CreatedAt = DateTime.UtcNow, CreatedBy = actor,
-                CustomerOwnerEmployeeId = actor };
+                CustomerOwnerEmployeeId = actor,
+                CustomerPartyType = input.PartyType ?? (company.Length > 0 ? InternalDraftPolicy.Business : InternalDraftPolicy.Person),
+                CustomerGroupName = input.PartyType == Group ? groupName : null,
+                CustomerContactTitle = companyLike ? NullIfEmpty(InternalDraftPolicy.Text(input.ContactTitle, 200)) : null };
             customer.CustomerPasswordHash = new PasswordHasher<Customer>().HashPassword(customer, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
             db.Customers.Add(customer);
             await db.SaveChangesAsync(ct);
@@ -416,14 +454,17 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
             {
                 business = new CustomerBusiness { CustomerId = customer.CustomerId,
                     CustomerBusinessLegalName = company, CustomerBusinessCompanyTaxIdentifier = tax, CustomerBusinessOfficeAddress = customer.CustomerAddress,
-                    CustomerBusinessRepresentativeName = input.PartyType == InternalDraftPolicy.Business ? name : null,
+                    CustomerBusinessRepresentativeName = companyLike ? representative : null,
+                    CustomerBusinessPhone = companyLike ? PhoneNumber.Normalize(companyPhone) : null,
+                    CustomerBusinessEmail = companyLike ? NullIfEmpty(companyEmail) : null,
                     CreatedAt = DateTime.UtcNow, CreatedBy = actor };
+                if (companyLike) SetCompanyExtras(business, input.RepresentativeTitle, input.Fax, input.BankAccountNumber, input.BankName);
                 db.CustomerBusinesses.Add(business);
             }
             db.AuditLogs.Add(new AuditLog { ActionType = "CREATE", EntityName = "CUSTOMER", EntityId = customer.CustomerId.ToString(), ActorType = "EMPLOYEE", ActorId = actor, CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return input.PartyType == InternalDraftPolicy.Business && business is not null
+            return companyLike && business is not null
                 ? BusinessProfile(customer, business).Customer with { BusinessId = business.CustomerBusinessId }
                 : CustomerProfile(customer);
         });
@@ -433,23 +474,27 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         .Select(p => new ProductOption(p.ProductId, p.ProductName, p.ProductSuggestedPrice ?? 0, p.ProductUnitname)).ToListAsync(ct);
     public Task<List<BusinessOption>> Businesses(long customerId, CancellationToken ct) => db.CustomerBusinesses.AsNoTracking()
         .Where(b => b.CustomerId == customerId).OrderBy(b => b.CustomerBusinessLegalName)
-        .Select(b => new BusinessOption(b.CustomerBusinessId, b.CustomerBusinessLegalName, b.CustomerBusinessCompanyTaxIdentifier,
-            b.CustomerBusinessOfficeAddress ?? "", b.CustomerBusinessRepresentativeName ?? "")).ToListAsync(ct);
+        .Select(b => Option(b)).ToListAsync(ct);
     public async Task<BusinessOption> CreateBusiness(long customerId, BusinessInput input, long actor, CancellationToken ct)
     {
         if (!await db.Customers.AnyAsync(c => c.CustomerId == customerId && c.CustomerStatus == 1, ct)) throw new ArgumentException("Khách hàng không tồn tại.");
         var name = InternalDraftPolicy.Text(input.Name, 1000); var tax = InternalDraftPolicy.Text(input.TaxCode, 20);
         var address = InternalDraftPolicy.Text(input.Address, 1000); var representative = InternalDraftPolicy.Text(input.Representative, 200);
         if (name.Length == 0 || tax.Length == 0 || address.Length == 0 || representative.Length == 0) throw new ArgumentException("Nhập đủ tên pháp lý, mã số thuế, địa chỉ và đại diện.");
+        var phone = InternalDraftPolicy.Text(input.Phone, 20); var email = InternalDraftPolicy.Text(input.Email, 255);
+        if (phone.Length > 0 && PhoneNumber.Normalize(phone) is null) throw new ArgumentException("Số điện thoại công ty không hợp lệ.");
+        if (email.Length > 0 && !System.Net.Mail.MailAddress.TryCreate(email, out _)) throw new ArgumentException("Email công ty không hợp lệ.");
         if (await db.CustomerBusinesses.AnyAsync(b => b.CustomerId == customerId && b.CustomerBusinessCompanyTaxIdentifier == tax, ct)) throw new InternalAppException(409, "Pháp nhân đã tồn tại; chọn trong danh sách.");
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () => {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var b = new CustomerBusiness { CustomerId = customerId, CustomerBusinessLegalName = name, CustomerBusinessCompanyTaxIdentifier = tax,
-                CustomerBusinessOfficeAddress = address, CustomerBusinessRepresentativeName = representative, CreatedAt = DateTime.UtcNow, CreatedBy = actor };
+                CustomerBusinessOfficeAddress = address, CustomerBusinessRepresentativeName = representative, CreatedAt = DateTime.UtcNow, CreatedBy = actor,
+                CustomerBusinessPhone = phone.Length > 0 ? PhoneNumber.Normalize(phone) : null, CustomerBusinessEmail = email.Length > 0 ? email : null };
+            SetCompanyExtras(b, input.RepresentativeTitle, input.Fax, input.BankAccountNumber, input.BankName);
             db.CustomerBusinesses.Add(b); await db.SaveChangesAsync(ct);
             db.AuditLogs.Add(new() { ActionType = "CREATE", EntityName = "CUSTOMER_BUSINESS", EntityId = b.CustomerBusinessId.ToString(), ActorType = "EMPLOYEE", ActorId = actor, CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-            return new BusinessOption(b.CustomerBusinessId, name, tax, address, representative);
+            return Option(b);
         });
     }
     public async Task<bool> ProductsExist(IEnumerable<long> ids, CancellationToken ct)

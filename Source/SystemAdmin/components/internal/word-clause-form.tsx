@@ -54,6 +54,10 @@ const partyFields: Record<string, string> = {
   "người đại diện": "CUSTOMER_CONTACT_NAME",
   "chức vụ": "CUSTOMER_CONTACT_TITLE",
   "mã số thuế": "CUSTOMER_TAX_CODE",
+  "tài khoản số": "CUSTOMER_BANK_ACCOUNT_NUMBER",
+  "số tài khoản": "CUSTOMER_BANK_ACCOUNT_NUMBER",
+  "tại ngân hàng": "CUSTOMER_BANK_NAME",
+  "ngân hàng": "CUSTOMER_BANK_NAME",
   "email": "CUSTOMER_EMAIL",
 };
 

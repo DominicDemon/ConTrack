@@ -213,6 +213,11 @@ public class WordItemsTableTests
         Assert.False(InternalWordDocument.HasItemsTable(fees));
         Assert.Equal(12000000m, InternalWordDocument.ReadTableTotal(fees));
         Assert.Null(InternalWordDocument.ReadTableTotal(Contract(Row("Tổng cộng", ""))));
+        // An items table (BASAO) left without priced rows, only its "Tổng cộng" typed: the typed total is read.
+        var typedOnly = Contract(Row("Sản phẩm", "Diễn giải", "Số lượng", "Đơn giá (VNĐ)", "Thành tiền (VNĐ)"), Row("", "", "", "", ""),
+            Row("Thuế VAT (0%)", "", "", "", ""), Row("Tổng cộng", "", "", "", "2.000.000"));
+        Assert.Empty(InternalWordDocument.ReadItemsTable(typedOnly, 0)!.Value.Items);
+        Assert.Equal(2000000m, InternalWordDocument.ReadTableTotal(typedOnly));
     }
 
     [Theory]

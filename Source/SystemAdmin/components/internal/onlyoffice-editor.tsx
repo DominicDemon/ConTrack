@@ -87,8 +87,13 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
   useEffect(() => {
     const box = document.getElementById(id)?.parentElement;
     if (!box) return;
-    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    if (before && box.contains(before)) return;
+    const focused = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    const first = focused();
+    if (first && box.contains(first)) return;
+    // Where the person is now, not where they were when the document started to open: they may have moved to the next field
+    // meanwhile, and sending them back to the one before looked like the page jumping up a field.
+    let before = first;
+    const onFocusIn = (e: FocusEvent) => { if (e.target instanceof HTMLElement && !box.contains(e.target)) before = e.target; };
     const scrollers = (): (HTMLElement | Window)[] => {
       const list: (HTMLElement | Window)[] = [window];
       for (let el = box.parentElement; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight) list.push(el);
@@ -105,7 +110,8 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
     const onBlur = () => setTimeout(() => { if (stolen()) onScroll(); }, 0);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", onBlur);
-    const stop = () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("blur", onBlur); };
+    document.addEventListener("focusin", onFocusIn, true);
+    const stop = () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("blur", onBlur); document.removeEventListener("focusin", onFocusIn, true); };
     // Until 2 s after the editor and its document are ready (each pushes it back), at most 30 s.
     let timer = setTimeout(stop, 30000);
     settled.current = () => { clearTimeout(timer); timer = setTimeout(stop, 2000); };

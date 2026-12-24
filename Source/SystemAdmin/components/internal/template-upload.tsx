@@ -577,9 +577,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const stale = draftOffice && !!office?.filledFor && office.filledFor !== draftData;
   useEffect(() => {
     if (!stale || busy || wordEdited.current || !extraction) return;
-    // Waits for typing to pause: each refill reopens the document.
-    const timer = setTimeout(() => void openDraftOffice(extraction), 1200);
-    return () => clearTimeout(timer);
+    // Each refill reopens the document, and OnlyOffice takes the focus as it opens: wait until nobody is typing in a
+    // field of the page (Bên A, dates…), so moving from one field to the next is never interrupted.
+    const typing = () => document.activeElement instanceof HTMLElement && document.activeElement.matches("input, textarea, select, [contenteditable=true]");
+    const timer = setInterval(() => { if (!typing()) { clearInterval(timer); void openDraftOffice(extraction); } }, 1200);
+    return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale, busy, draftData]);
   function refillDraftOffice() {

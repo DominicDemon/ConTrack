@@ -349,7 +349,14 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     private static (byte[] Bytes, List<DraftItem>? Items) ApplyItemsTable(byte[] bytes, DraftContent content, TemplateDefinition source)
     {
         var read = InternalWordDocument.ReadItemsTable(bytes, content.VatPercent);
-        if (read is { } found) { content.Items = found.Items; content.VatPercent = found.VatPercent; }
+        // An items table whose rows carry no price, but whose "Tổng cộng" was typed by hand: that total is the value, as for a
+        // price table that is not an items table (below). Rows with a quantity and a price always win over a typed total.
+        if (read is { } found && found.Items.Sum(i => i.Quantity * i.UnitPrice) == 0 && InternalWordDocument.ReadTableTotal(bytes) is { } typed)
+        {
+            content.Items = [new DraftItem(null, "Tổng cộng theo bảng đơn giá trong văn bản", 1, typed, 0, 0)];
+            content.VatPercent = 0;
+        }
+        else if (read is { } found2) { content.Items = found2.Items; content.VatPercent = found2.VatPercent; }
         // Without an items table the contract's value is the "Tổng cộng" typed in the Word's price table, as one line, so the
         // payment schedule is split from it; with no total either, the draft has no items and none is required.
         else

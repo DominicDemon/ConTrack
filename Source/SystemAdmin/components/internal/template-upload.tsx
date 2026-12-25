@@ -49,7 +49,14 @@ const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đ�
   ["PAYMENT_METHOD", "Phương thức thanh toán"], ["PAYMENT_SCHEDULE", "Lịch thanh toán"], ["ITEM_LIST", "Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)"],
   ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"]];
 // Backend DraftCompletionPolicy.PartyFields.
+/** What a draft is saved with: the token of its Word, the items read from it, and the labels of changed values it has no line for. */
+export type WordForSave = { token: string; items: DraftItem[] | null; vatPercent: number; unfilled: string[] };
+/** The draft values written into the Word (not the schedule, which is only filled when printed). */
+const wordValues = (c: DraftContent) => JSON.stringify([c.name, c.effectiveDate ?? "", c.expireDate ?? "", c.paymentMethod ?? "",
+  Object.entries(c.fields).filter(([key, value]) => key.startsWith("CUSTOMER_") && value?.trim()).sort(([a], [b]) => a < b ? -1 : 1)]);
 type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string; placeholderCount?: number; hasItemsTable?: boolean };
+/** unfilled: only from office-refill. */
+type FilledWord = { documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number; unfilled?: string[] };
 export function wordBlob(base64: string, type: string) {
   return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
 }
@@ -60,6 +67,8 @@ export function wordBlob(base64: string, type: string) {
  * trigger: the page's own button; without it a default "Tạo mẫu văn bản" button opens the editor.
  */
 export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, trigger, editTemplate, onClose, startOpen }: { inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost?:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined};
+  /** Set here for the page's save: the Word as it must be stored (WordForSave), or null when the stored Word stays as it is. */
+  prepareSave?: { current: (() => Promise<WordForSave | null>) | null }; saving?: boolean;
   /** The items read from the items table of the Word content (null: the content has no items table). */
   onItems?: (value: { items: DraftItem[]; vatPercent: number } | null) => void }; locate?: {location:string|null;request:number}|null; onImported: (template: TemplateDefinition) => void; disabled?: boolean; draft?: {id:string};
   parent?: { id: string; name: string }; replace?: { id: string; name: string; documentType: number }; trigger?: (open: () => void) => ReactNode;
@@ -279,17 +288,32 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     ownItems.current = JSON.stringify(items) !== JSON.stringify(inline.content.items) || vatPercent !== inline.content.vatPercent;
     inline.onItems({ items, vatPercent });
   }
-  async function openDraftOffice(ext: Extraction) {
-    if (!inline) return;
-    wordEdited.current = false;
-    setBusy(true); setError("");
-    try {
+  /** The draft's Word filled from the file it was opened from, without what was typed in OnlyOffice since. */
+  async function fillFromSource(ext: Extraction) {
+      if (!inline) throw new Error("Không có bản nháp để điền.");
       const values = wordCustomerValues(ext.blocks, inline.content.fields, inline.content.partyType);
       const saved = draft && inline.saved ? wordCustomerValues(ext.blocks, inline.saved.fields, inline.saved.partyType) : null;
       const filled = ext.blocks.map(({ images, ...b }) => { void images; return values.has(b.id) && saved?.get(b.id) !== values.get(b.id) ? { ...b, text: values.get(b.id)! } : b; });
       const document = { fileName: "hop-dong.docx", base64: ext.documentBase64, documentBase64: ext.documentBase64, sourceToken: ext.sourceToken, name: ext.name,
         documentType: 1, blocks: filled, fields: [], tables: [], additions: [], sampleValues: {}, manualContent: true };
-      const result = await internalApi<{ documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-open`, "POST", { document, content: officeContent() });
+      return internalApi<FilledWord>(`${endpoint}/office-open`, "POST", { document, content: officeContent() });
+  }
+  /** The Word as edited in OnlyOffice, with the draft values changed since it was last filled: nothing typed there is lost. */
+  async function fillEdited() {
+    if (!office?.filledWith || !officeEditor.current) throw new Error("Trình soạn Word chưa sẵn sàng. Thử lại sau giây lát.");
+    return internalApi<FilledWord>(`${endpoint}/office-refill`, "POST",
+      { documentBase64: await officeEditor.current.getDocx(), sourceToken: office.sourceToken, content: officeContent(), previous: office.filledWith });
+  }
+  function unfilledLabels(keys: string[] = []) {
+    const labels = new Map([...CONTRACT_VALUES, ...(inline?.content.templateSnapshot?.fields ?? []).map((f): [string, string] => [f.key, f.label])]);
+    return keys.map(key => labels.get(key) ?? key);
+  }
+  async function openDraftOffice(ext: Extraction) {
+    if (!inline) return;
+    wordEdited.current = false;
+    setBusy(true); setError("");
+    try {
+      const result = await fillFromSource(ext);
       takeItems(result.items, result.vatPercent);
       setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData, filledWith: officeContent() });
       // A new draft is saved with the file written here, so it is previewed before saving.
@@ -301,24 +325,52 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     if (office) setOffice({ ...office, id: Date.now() });
     else if (inline && extraction) void openDraftOffice(extraction);
   }
+  /** The draft's Word as it stands, the changed values filled in, and its print. The editor itself is not reopened. */
+  async function printDraft() {
+    if (!office || !officeEditor.current || !extraction) throw new Error("Trình soạn Word chưa sẵn sàng. Thử lại sau giây lát.");
+    const version = revision.current;
+    const filled: Pick<FilledWord, "documentBase64" | "sourceToken" | "unfilled"> = !stale ? { documentBase64: await officeEditor.current.getDocx(), sourceToken: office.sourceToken! }
+      : wordEdited.current ? await fillEdited() : await fillFromSource(extraction);
+    const result = await internalApi<{ pdfBase64: string; previewToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-preview`, "POST",
+      { documentBase64: filled.documentBase64, sourceToken: filled.sourceToken, content: officeContent() });
+    if (revision.current !== version) throw new Error("Nội dung vừa được sửa trong lúc xử lý. Bấm lại lần nữa.");
+    return { ...result, unfilled: unfilledLabels(filled.unfilled) };
+  }
+  /** For Lưu nháp: null when the stored Word already says what the draft does. */
+  async function prepareSave(): Promise<WordForSave | null> {
+    if (!inline || inline.readOnly) return null;
+    const untouched = !!draft && inline.receipt.current === undefined;
+    if (!office || officeDown) {
+      if (untouched && inline.saved && wordValues(inline.content) === wordValues(inline.saved)) return null;
+      throw new Error("Trình soạn Word chưa sẵn sàng nên chưa lưu được nội dung Word. Thử lại sau giây lát.");
+    }
+    if (busy) throw new Error("Văn bản Word đang được xử lý. Thử lại sau giây lát.");
+    if (untouched && !stale) return null;
+    const { previewToken, items, vatPercent, unfilled } = await printDraft();
+    return { token: previewToken, items, vatPercent, unfilled };
+  }
+  useEffect(() => {
+    const target = inline?.prepareSave;
+    if (!target) return;
+    target.current = prepareSave;
+    return () => { target.current = null; };
+  });
   /** Reads the document back from OnlyOffice and previews it: a draft through office-preview, a template through the same extract → preview path as an upload. */
   async function refreshFromOffice() {
     if (!office || !officeEditor.current) return;
     setBusy(true); setError("");
     try {
-      const version = revision.current;
-      const base64 = await officeEditor.current.getDocx();
       if (inline) {
-        const result = await internalApi<{ pdfBase64: string; previewToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-preview`, "POST",
-          { documentBase64: base64, sourceToken: office.sourceToken, content: officeContent() });
-        if (revision.current !== version) return;
+        const result = await printDraft();
         setPreview({ url: URL.createObjectURL(wordBlob(result.pdfBase64, "application/pdf")), token: result.previewToken });
         setPreviewCurrent(true);
         // The token covers these items, so they go into the draft before it is kept.
         takeItems(result.items, result.vatPercent);
         if (inline.receipt.current !== undefined) inline.receipt.current = result.previewToken;
+        setPreviewOpen(true);
         return;
       }
+      const base64 = await officeEditor.current.getDocx();
       setBusy(false);
       await extract(new File([wordBlob(base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")], office.fileName), true);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -371,7 +423,6 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       setSource({fileName:"hop-dong.docx",base64:result.documentBase64});
       setExtraction(result); setName(editTemplate ? name : result.name); setBlocks(result.blocks); setDocumentType(1); setActive("");
       if (inline && !inline.readOnly && useOffice) await openDraftOffice(result);
-      if (inline && !inline.readOnly) await render({fileName:"hop-dong.docx", base64:result.documentBase64, documentBase64:result.documentBase64, sourceToken:result.sourceToken, name:result.name, documentType:1, blocks:result.blocks.map(({images,...b}) => b), fields:[], tables:[], additions:[], sampleValues:{}, manualContent:true}, false);
     } catch(e) { setError((e as Error).message); } finally {setBusy(false);}
   }
   useEffect(() => { if (inline) void openEditor(); }, [endpoint]);
@@ -590,18 +641,13 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     if (!extraction || !inline) return;
     invalidate(); setUnfilled([]);
     if (!wordEdited.current) { void openDraftOffice(extraction); return; }
-    if (!office?.filledWith || !officeEditor.current) return;
-    // Edited in Word: the edited file takes the changed values, so nothing typed there is lost.
     setBusy(true);
     try {
       const version = revision.current, content = officeContent();
-      const base64 = await officeEditor.current.getDocx();
-      const result = await internalApi<{ documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number; unfilled: string[] }>(`${endpoint}/office-refill`, "POST",
-        { documentBase64: base64, sourceToken: office.sourceToken, content, previous: office.filledWith });
+      const result = await fillEdited();
       if (revision.current !== version) { setError("Nội dung vừa được sửa trong lúc điền. Bấm Điền dữ liệu lại."); return; }
       takeItems(result.items, result.vatPercent);
-      const labels = new Map([...CONTRACT_VALUES, ...(inline.content.templateSnapshot?.fields ?? []).map((f): [string, string] => [f.key, f.label])]);
-      setUnfilled(result.unfilled.map(key => labels.get(key) ?? key));
+      setUnfilled(unfilledLabels(result.unfilled));
       setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData, filledWith: content });
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -612,16 +658,19 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         {fullScreen ? <><Minimize2 size={16}/>Thu nhỏ</> : <><Maximize2 size={16}/>Toàn màn hình</>}</Button>
       {/* A draft has no preview pane: the PDF a draft saves with is made from here, and opened from the link. */}
       {/* No preview pane: the print is made from here and shown in a dialog (Xem trước), for drafts and templates alike. */}
-      <Button type="button" variant="outline" disabled={busy || officeDown || (!inline && !extraction)}
-        onClick={() => void (inline || (useOffice && office) ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>
-      <Button type="button" variant="outline" disabled={busy || !preview || !previewCurrent} onClick={() => setPreviewOpen(true)}>Xem trước</Button>
+      {/* A draft needs no separate update: Lưu nháp stores the Word as it stands, and Xem trước prints it first when it changed. */}
+      {!inline && <Button type="button" variant="outline" disabled={busy || officeDown || !extraction}
+        onClick={() => void (useOffice && office ? refreshFromOffice() : render())}>Cập nhật bản xem trước</Button>}
+      <Button type="button" variant="outline" disabled={busy || (inline ? officeDown : !preview || !previewCurrent)}
+        onClick={() => { if (inline && !(preview && previewCurrent)) void refreshFromOffice(); else setPreviewOpen(true); }}>Xem trước</Button>
       <span className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật."
-        : inline ? "Cập nhật bản xem trước trước khi lưu nháp." : extraction ? "Cập nhật bản xem trước để kiểm tra trước khi lưu." : ""}</span>
+        : inline ? "Lưu nháp sẽ lưu luôn nội dung Word." : extraction ? "Cập nhật bản xem trước để kiểm tra trước khi lưu." : ""}</span>
       {stale && !busy && <Button type="button" onClick={() => void refillDraftOffice()}>Điền dữ liệu</Button>}
     </div>
     {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
-      <div style={{ position: "absolute", inset: 0 }}>
+      {/* Not typed in while the draft is being saved: the page then reopens the saved file, which would lose it. */}
+      <div style={{ position: "absolute", inset: 0 }} inert={!!inline?.saving}>
         <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
       </div>
     </div>

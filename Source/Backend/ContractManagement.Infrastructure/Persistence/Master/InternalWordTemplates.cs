@@ -420,11 +420,11 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     internal byte[] ReviewedDocument(string token, long actor, TemplateDefinition template, long? draftId, DraftContent content)
     {
         var receipt = ReadReceipt(token, actor);
-        if (receipt.Fingerprint != DraftSignature(content, template, draftId)) throw new ArgumentException("Thông tin hợp đồng đã thay đổi. Cập nhật lại bản xem trước.");
+        if (receipt.Fingerprint != DraftSignature(content, template, draftId)) throw new ArgumentException("Thông tin hợp đồng đã thay đổi trong lúc lưu. Bấm Lưu nháp lại.");
         if (template.WordStorageKey == null || !string.Equals(template.WordSha256, receipt.SourceHash, StringComparison.OrdinalIgnoreCase))
             throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
         if (!cache.TryGetValue("draft-word:" + token, out byte[]? bytes) || bytes == null || Hash(bytes) != receipt.DocumentHash)
-            throw new ArgumentException("Cập nhật lại bản xem trước trước khi lưu.");
+            throw new ArgumentException("Bản Word chờ lưu đã hết hạn. Bấm Lưu nháp lại.");
         return bytes;
     }
 

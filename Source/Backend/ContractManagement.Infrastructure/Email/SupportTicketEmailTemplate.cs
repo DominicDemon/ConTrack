@@ -88,7 +88,7 @@ public static class SupportTicketEmailTemplate
 
             Xin chào {staffDisplayName},
 
-            Trưởng phòng {headName} vừa phân công bạn xử lý Ticket hỗ trợ #{ticket.TicketCode}:
+            {headName} vừa phân công bạn xử lý Ticket hỗ trợ #{ticket.TicketCode}:
 
             - Mã Ticket: {ticket.TicketCode}
             - Tiêu đề: {ticket.TicketSubject}
@@ -112,17 +112,17 @@ public static class SupportTicketEmailTemplate
             bannerTitle: "PHÂN CÔNG XỬ LÝ TICKET HỖ TRỢ",
             bannerSubtitle: $"Mã Ticket: #{ticket.TicketCode} • Mức độ ưu tiên: {priorityLabel}",
             greetingHtml: $"Xin chào <strong>{WebUtility.HtmlEncode(staffDisplayName)}</strong>,",
-            introHtml: $"Trưởng phòng <strong>{WebUtility.HtmlEncode(headName)}</strong> đã phân công bạn tiếp nhận và xử lý yêu cầu hỗ trợ sau:",
+            introHtml: $"<strong>{WebUtility.HtmlEncode(headName)}</strong> đã phân công bạn tiếp nhận và xử lý yêu cầu hỗ trợ sau:",
             ticket: ticket,
             senderDisplayName: customerLabel,
-            messageTitle: "Nội dung chỉ đạo từ Trưởng phòng",
+            messageTitle: "Nội dung chỉ đạo",
             messageContent: safeNote,
             attachmentSummary: null,
             vnTime: vnTime,
             utcTime: utcTime,
             ctaText: "Mở Ticket Được Phân Công",
             ctaUrl: systemAdminTicketUrl,
-            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi Trưởng phòng phân công xử lý ticket.");
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi bạn được phân công xử lý ticket.");
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }

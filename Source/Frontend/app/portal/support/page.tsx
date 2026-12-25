@@ -11,7 +11,6 @@ import {
   Eye,
   Headset,
   Loader2,
-  MessageSquare,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -305,11 +304,6 @@ export default function CustomerSupportTicketsPage() {
               onPrimaryClick={() => handleView(item.ticketSupportId)}
               isLoading={loadingId === item.ticketSupportId}
               menuItems={[
-                {
-                  label: "Trao đổi trực tuyến",
-                  icon: <MessageSquare className="w-4 h-4" />,
-                  onClick: () => handleView(item.ticketSupportId),
-                },
                 {
                   label: "Sao chép mã yêu cầu",
                   icon: <Copy className="w-4 h-4" />,

@@ -4,7 +4,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, ChevronDown, Clock, Menu, FileText, ListFilter, LogOut, ShieldCheck, UserPlus, UserRound } from "lucide-react";
-import { screensFor, type NavItem } from "./internal-nav";
+import { CUSTOMER_TICKETS_PATH, isTicketDirector, screensFor, type NavItem } from "./internal-nav";
 import { isPaperSigning, signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, InternalApiError, type InternalUser } from "@/services/internal-api";
@@ -42,8 +42,9 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   }, [menuOpen]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
   useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path)); }, [path]);
-  const isSupportPath = path.startsWith("/workspace/support-tickets");
-  const ticketDetailMatch = path.match(/^\/workspace\/support-tickets\/(\d+)/);
+  const isSupportPath = path.startsWith("/workspace/support-tickets") || path.startsWith(CUSTOMER_TICKETS_PATH);
+  const ticketDetailMatch = path.match(/^\/workspace\/(?:support|customer)-tickets\/(\d+)/);
+  const ticketDirector = isTicketDirector(user?.permissions ?? []);
   const currentTicketId = ticketDetailMatch ? ticketDetailMatch[1] : null;
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   }, []);
 
   const nav = (item: NavItem) =>
-    (item.href === "/workspace" ? path === item.href : path.startsWith(item.href) || item.href === "/workspace/contracts" && isPaperSigning(path))
+    (item.href === "/workspace" ? path === item.href : path.startsWith(item.href) || item.href === "/workspace/contracts" && isPaperSigning(path) || item.href === CUSTOMER_TICKETS_PATH && isSupportPath)
       ? s.navActive
       : s.navLink;
 
@@ -118,7 +119,10 @@ export default function InternalShell({ children }: { children: ReactNode }) {
       window.sessionStorage.setItem("contrack_support_ticket_tab", tab);
       window.dispatchEvent(new CustomEvent("support-ticket-select-tab", { detail: { tab } }));
     }
-    if (currentTicketId) {
+    if (ticketDirector && (tab === "history" || !currentTicketId)) {
+      // Ban Giám Đốc: its own list, and the information page in place of the history tab.
+      router.push(currentTicketId ? `${CUSTOMER_TICKETS_PATH}/${currentTicketId}` : `${CUSTOMER_TICKETS_PATH}?tab=${tab}`);
+    } else if (currentTicketId) {
       router.push(`/workspace/support-tickets/${currentTicketId}?tab=${tab}`, { scroll: false });
     } else {
       router.push(`/workspace/support-tickets?tab=${tab}`);
@@ -134,7 +138,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
     { key: "assign", label: "Phân công xử lý", icon: UserPlus, managerOnly: true },
     {
       key: "resolve",
-      label: user?.isManager ? "Xử lý & Báo khách hàng" : "Báo cáo kết quả xử lý",
+      label: user?.isManager || ticketDirector ? "Xử lý & Báo khách hàng" : "Báo cáo kết quả xử lý",
       icon: CheckCircle2,
     },
     { key: "history", label: "Lịch sử & Thông tin", icon: Clock },
@@ -181,10 +185,10 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                       })}</div>}
                     </div>;
                   }
-                  if (item.href === "/workspace/support-tickets") {
+                  if (item.href === "/workspace/support-tickets" || item.href === CUSTOMER_TICKETS_PATH) {
 
                     const visibleSections = supportSubItems.filter(
-                      (sub) => !sub.managerOnly || user.isManager,
+                      (sub) => !sub.managerOnly || user.isManager || ticketDirector,
                     );
                     return (
                       <div key={item.label} style={{ display: "grid", gap: 4 }}>
@@ -258,7 +262,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                             }}
                           >
                             <Link
-                              href="/workspace/support-tickets"
+                              href={item.href}
                               style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -266,13 +270,13 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                                 padding: "8px 10px",
                                 borderRadius: 7,
                                 fontSize: 12.5,
-                                fontWeight: path === "/workspace/support-tickets" ? 700 : 500,
+                                fontWeight: path === item.href ? 700 : 500,
                                 color:
-                                  path === "/workspace/support-tickets"
+                                  path === item.href
                                     ? "var(--primary)"
                                     : "var(--muted-foreground)",
                                 background:
-                                  path === "/workspace/support-tickets"
+                                  path === item.href
                                     ? "var(--secondary)"
                                     : "transparent",
                                 textDecoration: "none",
@@ -285,7 +289,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                             {visibleSections.map((sub) => {
                               const SubIcon = sub.icon;
                               const isSubActive =
-                                Boolean(currentTicketId) && activeTicketTab === sub.key;
+                                Boolean(currentTicketId) && (path.startsWith(CUSTOMER_TICKETS_PATH) ? "history" : activeTicketTab) === sub.key;
                               return (
                                 <button
                                   key={sub.key}

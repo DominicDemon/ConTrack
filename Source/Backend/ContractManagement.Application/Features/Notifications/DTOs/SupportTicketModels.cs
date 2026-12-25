@@ -70,6 +70,8 @@ public sealed class DepartmentEmployeeDto
     public int? DepartmentId { get; set; }
     public string? DepartmentName { get; set; }
     public bool IsManager { get; set; }
+    /// <summary>Ban Giám Đốc taking the ticket, not a member of the department.</summary>
+    public bool IsDirector { get; set; }
     public string? EmployeePhone { get; set; }
     /// <summary>Tickets not yet closed this employee is assigned to (shown when choosing whom to assign).</summary>
     public int ActiveTicketCount { get; set; }

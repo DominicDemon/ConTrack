@@ -10,6 +10,13 @@ const query = (params?: Record<string, string | undefined>) => {
   return search.size ? `?${search}` : "";
 };
 
+/** Ban Giám Đốc (ticket.oversee): every ticket customers sent, read only, and deleting one. The list has no messages or images. */
+export const directorTicketApi = {
+  getAll: () => internalApi<TicketDto[]>("/director/tickets"),
+  getById: (id: number) => internalApi<TicketDto>(`/director/tickets/${id}`),
+  remove: (id: number) => internalApi<void>(`/director/tickets/${id}/delete`, "POST"),
+};
+
 export const ticketApi = {
   getAll: (params?: { status?: string; priority?: string; department?: string; keyword?: string }) => internalApi<TicketDto[]>(`/tickets${query(params)}`),
   getById: (id: number) => internalApi<TicketDto>(`/tickets/${id}`),

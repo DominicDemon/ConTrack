@@ -12,7 +12,6 @@ import {
   Eye,
   Headset,
   Loader2,
-  MessageSquare,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
@@ -40,6 +39,7 @@ import {
   SummaryCards,
 } from "@/components/ui/custom/summary-cards";
 import { cn } from "@/lib/utils";
+import { CUSTOMER_TICKETS_PATH } from "@/components/internal/internal-nav";
 import { useTicketUser } from "@/components/internal/ticket-user";
 import {
   ticketApi,
@@ -140,17 +140,14 @@ function SupportTicketsContent() {
   const [filterStatus, setFilterStatus] = useState("All");
   const [filterPriority, setFilterPriority] = useState("All");
 
-  const canAccess = Boolean(user?.canAccess);
-  const isSysAdmin =
-    user?.supportRole === "SYSADMIN" ||
-    user?.username?.toLowerCase() === "sysadmin" ||
-    user?.username?.toLowerCase() === "admin";
+  // Ban Giám Đốc has its own list with every department.
+  const canAccess = Boolean(user?.canAccess) && !user.isDirector;
 
   useEffect(() => {
-    if (!canAccess || isSysAdmin) {
-      router.replace("/workspace");
+    if (!canAccess) {
+      router.replace(user.isDirector ? `${CUSTOMER_TICKETS_PATH}${selectedSection ? `?tab=${encodeURIComponent(selectedSection)}` : ""}` : "/workspace");
     }
-  }, [canAccess, isSysAdmin, router]);
+  }, [canAccess, user.isDirector, selectedSection, router]);
 
   useEffect(() => {
     if (!ticketIdParam) return;
@@ -162,7 +159,7 @@ function SupportTicketsContent() {
   }, [ticketIdParam, router, sectionLabel, selectedSection]);
 
   const loadTickets = useCallback(async () => {
-    if (!canAccess || isSysAdmin) {
+    if (!canAccess) {
       setTickets([]);
       setLoading(false);
       return;
@@ -179,7 +176,7 @@ function SupportTicketsContent() {
     } finally {
       setLoading(false);
     }
-  }, [filterStatus, filterPriority, isSysAdmin, canAccess]);
+  }, [filterStatus, filterPriority, canAccess]);
 
   useEffect(() => {
     void loadTickets();
@@ -213,7 +210,7 @@ function SupportTicketsContent() {
       router.push(
         tabParam
           ? `/workspace/support-tickets/${id}?tab=${encodeURIComponent(tabParam)}`
-          : `/workspace/support-tickets/${id}`,
+          : `/workspace/support-tickets/${id}?tab=history`,
       );
     },
     [router, searchParams],
@@ -436,19 +433,9 @@ function SupportTicketsContent() {
               isLoading={loadingId === item.ticketSupportId}
               menuItems={[
                 {
-                  label: "Xử lý & Phản hồi",
-                  icon: <MessageSquare className="w-4 h-4" />,
-                  onClick: () => handleView(item.ticketSupportId),
-                },
-                {
-                  label: "Sao chép mã Ticket",
+                  label: "Sao chép mã ticket",
                   icon: <Copy className="w-4 h-4" />,
                   onClick: () => handleCopy(item.ticketCode, "mã ticket"),
-                },
-                {
-                  label: "Sao chép mã Tenant",
-                  icon: <Building2 className="w-4 h-4" />,
-                  onClick: () => handleCopy(item.tenantCode, "mã tenant"),
                 },
               ]}
             />
@@ -476,7 +463,7 @@ function SupportTicketsContent() {
     </>
   );
 
-  if (!canAccess || isSysAdmin) {
+  if (!canAccess) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] p-6 text-center">
         <Headset className="w-12 h-12 text-muted-foreground/40 mb-3" />

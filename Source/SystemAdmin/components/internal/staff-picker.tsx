@@ -37,7 +37,7 @@ export default function StaffPicker({ staff, selected, onToggle, disabled, activ
                 <Check className={cn("size-4", isChecked ? "opacity-100" : "opacity-0")}/>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{s.isManager ? `${s.employeeName} (Trưởng phòng)` : s.employeeName}</span>
+                    <span className="truncate font-medium">{s.isDirector ? `${s.employeeName} (Giám đốc)` : s.isManager ? `${s.employeeName} (Trưởng phòng)` : s.employeeName}</span>
                     <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold", (s.activeTicketCount ?? 0) >= 5
                       ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300")}>{workload(s)}</span>
                   </div>

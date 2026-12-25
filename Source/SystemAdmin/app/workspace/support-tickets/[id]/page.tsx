@@ -18,6 +18,7 @@ import {
   Loader2,
   Lock,
   Send,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -46,6 +47,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DeleteTicketDialog, TicketNextStep } from "@/components/internal/customer-ticket";
+import { CUSTOMER_TICKETS_PATH } from "@/components/internal/internal-nav";
 import { useTicketUser } from "@/components/internal/ticket-user";
 import StaffPicker from "@/components/internal/staff-picker";
 import TicketTransfer from "@/components/internal/ticket-transfer";
@@ -180,6 +183,8 @@ function TicketPriorityBadge({
 }
 
 type AdminTabType = "assign" | "resolve" | "history";
+/** Ban Giám Đốc does what a department head does, on the tickets of every department. */
+const actsAsHead = (role: string) => role === "DEPARTMENT_HEAD" || role === "DIRECTOR";
 
 export default function AdminSupportTicketDetailPage() {
   const params = useParams<{ id: string }>();
@@ -190,13 +195,18 @@ export default function AdminSupportTicketDetailPage() {
 
   const [ticket, setTicket] = useState<TicketDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTabType>("assign");
+  const [activeTab, setActiveTab] = useState<AdminTabType>(() => {
+    // A ticket opens on its information first; the next step is a button there.
+    const tab = searchParams?.get("tab");
+    return tab === "assign" || tab === "resolve" ? tab : "history";
+  });
 
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     title?: string;
   } | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [deleting, setDeleting] = useState(false);
 
   const [departmentStaff, setDepartmentStaff] = useState<DepartmentStaffDto[]>(
     [],
@@ -219,19 +229,22 @@ export default function AdminSupportTicketDetailPage() {
   const [resolving, setResolving] = useState(false);
 
   const initializedResolutionRef = useRef<boolean>(false);
-  const initializedTabRef = useRef<boolean>(false);
 
   const canAccess = Boolean(user?.canAccess);
-  const isSysAdmin =
-    user?.supportRole === "SYSADMIN" ||
-    user?.username?.toLowerCase() === "sysadmin" ||
-    user?.username?.toLowerCase() === "admin";
+  const isDirector = user.isDirector;
+  const listHref = isDirector ? CUSTOMER_TICKETS_PATH : "/workspace/support-tickets";
+  const headTitle = isDirector ? "Giám đốc" : "Trưởng phòng";
 
   useEffect(() => {
-    if (!canAccess || isSysAdmin) {
+    if (!canAccess) {
       router.replace("/workspace");
     }
-  }, [canAccess, isSysAdmin, router]);
+  }, [canAccess, router]);
+
+  // The director reads the history on the ticket's own information page (where it can be deleted).
+  useEffect(() => {
+    if (isDirector && activeTab === "history") router.replace(`${CUSTOMER_TICKETS_PATH}/${ticketId}`);
+  }, [isDirector, activeTab, ticketId, router]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -265,7 +278,6 @@ export default function AdminSupportTicketDetailPage() {
       ["assign", "resolve", "history"].includes(tabParam)
     ) {
       setActiveTab(tabParam);
-      initializedTabRef.current = true;
     }
   }, [searchParams]);
 
@@ -282,7 +294,7 @@ export default function AdminSupportTicketDetailPage() {
   }, [activeTab]);
 
   const loadStaffList = useCallback(async () => {
-    if (!canAccess || !ticketId || isSysAdmin) return;
+    if (!canAccess || !ticketId) return;
     setLoadingStaff(true);
     try {
       const staff = await ticketApi.getDepartmentStaff(ticketId);
@@ -292,11 +304,11 @@ export default function AdminSupportTicketDetailPage() {
     } finally {
       setLoadingStaff(false);
     }
-  }, [ticketId, isSysAdmin, canAccess]);
+  }, [ticketId, canAccess]);
 
   const loadTicket = useCallback(
     async (silent = false) => {
-      if (!canAccess || !Number.isFinite(ticketId) || ticketId <= 0 || isSysAdmin) return;
+      if (!canAccess || !Number.isFinite(ticketId) || ticketId <= 0) return;
       if (!silent) setLoading(true);
       try {
         const data = await ticketApi.getById(ticketId);
@@ -321,32 +333,6 @@ export default function AdminSupportTicketDetailPage() {
             setHeadResolution(current => current || resolution);
             setStaffResolution(current => current || resolution);
           }
-          if (!initializedTabRef.current) {
-            initializedTabRef.current = true;
-            const role = data.viewerRole || user?.supportRole || "STAFF";
-            const savedTab =
-              typeof window !== "undefined"
-                ? (window.sessionStorage.getItem(
-                  "contrack_support_ticket_tab",
-                ) as AdminTabType | null)
-                : null;
-            if (role !== "DEPARTMENT_HEAD") {
-              setActiveTab(savedTab === "history" ? "history" : "resolve");
-            } else if (data.ticketStatus === TicketStatus.Resolved) {
-              setActiveTab("history");
-            } else if (
-              data.ticketStatus === TicketStatus.PendingHeadApproval
-            ) {
-              setActiveTab("resolve");
-            } else if (
-              savedTab &&
-              ["assign", "resolve", "history"].includes(savedTab)
-            ) {
-              setActiveTab(savedTab);
-            } else {
-              setActiveTab("assign");
-            }
-          }
         }
       } catch {
         if (!silent) {
@@ -359,7 +345,7 @@ export default function AdminSupportTicketDetailPage() {
         if (!silent) setLoading(false);
       }
     },
-    [ticketId, isSysAdmin, canAccess, user?.supportRole],
+    [ticketId, canAccess],
   );
 
   useEffect(() => {
@@ -376,9 +362,10 @@ export default function AdminSupportTicketDetailPage() {
   }, [loadTicket]);
 
   const effectiveRole = ticket?.viewerRole || user?.supportRole || "STAFF";
-  const isDepartmentHead = effectiveRole === "DEPARTMENT_HEAD";
+  const isDepartmentHead = actsAsHead(effectiveRole);
   const isStaff = !isDepartmentHead;
   const isTicketResolved = ticket?.ticketStatus === TicketStatus.Resolved;
+  const needsAssignment = ticket?.ticketStatus === TicketStatus.Open;
 
   // Nhân viên chỉ vào các tab xử lý và lịch sử
   useEffect(() => {
@@ -446,16 +433,15 @@ export default function AdminSupportTicketDetailPage() {
       const chosenMembers = departmentStaff.filter((s) =>
         selectedStaffIds.includes(s.employeeId),
       );
-      const isOnlyManager =
-        chosenMembers.length === 1 && chosenMembers[0]?.isManager;
+      const isOnlyMe =
+        selectedStaffIds.length === 1 && selectedStaffIds[0] === updated.viewerEmployeeId;
 
-      if (isOnlyManager) {
+      if (isOnlyMe) {
         toast.success(
-          "Trưởng phòng đã trực tiếp tiếp nhận xử lý yêu cầu này!",
+          "Bạn đã nhận xử lý yêu cầu này!",
         );
         setTicket(updated);
         setAssignNote("");
-        setActiveTab("resolve");
       } else {
         const names = chosenMembers.map((m) => m.employeeName).join(", ");
         toast.success(
@@ -464,6 +450,8 @@ export default function AdminSupportTicketDetailPage() {
         setTicket(updated);
         setAssignNote("");
       }
+      // Assigning is done: the next step is the result.
+      openTab("resolve");
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -473,6 +461,11 @@ export default function AdminSupportTicketDetailPage() {
     } finally {
       setAssigning(false);
     }
+  };
+
+  const openTab = (tab: AdminTabType) => {
+    setActiveTab(tab);
+    router.push(`/workspace/support-tickets/${ticketId}?tab=${tab}`, { scroll: false });
   };
 
   const handleStaffSendToHead = async () => {
@@ -645,7 +638,7 @@ export default function AdminSupportTicketDetailPage() {
     );
   };
 
-  if (!canAccess || isSysAdmin) {
+  if (!canAccess) {
     return (
       <div className="grow overflow-y-auto bg-slate-50/50 p-4 lg:p-8 dark:bg-background">
         <div className="mx-auto max-w-2xl py-16 text-center">
@@ -679,7 +672,7 @@ export default function AdminSupportTicketDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => router.push("/workspace/support-tickets")}
+                onClick={() => router.push(listHref)}
               >
                 Quay lại danh sách
               </Button>
@@ -687,11 +680,11 @@ export default function AdminSupportTicketDetailPage() {
           ) : (
             <>
               {/* Header phiếu hỗ trợ */}
-              <div className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs">
-                <div className="space-y-1.5">
+              <div className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs md:flex-row md:items-start md:justify-between">
+                <div className="min-w-0 space-y-1.5">
                   <button
                     type="button"
-                    onClick={() => router.push("/workspace/support-tickets")}
+                    onClick={() => router.push(listHref)}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                   >
                     <ArrowLeft className="size-3.5" />
@@ -719,6 +712,23 @@ export default function AdminSupportTicketDetailPage() {
                     {ticket.ticketSubject}
                   </h1>
                 </div>
+                {activeTab === "history" && <TicketNextStep status={ticket.ticketStatus} staff={isStaff} onOpen={openTab} />}
+                {activeTab === "resolve" && isDepartmentHead && (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {!isTicketResolved && !needsAssignment && (
+                      <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => openTab("assign")}>
+                        <UserPlus className="size-4" />
+                        Phân công lại
+                      </Button>
+                    )}
+                    {isDirector && (
+                      <Button type="button" variant="destructive" size="sm" className="gap-1.5" onClick={() => setDeleting(true)}>
+                        <Trash2 className="size-4" />
+                        Xóa ticket
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Banner thông báo khi phiếu đã hoàn thành (Khóa toàn bộ thao tác) */}
@@ -826,10 +836,9 @@ export default function AdminSupportTicketDetailPage() {
                               {ticket.department})
                             </CardTitle>
                             <CardDescription className="text-xs">
-                              Chọn trực tiếp Trưởng phòng để tự xử lý, hoặc chọn
-                              1 / nhiều nhân viên cùng phối hợp, hoặc chuyển
-                              giao sang nhân viên khác khi người đầu chưa xử lý
-                              được
+                              {isDirector
+                                ? "Giao cho Trưởng phòng, một hay nhiều nhân viên của phòng, hoặc chọn chính bạn để tự xử lý"
+                                : "Chọn trực tiếp Trưởng phòng để tự xử lý, hoặc chọn 1 / nhiều nhân viên cùng phối hợp, hoặc chuyển giao sang nhân viên khác khi người đầu chưa xử lý được"}
                             </CardDescription>
                           </div>
                         </div>
@@ -851,8 +860,7 @@ export default function AdminSupportTicketDetailPage() {
                         <div className="space-y-2.5 lg:col-span-7">
                           <div className="flex items-center justify-between">
                             <Label className="text-xs font-semibold">
-                              Chọn nhân sự phụ trách (có thể chọn Trưởng phòng
-                              hoặc 1 / nhiều nhân viên):
+                              Chọn nhân sự phụ trách (có thể chọn {isDirector ? "chính bạn, " : ""}Trưởng phòng hoặc 1 / nhiều nhân viên):
                             </Label>
                             <span className="text-xs font-semibold text-blue-700 dark:text-blue-300">
                               Đã chọn: {selectedStaffIds.length} người
@@ -926,9 +934,7 @@ export default function AdminSupportTicketDetailPage() {
                       {!isTicketResolved && (
                         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-200/60 pt-4 dark:border-blue-900/50">
                           <p className="text-xs text-muted-foreground">
-                            💡 Nếu chọn{" "}
-                            <strong>⭐ [Trưởng phòng]</strong> duy nhất, hệ
-                            thống sẽ chuyển thẳng sang mục{" "}
+                            💡 Phân công xong sẽ chuyển sang mục{" "}
                             <em>Xử lý & Báo khách hàng</em>. Nếu đổi từ người
                             đầu sang người thứ 2, lịch sử của người đầu vẫn được
                             lưu lại đầy đủ.
@@ -962,8 +968,9 @@ export default function AdminSupportTicketDetailPage() {
                   {!isTicketResolved && (
                     <TicketTransfer
                       ticket={ticket}
+                      staysVisible={isDirector}
                       onTransferred={() =>
-                        router.push("/workspace/support-tickets")
+                        router.push(listHref)
                       }
                     />
                   )}
@@ -974,7 +981,17 @@ export default function AdminSupportTicketDetailPage() {
               {activeTab === "resolve" && (
                 <div className="space-y-6">
                   {/* Giao diện Trưởng phòng: Duyệt kết quả & Báo cho khách hàng (Đã xóa nút quay lại trang phân công) */}
-                  {isDepartmentHead && (
+                  {isDepartmentHead && needsAssignment && (
+                    <Card className="border-border p-8 text-center shadow-xs">
+                      <p className="text-sm font-semibold text-foreground">Ticket này chưa được phân công</p>
+                      <p className="mt-1 mb-4 text-sm text-muted-foreground">Phân công người xử lý trước (có thể chọn chính bạn), rồi mới báo kết quả cho khách hàng.</p>
+                      <Button type="button" size="sm" className="mx-auto gap-1.5" onClick={() => openTab("assign")}>
+                        <UserPlus className="size-4" />
+                        Phân công xử lý
+                      </Button>
+                    </Card>
+                  )}
+                  {isDepartmentHead && !needsAssignment && (
                     <Card className="border-emerald-500/30 bg-emerald-500/5 shadow-xs">
                       <CardHeader className="border-b border-emerald-200/50 pb-3 dark:border-emerald-900/50">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -987,8 +1004,7 @@ export default function AdminSupportTicketDetailPage() {
                                 Xử lý yêu cầu & Báo kết quả cho Khách hàng
                               </CardTitle>
                               <CardDescription className="text-xs">
-                                Chỉ Trưởng phòng mới gửi kết quả cuối cùng cho
-                                khách hàng và đóng phiếu hỗ trợ
+                              {headTitle} gửi kết quả cuối cùng cho khách hàng và đóng phiếu hỗ trợ
                               </CardDescription>
                             </div>
                           </div>
@@ -1687,6 +1703,8 @@ export default function AdminSupportTicketDetailPage() {
           )}
         </div>
       </div>
+
+      <DeleteTicketDialog ticket={deleting ? ticket : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace(listHref)} />
 
       {lightboxImage && (
         <div

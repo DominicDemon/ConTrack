@@ -581,10 +581,10 @@ export default function CreateSupportTicketPage() {
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <p>
                     <span className="font-semibold text-foreground">
-                      3. Trao đổi & Gửi ảnh như Zalo:
+                      3. Nhận kết quả:
                     </span>{" "}
-                    Bạn có thể nhắn tin và gửi ảnh trực tiếp với Trưởng phòng
-                    ngay trong trang chi tiết phiếu hỗ trợ.
+                    Kết quả được gửi qua thông báo và email. Nếu vấn đề chưa được
+                    giải quyết, bạn có thể mở lại yêu cầu trong trang chi tiết.
                   </p>
                 </div>
               </CardContent>

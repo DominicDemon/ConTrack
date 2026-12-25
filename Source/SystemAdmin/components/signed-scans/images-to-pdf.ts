@@ -11,15 +11,16 @@ const JPEG_QUALITY = 0.85;
 const PAGE_LONG_SIDE = 842;
 
 interface PageImage {
-  rotated?: boolean;
+  /** Quarter turns clockwise. */
+  turns?: number;
   jpeg: Uint8Array;
   width: number;
   height: number;
 }
 
-const toPageImage = async (photo: Blob): Promise<PageImage> => {
+const toPageImage = async (photo: Blob, maxSide = MAX_SIDE, quality = JPEG_QUALITY): Promise<PageImage> => {
   const bitmap = await createImageBitmap(photo, { imageOrientation: "from-image" });
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -30,7 +31,7 @@ const toPageImage = async (photo: Blob): Promise<PageImage> => {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   if (!blob) throw new Error("Trình duyệt không nén được ảnh.");
   return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
 };
@@ -45,15 +46,22 @@ export const imagesToPdf = async (photos: Blob[], fileName: string): Promise<Fil
   return assemblePdf(pages, fileName);
 };
 
-// Keep the original JPEGs and apply the rotation when drawing each PDF page.
-export async function scannerPagesToPdf(scans: { url: string; rotated: boolean }[], fileName: string): Promise<File> {
+/** Leaves room for the PDF's own objects under the 20 MB upload cap. */
+const SCAN_BUDGET = 19 * 1024 * 1024;
+
+/** Scanned pages keep their JPEG as it is; only when they are too heavy together are the heaviest compressed again. */
+export async function scannerPagesToPdf(scans: { image: Blob; turns: number }[], fileName: string): Promise<File> {
   const pages: PageImage[] = [];
-  for (const { url, rotated } of scans) {
-    const blob = await (await fetch(url)).blob();
-    const bitmap = await createImageBitmap(blob);
+  const share = SCAN_BUDGET / scans.length;
+  const tooHeavy = scans.reduce((total, scan) => total + scan.image.size, 0) > SCAN_BUDGET;
+  for (const { image, turns } of scans) {
+    const bitmap = await createImageBitmap(image);
     const { width, height } = bitmap;
     bitmap.close();
-    pages.push({ width, height, rotated, jpeg: new Uint8Array(await blob.arrayBuffer()) });
+    let page: PageImage = { width, height, jpeg: new Uint8Array(await image.arrayBuffer()) };
+    for (let side = Math.min(3508, Math.max(width, height)); tooHeavy && page.jpeg.length > share && side > 1000; side *= 0.85)
+      page = await toPageImage(image, side, 0.75);
+    pages.push({ ...page, turns });
   }
   return assemblePdf(pages, fileName);
 }
@@ -83,8 +91,9 @@ const assemblePdf = (pages: PageImage[], fileName: string): File => {
   pages.forEach((page, index) => {
     const id = pageId(index);
     const scale = PAGE_LONG_SIDE / Math.max(page.width, page.height);
-    const width = (page.width * scale).toFixed(2);
-    const height = (page.height * scale).toFixed(2);
+    const turns = page.turns ?? 0, sideways = turns % 2 === 1;
+    const width = ((sideways ? page.height : page.width) * scale).toFixed(2);
+    const height = ((sideways ? page.width : page.height) * scale).toFixed(2);
     object(
       id,
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] ` +
@@ -98,7 +107,8 @@ const assemblePdf = (pages: PageImage[], fileName: string): File => {
       page.jpeg,
       encoder.encode("\nendstream"),
     ]);
-    const matrix = page.rotated ? `-${width} 0 0 -${height} ${width} ${height}` : `${width} 0 0 ${height} 0 0`;
+    const matrix = [`${width} 0 0 ${height} 0 0`, `0 -${height} ${width} 0 0 ${height}`,
+      `-${width} 0 0 -${height} ${width} ${height}`, `0 ${height} -${width} 0 ${width} 0`][turns];
     const drawing = `q ${matrix} cm /Im0 Do Q`;
     object(id + 2, `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
   });

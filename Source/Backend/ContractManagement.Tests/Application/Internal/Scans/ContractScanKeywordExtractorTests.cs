@@ -73,6 +73,33 @@ public sealed class ContractScanKeywordExtractorTests
         Assert.Equal([expected], Values(keywords, ScanKeywordType.ContractCode));
     }
 
+    // Each line is how Tesseract read a printed system number.
+    [Theory]
+    [InlineData("Số: DTC-HĐKT-20261224-02", "DTC-HDKT-20261224-02")]
+    [InlineData("Số: DTC-HĐKT-20261 224-02", "DTC-HDKT-20261224-02")]
+    [InlineData("Số: DIC-HDKT-2026 1224-02", "DIC-HDKT-20261224-02")]
+    [InlineData("Số: DTC-HDKT-2026121 1-11", "DTC-HDKT-20261211-11")]
+    [InlineData("Số: DTC-HDKT-2026121 I-11", "DTC-HDKT-20261211-11")]
+    [InlineData("Số: DTC-HĐKT-2026|224-02 |", "DTC-HDKT-20261224-02")]
+    [InlineData("Số: DTC-HĐKT-20261223-0 1", "DTC-HDKT-20261223-01")]
+    [InlineData("Số: DTC-HĐKT-20261224-02 15 ngày", "DTC-HDKT-20261224-02")]
+    [InlineData("Số: HD-2026 1999-02", "HD-2026")]
+    public void ContractCode_SplitByOcr_IsJoinedWhenItsDigitsAreADate(string line, string expected)
+    {
+        Assert.Equal([expected], Values(ContractScanKeywordExtractor.Extract(line), ScanKeywordType.ContractCode));
+    }
+
+    [Theory]
+    [InlineData("DIC-HDKT-20261224-02", "DTC-HĐKT-20261224-02", "DTC-HDKT-20261224-02")]
+    [InlineData("DTC-HDKT-20261224-03", "DTC-HĐKT-20261224-02", "DTC-HDKT-20261224-03")]
+    [InlineData("DIC-HDKT-2026", "DTC-HĐKT-20261224-02", "DIC-HDKT-2026")]
+    [InlineData("ABC-HDKT-20261224-02", "DTC-HĐKT-20261224-02", "ABC-HDKT-20261224-02")]
+    [InlineData("DIC-HDKT-20261224-02", null, "DIC-HDKT-20261224-02")]
+    public void CorrectCode_FixesOnlyLookAlikeLetters_NeverADigit(string read, string? contract, string expected)
+    {
+        Assert.Equal(expected, ContractScanKeywordExtractor.CorrectCode(read, contract));
+    }
+
     [Theory]
     [InlineData("Tài khoản số : 9876543210")]
     [InlineData("Tài khoản số: 0123456789")]

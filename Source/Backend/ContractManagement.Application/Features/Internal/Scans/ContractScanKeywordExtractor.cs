@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
@@ -38,6 +39,12 @@ public static class ContractScanKeywordExtractor
 
     private static readonly Regex SpacedHyphen = new(
         @"(?<=[A-Z0-9])[ \t]*-[ \t]*(?=[A-Z0-9])", RegexOptions.Compiled);
+
+    // The date and sequence of a system number (DTC-HDKT-20261224-02). OCR often splits the digits around a "1"
+    // ("20261 224-02", "2026 1224-02") or reads that "1" as a bar; the code would then stop at the gap.
+    private static readonly Regex SplitNumberTail = new(
+        @"(?<=[A-Z0-9]-)(?<date>[0-9OQILSB](?:[ \t]{0,2}[0-9OQILSB|!\[\]]){7})-(?<sequence>[0-9OQILSB]{2,6}|[0-9OQILSB][ \t][0-9OQILSB])(?![A-Z0-9])",
+        RegexOptions.Compiled);
 
     private static readonly Regex LabelledTaxCode = new(
         @"(?:MA\s*SO\s*THUE|\bMST\b|TAX\s*(?:CODE|NUMBER|ID|NO)\b|VAT\s*(?:CODE|NO)\b)"
@@ -82,7 +89,7 @@ public static class ContractScanKeywordExtractor
 
         var text = VietnameseText.StripDiacritics(pageText).ToUpperInvariant();
         var keywords = new List<ScanKeyword>();
-        AddCodes(keywords, SpacedHyphen.Replace(text, "-"), page);
+        AddCodes(keywords, JoinSplitNumbers(SpacedHyphen.Replace(text, "-")), page);
         AddTaxCodes(keywords, text, page);
         AddPhoneNumbers(keywords, text, page);
         AddPartyNames(keywords, pageText, page);
@@ -258,6 +265,34 @@ public static class ContractScanKeywordExtractor
         }
     }
 
+    /// <summary>Closes the gaps OCR left inside a system number, only when its eight digits are a real date.</summary>
+    private static string JoinSplitNumbers(string text) => SplitNumberTail.Replace(text, match =>
+    {
+        var date = JoinDigits(match.Groups["date"].Value);
+        return DateOnly.TryParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2000 and < 2100
+            ? $"{date}-{JoinDigits(match.Groups["sequence"].Value)}"
+            : match.Value;
+    });
+
+    private static string JoinDigits(string raw) =>
+        new(raw.Where(character => character is not (' ' or '\t')).Select(Digitise).ToArray());
+
+    /// <summary>
+    /// The code of the contract a scan was filed under, when the code read differs from it only by letters OCR mixes
+    /// up ("DIC-HDKT-…" for "DTC-HDKT-…"). Every digit must be the same: a different number is never corrected.
+    /// </summary>
+    public static string CorrectCode(string read, string? expected)
+    {
+        if (string.IsNullOrWhiteSpace(expected)) return read;
+        var code = VietnameseText.StripDiacritics(expected).ToUpperInvariant().Replace(" ", string.Empty);
+        return code.Length == read.Length && code.Zip(read).All(pair => pair.First == pair.Second
+                || LookAlikes.Any(group => group.Contains(pair.First) && group.Contains(pair.Second)))
+            ? code
+            : read;
+    }
+
+    private static readonly string[] LookAlikes = ["ITL", "OQD"];
+
     private static string? NormaliseCode(string raw)
     {
         var code = raw.Trim().TrimEnd('.', '-', '/', '_');
@@ -290,7 +325,7 @@ public static class ContractScanKeywordExtractor
     private static char Digitise(char character) => character switch
     {
         'O' or 'Q' => '0',
-        'I' or 'L' => '1',
+        'I' or 'L' or '|' or '!' or '[' or ']' => '1',
         'S' => '5',
         'B' => '8',
         var other => other

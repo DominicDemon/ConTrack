@@ -78,6 +78,33 @@ public class InternalWordDetailsTests
     }
 
     [Fact]
+    public void RefillingAnEditedWordWritesOnlyWhatChangedAndKeepsWhatWasTyped()
+    {
+        static byte[] Doc(params string[] lines)
+        {
+            using var stream = new MemoryStream();
+            using (var doc = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+                doc.AddMainDocumentPart().Document = new Document(new Body(lines.Select(l => new Paragraph(new Run(new Text(l))))));
+            return stream.ToArray();
+        }
+        var source = Doc("Hiệu lực từ {{EFFECTIVE_DATE}}", "Hết hạn {{EXPIRE_DATE}}", "Bên A: {{CUSTOMER_COMPANY}}", "Địa chỉ: {{CUSTOMER_ADDRESS}}", "Fax: 024 111", "Email: mau@x.vn",
+            "Chức vụ: {{CUSTOMER_CONTACT_TITLE}}", "Bên B: DTC", "Địa chỉ: Hà Nội", "Điều 1: Phạm vi");
+        // Edited by hand: the address, the fax and a new clause line; the bank line was never there.
+        var edited = Doc("Hiệu lực từ 01/01/2026", "Hết hạn {{EXPIRE_DATE}}", "Bên A: CÔNG TY CŨ", "Địa chỉ: Gõ tay", "Fax: 0999", "Email: mau@x.vn",
+            "Chức vụ: Giám đốc", "Bên B: DTC", "Địa chỉ: Hà Nội", "Điều 1: Phạm vi", "Điều khoản tự gõ");
+        var before = new Dictionary<string, string> { ["EFFECTIVE_DATE"] = "01/01/2026", ["CUSTOMER_COMPANY"] = "CÔNG TY CŨ", ["CUSTOMER_ADDRESS"] = "Hà Nội", ["CUSTOMER_CONTACT_TITLE"] = "Giám đốc" };
+        var now = new Dictionary<string, string> { ["EFFECTIVE_DATE"] = "02/02/2026", ["EXPIRE_DATE"] = "03/03/2027", ["CUSTOMER_COMPANY"] = "CÔNG TY MỚI", ["CUSTOMER_ADDRESS"] = "Hà Nội",
+            ["CUSTOMER_CONTACT_TITLE"] = "", ["CUSTOMER_BANK_NAME"] = "VCB" };
+
+        var (bytes, unfilled) = InternalWordDetails.Refill(edited, source, before, now, clearMissing: true, template: true);
+
+        // The template's sample email and the previous customer's title go; the typed lines stay.
+        Assert.Equal(["Hiệu lực từ 02/02/2026", "Hết hạn 03/03/2027", "Bên A: CÔNG TY MỚI", "Địa chỉ: Gõ tay", "Fax: 0999",
+            "Bên B: DTC", "Địa chỉ: Hà Nội", "Điều 1: Phạm vi", "Điều khoản tự gõ"], InternalWordDocument.Blocks(bytes).Select(b => b.Text));
+        Assert.Equal(["CUSTOMER_BANK_NAME"], unfilled);
+    }
+
+    [Fact]
     public void AValueTypedIntoAnEmptyCellTakesTheFontOfTheTextBesideIt()
     {
         // The template's value cell is empty (no run): the typed value must not fall back to the document default font.

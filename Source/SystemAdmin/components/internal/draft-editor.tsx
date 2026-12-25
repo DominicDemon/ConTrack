@@ -1,6 +1,6 @@
 "use client";
 import { isGroupedWordSection, wordDisplaySections } from "../../../Shared/word-display-sections";
-import { sendIssues, focusIssue, DEFAULT_PROVIDER_FIELDS } from "../../../Shared/draft-validation";
+import { sendIssues, focusIssue, fieldRequired, DEFAULT_PROVIDER_FIELDS } from "../../../Shared/draft-validation";
 import { ruleFor } from "../../../Shared/document-rules";
 import { onNotificationRefresh } from "../../../Shared/notification-navigation";
 import { PartyEditor, PaymentEditor } from "./draft-details";
@@ -186,7 +186,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const setField = (key: string, value: string) => change(c => ({ ...c, fields: { ...c.fields, [key]: value } }));
   const bilingual = content.languageMode === "VI_EN";
   // A party field, plus its English wording for a bilingual contract (names, addresses, positions, banks).
-  const partyField = (field: TemplateDefinition["fields"][number]) => { const f = { ...field, label: partyLabel(field.key, content.partyType === "BUSINESS") ?? field.label }; return <Fragment key={f.key}>
+  const partyField = (field: TemplateDefinition["fields"][number]) => { const f = { ...field, label: partyLabel(field.key, content.partyType === "BUSINESS") ?? field.label, required: fieldRequired(field, content.partyType) }; return <Fragment key={f.key}>
     <Field required={f.required} label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>
     {bilingual && ENGLISH_FIELDS.includes(f.key) && <Field label={`${f.label} (tiếng Anh)`}><input maxLength={4000} className={ui.field} lang="en" value={content.fieldsEn?.[f.key] ?? ""} onChange={e => { const value = e.target.value; change(c => ({ ...c, fieldsEn: { ...c.fieldsEn, [f.key]: value } })); }}/></Field>}
   </Fragment>; };
@@ -351,6 +351,8 @@ export default function DraftEditor({ id }: { id?: string }) {
         bankAccountNumber: f.CUSTOMER_BANK_ACCOUNT_NUMBER || "", bankName: f.CUSTOMER_BANK_NAME || "" };
     if (customerBusy) return;
     if (!customerCreateReady(customerForm)) { setCustomerCreateError(business ? `Điền ${groupCustomer ? "tên tổng công ty, " : ""}tên công ty, mã số thuế, người đại diện công ty, họ tên và SĐT người liên hệ.` : "Điền họ và tên người đứng tên ở Bên A, họ tên và SĐT người liên hệ."); return; }
+    if (business && !customerForm.address?.trim()) { setCustomerCreateError("Điền địa chỉ công ty."); return; }
+    if (!business && !(customerForm.address?.trim() && customerForm.companyPhone?.trim())) { setCustomerCreateError("Điền địa chỉ và số điện thoại của khách hàng cá nhân."); return; }
     setCustomerBusy(true);
     setCustomerCreateError("");
     try {

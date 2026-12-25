@@ -135,11 +135,11 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const imageInput = useRef<HTMLInputElement>(null);
   // Templates and contract drafts are written in OnlyOffice; a read-only draft keeps the block view. Without a Document Server
   // nothing is edited: the old block editor could not be saved either (its preview needs OnlyOffice too), so a retry is offered.
-  // sourceToken / filledFor: a draft's file, the token of the file it was opened from and the draft data it was filled with.
-  const [office, setOffice] = useState<{ id: number; fileName: string; base64: string; sourceToken?: string; filledFor?: string } | null>(null);
+  // sourceToken / filledFor / filledWith: a draft's file, the token of the file it was opened from and the draft data it was filled with.
+  const [office, setOffice] = useState<{ id: number; fileName: string; base64: string; sourceToken?: string; filledFor?: string; filledWith?: DraftContent } | null>(null);
   const [officeFailed, setOfficeFailed] = useState("");
   const officeEditor = useRef<OnlyOfficeHandle>(null);
-  /** Typed in OnlyOffice since the draft's data was last filled in: refilling would lose it, so it is only offered then. */
+  /** Typed in OnlyOffice since the text was opened from its source: opening it again would lose that, so the edited file itself is refilled. */
   const wordEdited = useRef(false);
   const useOffice = !officeFailed && (inline ? !inline.readOnly : !draft);
   const draftOffice = !!inline && useOffice;
@@ -291,7 +291,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         documentType: 1, blocks: filled, fields: [], tables: [], additions: [], sampleValues: {}, manualContent: true };
       const result = await internalApi<{ documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number }>(`${endpoint}/office-open`, "POST", { document, content: officeContent() });
       takeItems(result.items, result.vatPercent);
-      setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData });
+      setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData, filledWith: officeContent() });
       // A new draft is saved with the file written here, so it is previewed before saving.
       if (!draft && inline.receipt.current === undefined) inline.receipt.current = null;
     } catch (e) { setOfficeFailed((e as Error).message); } finally { setBusy(false); }
@@ -585,10 +585,25 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     void openDraftOffice(extraction);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId]);
-  function refillDraftOffice() {
-    if (!extraction || (wordEdited.current && !window.confirm("Điền lại thông tin hợp đồng vào văn bản? Những gì đã sửa trong Word sẽ mất."))) return;
-    invalidate();
-    void openDraftOffice(extraction);
+  const [unfilled, setUnfilled] = useState<string[]>([]);
+  async function refillDraftOffice() {
+    if (!extraction || !inline) return;
+    invalidate(); setUnfilled([]);
+    if (!wordEdited.current) { void openDraftOffice(extraction); return; }
+    if (!office?.filledWith || !officeEditor.current) return;
+    // Edited in Word: the edited file takes the changed values, so nothing typed there is lost.
+    setBusy(true);
+    try {
+      const version = revision.current, content = officeContent();
+      const base64 = await officeEditor.current.getDocx();
+      const result = await internalApi<{ documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number; unfilled: string[] }>(`${endpoint}/office-refill`, "POST",
+        { documentBase64: base64, sourceToken: office.sourceToken, content, previous: office.filledWith });
+      if (revision.current !== version) { setError("Nội dung vừa được sửa trong lúc điền. Bấm Điền dữ liệu lại."); return; }
+      takeItems(result.items, result.vatPercent);
+      const labels = new Map([...CONTRACT_VALUES, ...(inline.content.templateSnapshot?.fields ?? []).map((f): [string, string] => [f.key, f.label])]);
+      setUnfilled(result.unfilled.map(key => labels.get(key) ?? key));
+      setOffice({ id: Date.now(), fileName: "hop-dong.docx", base64: result.documentBase64, sourceToken: result.sourceToken, filledFor: draftData, filledWith: content });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   const officePane = office && <section className={styles.pane} aria-label="Khung soạn Word"
     style={inline ? fullScreen ? { position: "fixed", inset: 0, zIndex: 50, height: "100dvh", background: "var(--background)" } : { height: "80vh" } : undefined}>
@@ -602,7 +617,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       <Button type="button" variant="outline" disabled={busy || !preview || !previewCurrent} onClick={() => setPreviewOpen(true)}>Xem trước</Button>
       <span className={styles.selection} role="status">{busy ? "Đang xử lý tài liệu…" : previewCurrent ? "Bản in đã cập nhật."
         : inline ? "Cập nhật bản xem trước trước khi lưu nháp." : extraction ? "Cập nhật bản xem trước để kiểm tra trước khi lưu." : ""}</span>
-      {stale && !busy && <Button type="button" onClick={refillDraftOffice}>Điền dữ liệu</Button>}
+      {stale && !busy && <Button type="button" onClick={() => void refillDraftOffice()}>Điền dữ liệu</Button>}
     </div>
     {/* No padding and an exact box: OnlyOffice taller than its frame got scrolled inside it, hiding its own toolbar. */}
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
@@ -626,6 +641,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   </Dialog>;
   if (inline) return <>
     {partyWarnings.map(message => <p key={message} role="status">{message}</p>)}
+    {unfilled.length > 0 && <p role="status">Văn bản không còn dòng để điền: {unfilled.join(", ")}. Hãy tự thêm vào Word nếu cần.</p>}
     {error && <p role="alert">{error}</p>}
     {!extraction && !busy && <Button type="button" onClick={() => void openEditor()}>Tải lại nội dung Word</Button>}
     {busy && !extraction && <p role="status">Đang đọc nội dung Word…</p>}

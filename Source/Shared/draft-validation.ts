@@ -20,6 +20,12 @@ export function convertPayments(c: DraftContent, mode: "PERCENT" | "AMOUNT"): Dr
     const {due,...row}=m; return {...row,percent:adjusted};
   });
 }
+/** Whether this customer type needs the field: a business its tax code, a person the phone. Same rule as DraftCompletionPolicy.IsRequired. */
+export function fieldRequired(f: {key:string; required?:boolean}, partyType?: string | null): boolean {
+  if(f.key === "CUSTOMER_TAX_CODE") return partyType === "BUSINESS";
+  if(f.key === "CUSTOMER_CONTACT_PHONE") return !!f.required && partyType !== "BUSINESS";
+  return !!f.required;
+}
 export function draftIssues(c: DraftContent): DraftIssue[] {
   const issues: DraftIssue[]=[];
   const add=(code:string,path:string,message:string)=>issues.push({code,path,message});
@@ -35,7 +41,8 @@ export function draftIssues(c: DraftContent): DraftIssue[] {
   if(c.partyType === "BUSINESS" && !c.fields.CUSTOMER_TAX_CODE?.trim()) add("required","fields.CUSTOMER_TAX_CODE","Mã số thuế pháp nhân");
   for(const f of c.templateSnapshot?.fields ?? []) {
     const value=c.fields[f.key]?.trim();
-    if(f.required && !value && !(c.templateSnapshot?.wordStorageKey && f.key.startsWith("PROVIDER_"))) add("required","fields."+f.key,f.label);
+    // The tax code has its own check above.
+    if(f.key !== "CUSTOMER_TAX_CODE" && fieldRequired(f,c.partyType) && !value && !(c.templateSnapshot?.wordStorageKey && f.key.startsWith("PROVIDER_"))) add("required","fields."+f.key,f.label);
     if(value && f.dataType === "NUMBER" && (!Number.isFinite(Number(value)) || (f.min != null && Number(value)<f.min) || (f.max != null && Number(value)>f.max))) add("invalid_number","fields."+f.key,`${f.label}: số không hợp lệ`);
     if(value && f.dataType === "SELECT" && !f.options?.includes(value)) add("invalid_choice","fields."+f.key,`${f.label}: chọn giá trị trong danh sách`);
   }
@@ -97,7 +104,7 @@ export function sendIssues(c: DraftContent): DraftIssue[] {
     // Word templates carry Bên B in the file itself.
     if (c.templateSnapshot?.wordStorageKey && f.key.startsWith("PROVIDER_")) continue;
     const value = c.fields[f.key]?.trim() || (f.key.startsWith("PROVIDER_") ? DEFAULT_PROVIDER_FIELDS[f.key] : "");
-    if (f.required && !value && !issues.some(i => i.path === "fields."+f.key))
+    if (fieldRequired(f, c.partyType) && !value && !issues.some(i => i.path === "fields."+f.key))
       issues.push({code:"required",path:"fields."+f.key,message:f.label});
   }
   const clause = /^Điều\s*\d+/iu;

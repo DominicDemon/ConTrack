@@ -19,7 +19,7 @@ import { typeOptions, useDocumentCategories } from "@/components/internal/use-do
 import { internalStyles as ui } from "./internal-theme";
 import DraftPreview from "./draft-preview";
 import WordDraftPreview from "./word-draft-preview";
-import TemplateUpload from "./template-upload";
+import TemplateUpload, { type WordForSave } from "./template-upload";
 import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
 import ApprovalPanel from "./approval-panel";
@@ -61,6 +61,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [numberSetup, setNumberSetup] = useState({ busy: false, error: "", businessId: "" });
   const refilled = useRef("");
   const receipt = useRef<string|null|undefined>(undefined);
+  const prepareWord = useRef<(() => Promise<WordForSave | null>) | null>(null);
   const wordReadVersion = useRef(0);
   const retryLoad = (next: (v: number) => number) => { setLoading(true); setError(""); setLoadAttempt(next); };
   useEffect(() => { const mq = window.matchMedia("(max-width: 850px)"); const update = () => setMobile(mq.matches); update(); mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }, []);
@@ -367,14 +368,18 @@ export default function DraftEditor({ id }: { id?: string }) {
   }
   async function save() { if (!form.current?.reportValidity()) return;
     if (!content.customerId) { setError("Tìm và chọn khách hàng trước khi lưu nháp."); focusIssue("partyType"); return; } setBusy(true); setError(""); setSuccess(""); setConflict(false);
-    try { if (receipt.current === null) throw new Error("Cập nhật bản xem trước Word trước khi lưu nháp.");
-      const payload = { content: contentForServer(content), wordPreviewToken:receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected };
+    try {
+      // The Word as edited now, with the form's values filled in, is what gets saved; its items go with it (the token covers them).
+      const word = await prepareWord.current?.();
+      if (!word && receipt.current === null) throw new Error("Văn bản Word chưa mở xong. Thử lại sau giây lát.");
+      const latest = word ? { ...content, wordItemsTable: !!word.items, items: word.items ?? [], vatPercent: word.items ? word.vatPercent : content.vatPercent } : content;
+      const payload = { content: contentForServer(latest), wordPreviewToken: word?.token ?? receipt.current, renewalSourceId: renewal?.id, rowVersion: record?.rowVersion, versionRowVersion: record?.versionRowVersion, parentDocumentId: id ? null : parent?.record.id ?? null, printedCopies: copies.printed, expectedReturnCopies: copies.expected };
       const saved = await internalApi<DraftRecord>(id ? `/contract-drafts/${id}` : "/contract-drafts", id ? "PUT" : "POST", payload);
       receipt.current = undefined;
       refilled.current = `${saved.id}:${saved.versionNo}`;
       setRecord(saved); setCopiesEdit(null);
       setContent({ ...saved.content, fields: { ...DEFAULT_PROVIDER_FIELDS, ...saved.content.fields } });
-      setDirty(false); dirtyRef.current = false; setSuccess("Đã lưu bản nháp thành công."); if (!id) router.replace(`/workspace/contracts/drafts/${saved.id}`);
+      setDirty(false); dirtyRef.current = false; setSuccess("Đã lưu bản nháp thành công." + (word?.unfilled.length ? ` Văn bản Word không còn dòng để điền: ${word.unfilled.join(", ")}. Hãy tự thêm vào Word nếu cần.` : "")); if (!id) router.replace(`/workspace/contracts/drafts/${saved.id}`);
     } catch (e) { setError((e as Error).message); if(e instanceof InternalApiError && e.issues.length) focusIssue(e.issues[0].path); setConflict(e instanceof InternalApiError && e.status === 409); } finally { setBusy(false); }
   }
   async function reload() { if (dirty && !window.confirm("Tải lại sẽ bỏ nội dung chưa lưu của bạn. Tiếp tục?")) return; retryLoad(v => v + 1); setConflict(false); }
@@ -507,7 +512,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
       {/* Items and prices are only the price table written in the Word text; there is no separate items table to fill. */}
       {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
-        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,receipt,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
+        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,receipt,prepareSave:prepareWord,saving:busy,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
           onItems: value => {
             if (readOnly) return;
             // No items table in the Word: no items, and none required (the server decides the same when it opens the Word).

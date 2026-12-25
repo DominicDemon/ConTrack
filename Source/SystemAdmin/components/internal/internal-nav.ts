@@ -2,7 +2,6 @@ import {
   Building2,
   Contact,
   FileSignature,
-  FileChartColumnIncreasing,
   Files,
   KeyRound,
   LockKeyhole,
@@ -17,6 +16,10 @@ import {
 /** One screen of the internal workspace (screens not moved to MASTER yet are listed in Backend/docs/REFACTOR-NOI-BO.md). permissions: any one grants it; empty = everyone. */
 export type NavItem = { label: string; icon: LucideIcon; href: string; permissions: string[] };
 
+/** Ban Giám Đốc handles the tickets of every department from its own list; a department head keeps Hỗ trợ khách hàng. */
+export const CUSTOMER_TICKETS_PATH = "/workspace/customer-tickets";
+export const isTicketDirector = (permissions: string[]) => permissions.includes("ticket.oversee");
+
 /** Order follows the departments: Ban Giám Đốc, Kinh doanh, Kỹ thuật, Hành chính - Pháp chế (005-department-roles.sql). */
 export const NAV_ITEMS: NavItem[] = [
   { label: "Tổng quan", icon: LayoutDashboard, href: "/workspace", permissions: [] },
@@ -26,7 +29,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Nhân viên & phân quyền", icon: UsersRound, href: "/workspace/admin/employees", permissions: ["employee.manage"] },
   { label: "Phòng ban", icon: Building2, href: "/workspace/admin/departments", permissions: ["department.manage"] },
   { label: "Quản lý hợp đồng", icon: FileSignature, href: "/workspace/contracts", permissions: ["draft.write", "contract.check", "contract.approve", "draft.manage.all"] },
-  { label: "Báo cáo hợp đồng", icon: FileChartColumnIncreasing, href: "/workspace/contract-reports", permissions: ["draft.manage.all", "contract.approve"] },
   { label: "Hợp đồng giấy scan", icon: ScanLine, href: "/workspace/scanned-contracts", permissions: ["contract.scanned.view"] },
   { label: "Tìm hợp đồng", icon: Search, href: "/workspace/signed-contracts/search", permissions: ["contract.signed_evidence.view", "contract.scanned.view"] },
   { label: "Key của tôi", icon: LockKeyhole, href: "/workspace/my-key", permissions: ["contract.signed_evidence.view", "contract.scanned.view"] },
@@ -35,6 +37,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Sản phẩm và dịch vụ (/workspace/catalog) is hidden from the menu and the overview for now; the page still works by its URL.
   // To show it again: { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] }
   { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["draft.write"] },
+  { label: "Ticket khách hàng", icon: LifeBuoy, href: CUSTOMER_TICKETS_PATH, permissions: ["ticket.oversee"] },
   { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 

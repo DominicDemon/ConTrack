@@ -123,6 +123,16 @@ public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, I
     private async Task SaveAsync(OcrJob job, ScanKeywordResult result, CancellationToken cancellationToken)
     {
         var fileId = job.FileStorageFileid;
+        var contractCode = job.ContractDocumentId is null ? null : await db.ContractDocuments.AsNoTracking()
+            .Where(document => document.ContractDocumentId == job.ContractDocumentId)
+            .Select(document => document.ContractDocumentCode)
+            .SingleOrDefaultAsync(cancellationToken);
+        var keywords = result.Keywords
+            .Select(keyword => keyword.Type == ScanKeywordType.ContractCode
+                ? keyword with { Value = ContractScanKeywordExtractor.CorrectCode(keyword.Value, contractCode) }
+                : keyword)
+            .DistinctBy(keyword => (keyword.Type, keyword.Value.ToUpperInvariant()))
+            .ToList();
         await db.ExecuteInTransactionAsync(async () =>
         {
             await db.ContractScanKeywords
@@ -138,7 +148,7 @@ public sealed class ScanKeywordJobRunner(MasterDbContext db, IFileStore files, I
                 .ToHashSet();
 
             var now = DateTime.UtcNow;
-            db.ContractScanKeywords.AddRange(result.Keywords
+            db.ContractScanKeywords.AddRange(keywords
                 .Where(keyword => !manual.Contains(((int)keyword.Type, keyword.Value.ToUpperInvariant())))
                 .Select(keyword => new ContractScanKeyword
                 {

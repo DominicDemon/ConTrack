@@ -391,13 +391,13 @@ public static class InternalHost
         });
         quotations.MapGet("/{id:long}/reviews", async (long id, HttpContext c, IContractReviewRepository reviews, CancellationToken ct) =>
             Results.Ok(await reviews.Reviews(id, Current(c), ct)));
-        // Hỗ trợ khách hàng: Chỉ nhân sự thuộc 2 phòng ban (Kỹ thuật, Hành chính) có quyền ticket.handle/ticket.manage.all mới được truy cập
+        // Hỗ trợ khách hàng: 2 phòng ban (Kỹ thuật, Hành chính) có ticket.handle/ticket.manage.all; Ban Giám Đốc (ticket.oversee) xử lý được ticket của cả 2 phòng
         var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
             var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
             RequirePasswordChanged(user);
-            if (!user.Permissions.Contains("ticket.handle") && !user.Permissions.Contains("ticket.manage.all"))
+            if (!user.Permissions.Contains("ticket.handle") && !user.Permissions.Contains("ticket.manage.all") && !user.Permissions.Contains("ticket.oversee"))
                 throw new InternalAppException(403, "Bạn không có quyền xử lý yêu cầu hỗ trợ.");
             c.Items[UserKey] = user;
             if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
@@ -436,6 +436,24 @@ public static class InternalHost
             await s.MarkAdminNotificationReadAsync(TicketActor(c).Id, id, ct) ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy thông báo."));
         tickets.MapPost("/notifications/mark-all-read", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             Results.Ok(new { changed = await s.MarkAllAdminNotificationsReadAsync(TicketActor(c).Id, ct) }));
+        // Ban Giám Đốc sees every ticket customers sent, in any department, and can delete one; it handles them through /tickets like a head.
+        var directorTickets = api.MapGroup("/director/tickets").AddEndpointFilter(async (invocation, next) =>
+        {
+            var c = invocation.HttpContext;
+            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
+            RequirePasswordChanged(user);
+            if (!user.Permissions.Contains("ticket.oversee"))
+                throw new InternalAppException(403, "Chỉ Ban Giám Đốc được xem toàn bộ ticket của khách hàng.");
+            c.Items[UserKey] = user;
+            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
+            return await next(invocation);
+        });
+        directorTickets.MapGet("", async (ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetAllForDirectorAsync(ct)));
+        directorTickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            Found(await s.GetByIdForDirectorAsync(id, TicketActor(c).Id, ct)));
+        directorTickets.MapPost("/{id:int}/delete", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+            await s.DeleteByDirectorAsync(id, TicketActor(c).Id, TicketActor(c).Name, ct)
+                ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ."));
         var secured = api.MapGroup("").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
@@ -444,7 +462,7 @@ public static class InternalHost
             var path = (c.Request.Path.Value ?? "").TrimEnd('/').ToLowerInvariant();
             var directorAction = user.CanApprove && c.GetEndpoint()?.Metadata.GetMetadata<DirectorAction>() is not null;
             var legalContractRead = user.CanManageLegal && HttpMethods.IsGet(c.Request.Method)
-                && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress" or "/api/internal/contract-archive"
+                && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress"
                     or "/api/internal/contract-signing-monitor" or "/api/internal/company-signing/queue" or "/api/internal/contract-templates"
                     or "/api/internal/contract-template-library" or "/api/internal/document-categories"
                     || System.Text.RegularExpressions.Regex.IsMatch(path,
@@ -732,11 +750,6 @@ public static class InternalHost
             c.Response.Headers.CacheControl = "private, no-store";
             return Results.File(await signing.InternalFinalDocument(Current(c), documentId, versionId, ct), "application/pdf");
         });
-        secured.MapGet("/contract-archive", async (string? search, int? status, string? partyType, DateTime? createdFrom, DateTime? createdTo, int? limit, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-        {
-            if (!Current(c).CanManageContractWorkflow) throw new InternalAppException(403, "Bạn không có quyền xem kho hợp đồng.");
-            return Results.Ok(await r.ContractArchive(string.IsNullOrWhiteSpace(search) ? null : search.Trim(), status, ct, partyType, createdFrom, createdTo, limit ?? 200));
-        });
         secured.MapGet("/contract-signing-monitor", async (string? search, int? status, string? partyType, HttpContext c, IInternalRepository r, CancellationToken ct) =>
         {
             if (!Current(c).CanManageContractWorkflow) throw new InternalAppException(403, "Bạn không có quyền theo dõi ký.");
@@ -821,7 +834,7 @@ public static class InternalHost
     private static (int Id, string Name) TicketActor(HttpContext c) { var user = Current(c); return (CustomerPortalEndpoints.TicketId(user.Id), user.Name); }
     /// <summary>Assigning, closing, replying to the customer and changing status are the department head's (main's workflow; the service relies on the UI for assign).</summary>
     private static (int Id, string Name) TicketManager(HttpContext c) =>
-        (Current(c).Permissions.Contains("ticket.manage.all") || Current(c).IsManager || Current(c).Username == "sysadmin")
+        (Current(c).Permissions.Contains("ticket.manage.all") || Current(c).Permissions.Contains("ticket.oversee") || Current(c).IsManager || Current(c).Username == "sysadmin")
             ? TicketActor(c) : throw new InternalAppException(403, "Chỉ trưởng phòng được phân công, trao đổi với khách hoặc đóng yêu cầu hỗ trợ.");
     private static IResult Found<T>(T? value) where T : class => value is null ? throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ.") : Results.Ok(value);
     private static InternalUser RequireProductManage(HttpContext c) => Current(c) is var user && user.Permissions.Contains(CatalogRules.ProductManage)

@@ -68,6 +68,8 @@ export interface DepartmentStaffDto {
   departmentId?: number | null;
   departmentName?: string | null;
   isManager: boolean;
+  /** Ban Giám Đốc taking the ticket, not a member of the department. */
+  isDirector?: boolean;
   employeePhone?: string | null;
   /** Open tickets this employee is assigned to. */
   activeTicketCount?: number;

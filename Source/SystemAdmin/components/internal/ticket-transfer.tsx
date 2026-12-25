@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ticketApi, type TicketDto, type TicketTransferTargetDto } from "@/services/internal-ticket-api";
 
 /** The department head passes on a ticket the customer sent to the wrong department. */
-export default function TicketTransfer({ ticket, onTransferred }: { ticket: TicketDto; onTransferred: () => void }) {
+export default function TicketTransfer({ ticket, staysVisible, onTransferred }: { ticket: TicketDto; /** Ban Giám Đốc still sees it afterwards. */ staysVisible?: boolean; onTransferred: () => void }) {
   const [open, setOpen] = useState(false);
   const [targets, setTargets] = useState<TicketTransferTargetDto[] | null>(null);
   const [departmentId, setDepartmentId] = useState("");
@@ -71,7 +71,7 @@ export default function TicketTransfer({ ticket, onTransferred }: { ticket: Tick
           <DialogHeader>
             <DialogTitle>Chuyển phòng ban</DialogTitle>
             <DialogDescription>
-              Yêu cầu {ticket.ticketCode} đang ở {ticket.department}. Sau khi chuyển, phòng bạn không còn xem được yêu cầu này.
+              Yêu cầu {ticket.ticketCode} đang ở {ticket.department}. Sau khi chuyển, {staysVisible ? "phòng này" : "phòng bạn"} không còn xem được yêu cầu này.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

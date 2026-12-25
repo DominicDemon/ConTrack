@@ -186,7 +186,7 @@ public static class InternalDraftPolicy
         if (subtotal - discount + vat > 9999999999999999.99m) throw new ArgumentException("Tổng giá trị vượt giới hạn lưu trữ.");
         input.Totals = new(subtotal, discount, vat, subtotal - discount + vat);
         input.TemplateSnapshot = template;
-        input.MissingFields = template.Fields.Where(f => f.Required
+        input.MissingFields = template.Fields.Where(f => DraftCompletionPolicy.IsRequired(f, input.PartyType)
             && !(template.WordStorageKey is not null && f.Key.StartsWith("PROVIDER_", StringComparison.Ordinal))
             && string.IsNullOrWhiteSpace(input.Fields.GetValueOrDefault(f.Key))).Select(f => f.Label).ToList();
         // A Word contract's items are the rows of the value table in its own text (same wording as Shared/draft-validation.ts).

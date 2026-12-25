@@ -323,7 +323,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     /// The draft's Word to open in OnlyOffice: the page's block edits (Bên A, contract number) applied, the items table's
     /// amounts and totals computed and the draft's values filled in. An empty value and every amount keep their placeholder for the print.
     /// </summary>
-    public WordOfficeDocument OfficeOpen(WordEditorPreview input, TemplateDefinition source, long actor)
+    /// <param name="saved">The draft as saved, when the source is its own Word: lines typed there by hand are kept.</param>
+    public WordOfficeDocument OfficeOpen(WordEditorPreview input, TemplateDefinition source, long actor, DraftContent? saved = null)
     {
         var extracted = ReadReceipt(input.Document.SourceToken, actor);
         if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
@@ -334,7 +335,8 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
         var print = PrintValues(input.Content, source);
         // Bên A's lines take the draft's values even where the template wrote sample text instead of {{…}}.
-        bytes = InternalWordDetails.FillParty(bytes, print, clearMissing: input.Content.CustomerId > 0);
+        bytes = InternalWordDetails.FillParty(bytes, print, clearMissing: input.Content.CustomerId > 0,
+            saved is null ? null : PrintValues(saved, source));
         // Amounts keep their placeholder too: prices are typed after this, and a filled amount would never change again.
         var values = print.Where(p => !string.IsNullOrWhiteSpace(p.Value) && !AmountKeys.Contains(p.Key)).ToDictionary();
         bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
@@ -393,6 +395,23 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, DraftSignature(input.Content, source, draftId), opened.SourceHash, Hash(bytes), DateTime.UtcNow.AddMinutes(30))));
         cache.Set("draft-word:" + token, bytes, TimeSpan.FromMinutes(30));
         return new(Convert.ToBase64String(pdf), token, items, input.Content.VatPercent);
+    }
+
+    /// <summary>"Điền dữ liệu" on a draft already edited in OnlyOffice: the file the editor gives back takes the values changed since it was last filled.</summary>
+    public async Task<WordOfficeRefillResult> OfficeRefill(WordOfficeRefill input, TemplateDefinition source, bool newDraft, long actor, CancellationToken ct)
+    {
+        var opened = ReadReceipt(input.SourceToken, actor);
+        if (opened.Fingerprint != OfficeFingerprint || !string.Equals(opened.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InternalAppException(409, "Nguồn Word đã thay đổi. Mở lại trình soạn.");
+        var bytes = InternalWordDocument.Decode(input.DocumentBase64);
+        InternalWordDocument.Validate(bytes);
+        input.Content.Terms = source.Terms.ToList();
+        (bytes, var items) = ApplyItemsTable(bytes, input.Content, source);
+        Dictionary<string, string> Values(DraftContent content) => PrintValues(content, source).Where(p => !AmountKeys.Contains(p.Key)).ToDictionary();
+        (bytes, var unfilled) = InternalWordDetails.Refill(bytes, await ReadWord(source, ct), Values(input.Previous), Values(input.Content),
+            clearMissing: input.Content.CustomerId > 0, template: newDraft);
+        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, OfficeFingerprint, opened.SourceHash, Hash(bytes), DateTime.UtcNow.AddHours(8))));
+        return new(Convert.ToBase64String(bytes), token, items, input.Content.VatPercent, unfilled);
     }
 
     private static string DraftSignature(DraftContent content, TemplateDefinition template, long? draftId) =>

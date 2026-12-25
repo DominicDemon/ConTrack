@@ -47,6 +47,11 @@ public sealed record WordDraftPreview(long? DraftId, DraftContent Content, bool 
 public sealed record WordEditorPreview(WordTemplateInput Document, DraftContent Content);
 /// <summary>A contract draft written in OnlyOffice: the file the editor gives back, and the token of the file it was opened from.</summary>
 public sealed record WordOfficePreview(string DocumentBase64, string SourceToken, DraftContent Content);
+/// <summary>A draft edited in OnlyOffice that takes the draft's new values without losing the edits.</summary>
+/// <param name="Previous">The draft as the file was last filled with.</param>
+public sealed record WordOfficeRefill(string DocumentBase64, string SourceToken, DraftContent Content, DraftContent Previous);
+/// <param name="Unfilled">Keys of the changed values the text has no line for.</param>
+public sealed record WordOfficeRefillResult(string DocumentBase64, string SourceToken, List<DraftItem>? Items, decimal VatPercent, List<string> Unfilled);
 /// <param name="Items">The items read from the items table of the Word content; null when it has none (the draft keeps its own).</param>
 public sealed record WordOfficeDocument(string DocumentBase64, string SourceToken, List<DraftItem>? Items, decimal VatPercent);
 public sealed record WordOfficePreviewResult(string PdfBase64, string PreviewToken, List<DraftItem>? Items, decimal VatPercent);

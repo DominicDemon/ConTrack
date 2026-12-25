@@ -540,6 +540,7 @@ public static class InternalHost
             if (!InternalDraftService.CanEditTerms(actor, draft.EmployeeId, draft.Content)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
             if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");
             context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
+            context.Items["draftWordSaved"] = draft.Content;
             return await next(invocation);
         });
         secured.MapGet("/contract-drafts/{id:long}/renewal-source", async (long id, HttpContext c, InternalDraftService service, CancellationToken ct) =>
@@ -571,6 +572,9 @@ public static class InternalHost
         newDraftWord.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
             Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        newDraftWord.MapPost("/office-refill", async (long id, WordOfficeRefill input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficeRefill(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, true, Current(c).Id, ct)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         newDraftWord.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
@@ -585,7 +589,11 @@ public static class InternalHost
             Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         wordDrafts.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
-            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
+            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id,
+                (ContractManagement.Domain.Internal.DraftContent)c.Items["draftWordSaved"]!)))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
+        wordDrafts.MapPost("/office-refill", async (long id, WordOfficeRefill input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
+            Results.Ok(await service.OfficeRefill(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, false, Current(c).Id, ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         wordDrafts.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
             Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))

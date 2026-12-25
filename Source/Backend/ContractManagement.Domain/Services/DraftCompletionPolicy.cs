@@ -17,6 +17,14 @@ public static class DraftCompletionPolicy
         new("PROVIDER_ADDRESS", "Địa chỉ công ty", true), new("PROVIDER_TAX_CODE", "Mã số thuế công ty", true),
         new("PROVIDER_PHONE", "Điện thoại công ty"), new("PROVIDER_FAX", "Fax công ty"), new("PROVIDER_REPRESENTATIVE_TITLE", "Chức vụ đại diện công ty"),
         new("PROVIDER_BANK_ACCOUNT_NUMBER", "Tài khoản số công ty"), new("PROVIDER_BANK_NAME", "Ngân hàng công ty")];
+    /// <summary>Whether a draft for this kind of customer needs the field: a business needs its tax code (checked on its own in Prepare), not a
+    /// phone; a person the reverse. Every other field, the address included, follows the template's flag. Same rule as fieldRequired in Shared/draft-validation.ts.</summary>
+    public static bool IsRequired(DraftField field, string partyType) => field.Key switch
+    {
+        "CUSTOMER_TAX_CODE" => false,
+        "CUSTOMER_CONTACT_PHONE" => field.Required && partyType != "BUSINESS",
+        _ => field.Required
+    };
     public static readonly string[] ComputedKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "PAYMENT_SCHEDULE", "ITEM_LIST", "CONTRACT_NAME", "EFFECTIVE_DATE", "EXPIRE_DATE", "CONTRACT_NUMBER", "PAYMENT_METHOD"];
     public static TemplateDefinition UpgradeTemplate(TemplateDefinition template) => template with { Fields = template.Fields.Concat(PartyFields.Where(f => template.Fields.All(x => x.Key != f.Key))).ToList() };
     public static void ValidateTemplate(TemplateDefinition template)

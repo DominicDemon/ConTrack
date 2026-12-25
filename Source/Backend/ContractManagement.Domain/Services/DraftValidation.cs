@@ -26,7 +26,7 @@ public static class DraftValidation
         // The template's own required flags decide, party fields included (UpgradeTemplate only adds the ones it lacks).
         var fields = content.TemplateSnapshot is { } snapshot ? DraftCompletionPolicy.UpgradeTemplate(snapshot).Fields : DraftCompletionPolicy.PartyFields.ToList();
         // Word templates carry Bên B in the file itself (same rule as InternalDraftPolicy.Prepare).
-        foreach (var field in fields.Where(f => f.Required && !(word && f.Key.StartsWith("PROVIDER_", StringComparison.Ordinal))))
+        foreach (var field in fields.Where(f => DraftCompletionPolicy.IsRequired(f, content.PartyType) && !(word && f.Key.StartsWith("PROVIDER_", StringComparison.Ordinal))))
         {
             var path = "fields." + field.Key;
             if (string.IsNullOrWhiteSpace(content.Fields.GetValueOrDefault(field.Key)) && issues.All(i => i.Path != path))

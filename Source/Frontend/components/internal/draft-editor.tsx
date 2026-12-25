@@ -7,7 +7,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, GripVertical, ListChecks, Plus, Save, Trash2, Users, Wallet } from "lucide-react";
 import { completePartyFields, internalApi, InternalApiError, estimateTotals, money, dateTime, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerInput, type ProductOption, type DraftItem } from "@/services/internal-api";
 import { internalStyles as ui } from "./internal-theme";
-import { DEFAULT_PROVIDER_FIELDS } from "../../../Shared/draft-validation";
+import { DEFAULT_PROVIDER_FIELDS, fieldRequired } from "../../../Shared/draft-validation";
 import DraftPreview from "./draft-preview";
 import WordDraftPreview from "./word-draft-preview";
 import TemplateUpload from "./template-upload";
@@ -53,7 +53,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const sourceTemplate = content.templateSnapshot ?? templates.find(t => t.id === content.templateId);
   const template = sourceTemplate && (true ? completePartyFields(sourceTemplate) : sourceTemplate);
   const totals = estimateTotals(content);
-  const missing = [...(template?.fields.filter(f => f.required && !content.fields[f.key]?.trim()).map(f => f.label) ?? []), ...(!content.items.length ? ["Hạng mục hợp đồng"] : []), ...(!content.terms.length || content.terms.some(t => !t.content.trim()) ? ["Nội dung điều khoản"] : [])];
+  const missing = [...(template?.fields.filter(f => fieldRequired(f, content.partyType) && !content.fields[f.key]?.trim()).map(f => f.label) ?? []), ...(!content.items.length ? ["Hạng mục hợp đồng"] : []), ...(!content.terms.length || content.terms.some(t => !t.content.trim()) ? ["Nội dung điều khoản"] : [])];
   function selectCustomer(customer: CustomerOption) { change(c => ({ ...c, customerId: customer.id, fields: c.templateSnapshot?.manualWordContent ? { ...customer.fields, ...c.fields } : { ...c.fields, ...customer.fields } })); }
   async function selectWordTemplate(t: TemplateDefinition) {
     const version = ++wordReadVersion.current;
@@ -106,7 +106,7 @@ export default function DraftEditor({ id }: { id?: string }) {
         <button type="button" className={ui.secondaryButton} onClick={() => setCustomerForm(customerForm ? null : newCustomer())}><Plus size={16}/>{customerForm ? "Đóng tạo khách hàng" : "Tạo nhanh khách hàng"}</button>
         {customerForm && <div className={s.lineItem}><strong style={{ fontSize: 14 }}>Khách hàng mới</strong>{([["name", "Tên hiển thị *"], ["phone", "Số điện thoại *"], ["email", "Email"], ["company", "Tên doanh nghiệp (nếu có)"], ["taxCode", "Mã số thuế doanh nghiệp"], ["address", "Địa chỉ"]] as const).map(([key, label]) => <Field key={key} label={label}><input className={ui.field} value={customerForm[key]} onChange={e => setCustomerForm({ ...customerForm, [key]: e.target.value })}/></Field>)}<button disabled={customerBusy} type="button" className={ui.primaryButton} onClick={createCustomer}>{customerBusy ? "Đang tạo…" : "Tạo và chọn khách hàng"}</button></div>}
       </>}
-      {template.fields.filter(f => f.key.startsWith("CUSTOMER_")).map(f => <Field key={f.key} label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>)}
+      {template.fields.filter(f => f.key.startsWith("CUSTOMER_")).map(f => <Field key={f.key} label={f.label + (fieldRequired(f, content.partyType) && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>)}
     </div></section>
     {!template.isImported && <section className={s.section}><h2><Building2/>Công ty mình · Bên B</h2><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(f => <Field key={f.key} label={f.label + (f.required && !content.fields[f.key]?.trim() ? " · cần hoàn thiện" : "")}><input maxLength={4000} className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key, e.target.value)}/></Field>)}</div></section>}
     <section className={s.section}><h2><Wallet/>Hạng mục và giá trị</h2>

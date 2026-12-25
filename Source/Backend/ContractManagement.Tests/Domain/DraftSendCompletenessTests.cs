@@ -34,6 +34,21 @@ public class DraftSendCompletenessTests
         Assert.Equal(["Thiếu nội dung điều khoản “ĐIỀU 3: ĐƠN GIÁ”."], terms);
     }
 
+    [Theory]
+    [InlineData("BUSINESS", true, false)]
+    [InlineData("PERSON", false, true)]
+    public void ABusinessNeedsItsTaxCodeAPersonThePhoneAndBothTheAddress(string party, bool tax, bool phone)
+    {
+        // Even a template that marks the tax code required does not ask a person for it.
+        var template = DraftCompletionPolicy.UpgradeTemplate(new TemplateDefinition(1, "Mẫu", "1", false,
+            [new("CUSTOMER_TAX_CODE", "Mã số thuế", true)], [new("a", "Điều 1", "Nội dung")], WordStorageKey: "source.docx"));
+        var draft = new DraftContent { TemplateId = 1, CustomerId = 1, PartyType = party, Name = "Hợp đồng", Terms = template.Terms.ToList() };
+        var paths = DraftValidation.SendIssues(InternalDraftPolicy.Prepare(draft, template)).Select(i => i.Path).ToList();
+        Assert.Equal(tax, paths.Contains("fields.CUSTOMER_TAX_CODE"));
+        Assert.Contains("fields.CUSTOMER_ADDRESS", paths);
+        Assert.Equal(phone, paths.Contains("fields.CUSTOMER_CONTACT_PHONE"));
+    }
+
     [Fact]
     public void ManualDraftStillRequiresProviderBeforeSending()
     {

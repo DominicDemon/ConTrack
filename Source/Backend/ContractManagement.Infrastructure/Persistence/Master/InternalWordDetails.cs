@@ -146,8 +146,11 @@ public static class InternalWordDetails
     /// template needs no {{…}} for them; a line holding its placeholder gets the same value Fill would give. A line read
     /// unclearly is left as it is (the same lines Extract skips). With clearMissing, a line the draft has no value for is emptied instead of
     /// keeping another company's sample; otherwise it keeps it. Bên B is never touched.
+    /// With previous (the values the document was last filled with) what was typed by hand stays: only a value that changed since is
+    /// written, and only a line still holding the previous value, a placeholder or the template's sample is emptied.
     /// </summary>
-    public static byte[] FillParty(byte[] document, IReadOnlyDictionary<string, string> values, bool clearMissing)
+    public static byte[] FillParty(byte[] document, IReadOnlyDictionary<string, string> values, bool clearMissing,
+        IReadOnlyDictionary<string, string>? previous = null, IReadOnlySet<(string Key, string Value)>? samples = null)
     {
         var blocks = InternalWordDocument.Blocks(document);
         var texts = blocks.ToDictionary(b => b.Id, b => b.Text);
@@ -161,6 +164,13 @@ public static class InternalWordDetails
             if (!hit.Key.StartsWith("CUSTOMER_", StringComparison.Ordinal)) continue;
             var value = values.TryGetValue(hit.Key, out var given) ? Clean(given) : "";
             if (value.Length == 0 && !clearMissing) continue;
+            if (previous is not null)
+            {
+                var before = Clean(previous.GetValueOrDefault(hit.Key) ?? "");
+                var written = Clean(hit.Value);
+                if (value.Length > 0 ? value == before
+                    : written.Length == 0 || (written != before && !written.Contains("{{") && samples?.Contains((hit.Key, written)) != true)) continue;
+            }
             // The chosen customer has nothing for this line (no fax, no bank…): the line leaves the contract. "Bên A:" itself stays.
             if (value.Length == 0 && hit.Key != "CUSTOMER_COMPANY")
             {
@@ -185,6 +195,39 @@ public static class InternalWordDetails
         }
         var edited = changed ? InternalWordDocument.Edit(document, blocks.Select(b => b with { Text = texts[b.Id], Formatting = bold.GetValueOrDefault(b.Id) }).ToList()) : document;
         return InternalWordDocument.DropLines(edited, drop); // the ids are paragraph positions, unchanged by Edit
+    }
+
+    /// <summary>
+    /// Writes the values that changed since the last fill into a document edited by hand, leaving the rest of its text alone.
+    /// A line whose placeholder is already filled is found by its text as filled before; one edited since, or one that could
+    /// stand for something else, is left. Unfilled: the changed values the document still does not show.
+    /// </summary>
+    /// <param name="source">The document the placeholders were filled in.</param>
+    /// <param name="template">The source is a template (or an old contract), so its Bên A lines are samples, not typed for this draft.</param>
+    public static (byte[] Bytes, List<string> Unfilled) Refill(byte[] document, byte[] source, IReadOnlyDictionary<string, string> previous,
+        IReadOnlyDictionary<string, string> values, bool clearMissing, bool template)
+    {
+        var sourceBlocks = InternalWordDocument.Blocks(source);
+        var samples = template ? PartyHits(sourceBlocks.Where(b => b.Location.StartsWith("Nội dung")).ToList(), [])
+            .Select(h => (h.Key, Clean(h.Value))).ToHashSet() : null;
+        var bytes = FillParty(document, values, clearMissing, previous, samples);
+
+        static string Render(string text, IReadOnlyDictionary<string, string> with) => InternalWordDocument.PlaceholderPattern.Replace(text,
+            m => with.GetValueOrDefault(m.Value[2..^2]) is { } v && !string.IsNullOrWhiteSpace(v) ? v : m.Value);
+        var lines = sourceBlocks.Select(b => (Old: Clean(Render(b.Text, previous)), New: Render(b.Text, values))).Where(l => l.Old.Length > 0)
+            .GroupBy(l => l.Old).Where(g => g.Select(l => l.New).Distinct().Count() == 1 && Clean(g.First().New) != g.Key)
+            .ToDictionary(g => g.Key, g => g.First().New);
+        var blocks = InternalWordDocument.Blocks(bytes);
+        if (blocks.Any(b => lines.ContainsKey(Clean(b.Text))))
+            bytes = InternalWordDocument.Edit(bytes, blocks.Select(b => lines.TryGetValue(Clean(b.Text), out var text) ? b with { Text = text } : b).ToList());
+        bytes = InternalWordDocument.Fill(bytes, values, preserveUnknown: true);
+
+        var result = string.Join("\n", InternalWordDocument.Blocks(bytes).Select(b => Clean(b.Text)));
+        var unfilled = values.Where(p => !string.IsNullOrWhiteSpace(p.Value) && Clean(p.Value) != Clean(previous.GetValueOrDefault(p.Key) ?? "")
+            && (p.Key.StartsWith("CUSTOMER_", StringComparison.Ordinal) && !p.Key.StartsWith("CUSTOMER_LIAISON_", StringComparison.Ordinal)
+                || sourceBlocks.Any(b => b.Text.Contains("{{" + p.Key + "}}")))
+            && !result.Contains(Clean(p.Value))).Select(p => p.Key).ToList();
+        return (bytes, unfilled);
     }
 
     /// <summary>A Bên A / Bên B line the contract writes out: its field, its value, the label's block and, when the value sits

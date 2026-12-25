@@ -462,7 +462,7 @@ public static class InternalHost
             var path = (c.Request.Path.Value ?? "").TrimEnd('/').ToLowerInvariant();
             var directorAction = user.CanApprove && c.GetEndpoint()?.Metadata.GetMetadata<DirectorAction>() is not null;
             var legalContractRead = user.CanManageLegal && HttpMethods.IsGet(c.Request.Method)
-                && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress" or "/api/internal/contract-archive"
+                && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress"
                     or "/api/internal/contract-signing-monitor" or "/api/internal/company-signing/queue" or "/api/internal/contract-templates"
                     or "/api/internal/contract-template-library" or "/api/internal/document-categories"
                     || System.Text.RegularExpressions.Regex.IsMatch(path,
@@ -749,11 +749,6 @@ public static class InternalHost
         {
             c.Response.Headers.CacheControl = "private, no-store";
             return Results.File(await signing.InternalFinalDocument(Current(c), documentId, versionId, ct), "application/pdf");
-        });
-        secured.MapGet("/contract-archive", async (string? search, int? status, string? partyType, DateTime? createdFrom, DateTime? createdTo, int? limit, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-        {
-            if (!Current(c).CanManageContractWorkflow) throw new InternalAppException(403, "Bạn không có quyền xem kho hợp đồng.");
-            return Results.Ok(await r.ContractArchive(string.IsNullOrWhiteSpace(search) ? null : search.Trim(), status, ct, partyType, createdFrom, createdTo, limit ?? 200));
         });
         secured.MapGet("/contract-signing-monitor", async (string? search, int? status, string? partyType, HttpContext c, IInternalRepository r, CancellationToken ct) =>
         {

@@ -17,7 +17,7 @@ const overviewGroups = {
   ],
   director: [
     // Ban Giám Đốc also holds Hành chính's screens (031-director-permissions.sql).
-    { title: "Hợp đồng & khách hàng", paths: ["contracts", "customers", "customer-tickets", "contract-reports", "scanned-contracts", "signed-contracts/search"] },
+    { title: "Hợp đồng & khách hàng", paths: ["contracts", "customers", "customer-tickets", "scanned-contracts", "signed-contracts/search"] },
     { title: "Văn bản", paths: ["templates", "document-categories", "number-rules"] },
     { title: "Nhân sự", paths: ["admin/employees", "admin/departments"] },
     { title: "Hệ thống", paths: ["my-key", "encryption-keys"] },

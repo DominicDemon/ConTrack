@@ -30,13 +30,11 @@ export default function ProgressList() {
   const user = useInternalUser();
   const [data, setData] = useState<Page | null>(null); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true); const [acting, setActing] = useState(false); const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  // Báo cáo hợp đồng có thể mở thẳng danh sách với các điều kiện đã chọn.
-  const [initial] = useState(() => new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
-  const [search, setSearch] = useState(initial.get("search") ?? ""); const [owner, setOwner] = useState(initial.get("ownerId") ?? ""); const [stage, setStage] = useState("");
+  const [search, setSearch] = useState(""); const [owner, setOwner] = useState(""); const [stage, setStage] = useState("");
   type Column = "name" | "customer" | "owner" | "stage" | "department" | "updated";
   const [sort, setSort] = useState<SortState<Column>>({ key: "updated", dir: "desc" });
   const sortBy = (key: Column, firstDir: "asc" | "desc" = "asc") => { setPage(1); setSort(old => old.key === key ? { key, dir: old.dir === "asc" ? "desc" : "asc" } : { key, dir: firstDir }); };
-  const [from, setFrom] = useState(initial.get("from") ?? ""); const [to, setTo] = useState(initial.get("to") ?? ""); const [page, setPage] = useState(1); const [reload, setReload] = useState(0);
+  const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [page, setPage] = useState(1); const [reload, setReload] = useState(0);
   const [items, setItems] = useState<ExpiringContract[] | null>(null);
   const [expiryError, setExpiryError] = useState("");
   const [expiryPage, setExpiryPage] = useState(1);

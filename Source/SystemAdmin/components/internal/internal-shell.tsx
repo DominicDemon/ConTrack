@@ -28,10 +28,20 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   const path = usePathname();
 
   const hideSidebar = !menuOpen;
-  useEffect(() => { setMenuOpen(false); }, [path]);
-  // The open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
+  // On a wide screen the open menu sits beside the page, which narrows to make room; on a narrow one it lies over the page.
+  const [wide, setWide] = useState(false);
   useEffect(() => {
-    if (!menuOpen) return;
+    const query = window.matchMedia("(min-width: 851px)");
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const pushed = menuOpen && wide;
+  useEffect(() => { if (!wide) setMenuOpen(false); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps -- only a page change closes it
+  // Over the page, a click outside the menu (the menu button toggles itself) or Escape closes it.
+  useEffect(() => {
+    if (!menuOpen || wide) return;
     const outside = (e: PointerEvent) => {
       if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]')) setMenuOpen(false);
     };
@@ -39,7 +49,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [menuOpen]);
+  }, [menuOpen, wide]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
   useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path)); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets") || path.startsWith(CUSTOMER_TICKETS_PATH);
@@ -165,7 +175,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
         <ChangePassword user={user} onChanged={setUser} onLogout={logout} />
       ) : (
         <UserContext.Provider value={user}>
-          <div className={`${s.shell} ${s.salesShell}`}>
+          <div className={`${s.shell} ${s.salesShell} ${pushed ? s.pushedShell : ""}`}>
             <aside id="workspace-sidebar" inert={hideSidebar} className={`${s.sidebar} ${s.salesSidebar} ${hideSidebar ? s.hiddenSidebar : ""}`}>
               <nav>
                 {screensFor(user.permissions).map((item) => {

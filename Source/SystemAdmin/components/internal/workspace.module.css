@@ -292,3 +292,9 @@
 .added { background: color-mix(in oklab, #fde68a 35%, var(--card)); }
 .addHere { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; font-size: 12px; color: var(--muted-foreground); }
 .addHere:hover { color: var(--foreground); border-style: solid; }
+/* Wide screens: the open menu sits beside the page, which narrows; the header keeps the full width above both. */
+.salesShell .main { transition: padding-left 220ms ease; }
+.salesShell.pushedShell .main { padding-left: min(235px, 86vw); }
+.salesShell.pushedShell .header { margin-left: calc(-1 * min(235px, 86vw)); }
+.salesShell.pushedShell .sidebar.salesSidebar { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .salesShell .main { transition: none; } }

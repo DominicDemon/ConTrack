@@ -79,9 +79,9 @@ async function withKey(path: string, key: string, method = "GET", body?: unknown
 
 function Expiry({ item }: { item: Item }) {
   if (!item.expiresOn || item.daysLeft === null) return null;
-  const color = item.daysLeft < 0 ? "#b91c1c" : item.daysLeft <= (item.remindDays ?? 30) ? "#805400" : undefined;
+  const color = item.daysLeft < 0 ? "#b91c1c" : item.daysLeft <= (item.remindDays ?? 30) ? "var(--warning-ink)" : undefined;
   const text = item.daysLeft < 0 ? `Đã hết hạn ${viDay(item.expiresOn)}` : item.daysLeft === 0 ? "Hết hạn hôm nay" : `Hết hạn ${viDay(item.expiresOn)} · còn ${item.daysLeft} ngày`;
-  return <div style={{ fontSize: 11, color, display: "flex", gap: 4, alignItems: "center" }}>{item.remindDays && <BellRing size={11}/>}{text}</div>;
+  return <div style={{ fontSize: 13, color, display: "flex", gap: 4, alignItems: "center" }}>{item.remindDays && <BellRing size={11}/>}{text}</div>;
 }
 
 /** The customer's own document store: scan and keep their contracts and papers; nobody at the company can open them. */
@@ -233,21 +233,20 @@ export default function CustomerVaultPage() {
   return <><PortalHeader name={session?.name}/><div className={s.page} style={{ maxWidth: 1100, margin: "0 auto" }}>
     <DocumentTabs active="vault"/>
     <h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><Archive/>Kho lưu trữ của tôi</h1>
-    <p className={s.muted}>Scan và lưu hợp đồng, tài liệu của bạn, kể cả hợp đồng với đối tác khác. Tài liệu được mã hóa bằng key của bạn; nhân viên công ty không xem được.</p>
-    <details style={{ marginTop: 6, fontSize: 12 }} className={s.muted}><summary style={{ cursor: "pointer" }}>Ai có thể mở tài liệu của tôi?</summary>
+    <details style={{ marginTop: 6, fontSize: 13 }} className={s.muted}><summary style={{ cursor: "pointer" }}>Ai có thể mở tài liệu của tôi?</summary>
       <ul style={{ margin: "6px 0 0 18px", display: "grid", gap: 3 }}>
         <li>Chỉ bạn, bằng key bạn tự đặt. Không nhân viên nào được cấp quyền mở kho lưu trữ riêng.</li>
         <li>Để bạn không mất tài liệu khi quên key, hệ thống giữ thêm một <strong>khóa khôi phục</strong> do quản trị hệ thống quản lý. Khóa này chỉ được dùng khi chính bạn đặt lại key (cần mật khẩu và mã gửi qua email).</li>
         <li>Mỗi lần khóa khôi phục được dùng, hệ thống ghi nhật ký và gửi email báo cho bạn.</li>
         <li>Tài liệu bạn gửi qua email cho người khác không còn được mã hóa.</li>
       </ul></details>
-    {usage && <div style={{ marginTop: 10, maxWidth: 420 }}><div className={s.muted} style={{ fontSize: 12 }}>Đã dùng {mb(usage.usedBytes)} / 1 GB · {usage.files} tài liệu{usage.inTrash ? ` · ${usage.inTrash} trong thùng rác` : ""}</div>
+    {usage && <div style={{ marginTop: 10, maxWidth: 420 }}><div className={s.muted} style={{ fontSize: 13 }}>Đã dùng {mb(usage.usedBytes)} / 1 GB · {usage.files} tài liệu{usage.inTrash ? ` · ${usage.inTrash} trong thùng rác` : ""}</div>
       <div style={{ height: 6, background: "var(--muted)", borderRadius: 3, marginTop: 4 }}><div style={{ width: `${percent}%`, height: 6, borderRadius: 3, background: percent > 90 ? "#dc2626" : "var(--primary)" }}/></div></div>}
     {error && <p role="alert" className={ui.error} style={{ marginTop: 12 }}>{error}</p>}
     {notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
-    {keyStatus && !keyStatus.hasKey && <p className={ui.card} style={{ marginTop: 16 }}>Bạn cần <Link href="/portal/file-key">tạo key xem bản scan</Link> trước khi lưu tài liệu: tài liệu được mã hóa bằng key đó.</p>}
+    {keyStatus && !keyStatus.hasKey && <p className={ui.notice} style={{ marginTop: 16 }}>Bạn cần <Link href="/portal/file-key">tạo key xem bản scan</Link> trước khi lưu tài liệu: tài liệu được mã hóa bằng key đó.</p>}
 
-    {keyStatus?.hasKey && !trash && <section className={ui.card} style={{ marginTop: 16, display: "grid", gap: 12 }}>
+    {keyStatus?.hasKey && !trash && <section className={ui.card} style={{ marginTop: 16, padding: 20, display: "grid", gap: 12 }}>
       <h2 style={{ fontSize: 16 }}>Thêm tài liệu</h2>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => camera.current?.click()}><Camera size={16}/>Chụp bằng camera</button>
@@ -268,12 +267,12 @@ export default function CustomerVaultPage() {
     </section>}
     <datalist id="vault-folders">{folderOptions}</datalist>
 
-    <section className={ui.card} style={{ marginTop: 16 }}>
+    <section className={ui.card} style={{ marginTop: 16, padding: 20 }}>
       <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
         <button type="button" role="tab" aria-selected={!trash} className={trash ? ui.secondaryButton : ui.primaryButton} onClick={() => setTrash(false)}>Tài liệu</button>
         <button type="button" role="tab" aria-selected={trash} className={trash ? ui.primaryButton : ui.secondaryButton} onClick={() => setTrash(true)}><Trash2 size={14}/>Thùng rác{usage?.inTrash ? ` (${usage.inTrash})` : ""}</button>
       </div>
-      {trash && <p className={s.muted} style={{ fontSize: 12, marginBottom: 10 }}>Tài liệu trong thùng rác vẫn tính vào dung lượng và tự xóa hẳn sau {TRASH_DAYS} ngày.</p>}
+      {trash && <p className={s.muted} style={{ fontSize: 13, marginBottom: 10 }}>Tài liệu trong thùng rác vẫn tính vào dung lượng và tự xóa hẳn sau {TRASH_DAYS} ngày.</p>}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end", marginBottom: 12 }}>
         <label className={s.label} style={{ flex: "2 1 240px" }}><span style={{ display: "flex", gap: 6, alignItems: "center" }}><Search size={14}/>Tìm theo tên, thư mục, ghi chú, số HĐ, MST, SĐT, email</span>
           <input className={ui.field} value={query} onChange={e => setQuery(e.target.value)}/></label>
@@ -282,29 +281,29 @@ export default function CustomerVaultPage() {
         <label className={s.label} style={{ flex: "0 1 130px" }}>Đến ngày<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={to} onChange={e => setTo(maskDay(e.target.value))}/></label>
         {!trash && <label className={s.label} style={{ flex: "1 1 220px" }}>Key để xem / gửi / đọc lại<div style={{ display: "flex", gap: 6 }}>
           <input ref={keyInput} type={showKey ? "text" : "password"} autoComplete="off" spellCheck={false} maxLength={64} className={ui.field} value={key} onChange={e => setKey(e.target.value)} style={{ fontFamily: "monospace" }}/>
-          <button type="button" className={s.iconButton} aria-label={showKey ? "Ẩn key" : "Hiện key"} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{remembered && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Key được nhớ trong tab này {REMEMBER_MINUTES} phút kể từ lần dùng cuối. <button type="button" onClick={forget} style={{ border: 0, background: "none", padding: 0, color: "var(--primary)", cursor: "pointer", fontSize: 11 }}>Quên key ngay</button></div>}</label>}
+          <button type="button" className={s.iconButton} aria-label={showKey ? "Ẩn key" : "Hiện key"} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{remembered && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Key được nhớ trong tab này {REMEMBER_MINUTES} phút kể từ lần dùng cuối. <button type="button" onClick={forget} style={{ border: 0, background: "none", padding: 0, color: "var(--primary)", cursor: "pointer", fontSize: 13 }}>Quên key ngay</button></div>}</label>}
       </div>
       {!items ? <p className={s.muted}>Đang tải…</p> : items.length === 0 ? <div className={s.empty}>{trash ? <Trash2 size={40} strokeWidth={1.3}/> : <Archive size={40} strokeWidth={1.3}/>}
           <strong>{query || from || to || folder ? "Không tìm thấy tài liệu phù hợp" : trash ? "Thùng rác trống" : "Kho của bạn chưa có tài liệu"}</strong></div>
         : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Tài liệu</th><th>Thông tin chính</th><DateSortHeader label={trash ? "Ngày xóa" : "Ngày lưu"} order={order} onChange={setOrder}/><th><span className="sr-only">Thao tác</span></th></tr></thead>
           <tbody>{itemPage.rows.map(item => <tr key={item.id}>
             <td style={{ maxWidth: 320 }}><strong style={{ overflowWrap: "anywhere" }}><Highlight text={item.title} query={query}/></strong>
-              <div className={s.muted} style={{ fontSize: 11 }}>{item.category ? <><Highlight text={item.category} query={query}/> · </> : ""}<Highlight text={item.fileName} query={query}/> · {mb(item.sizeBytes)}{item.pageCount ? ` · ${item.pageCount} trang` : ""}</div>
-              {item.note && <div className={s.muted} style={{ fontSize: 12, overflowWrap: "anywhere" }}><Highlight text={item.note} query={query}/></div>}
+              <div className={s.muted} style={{ fontSize: 13 }}>{item.category ? <><Highlight text={item.category} query={query}/> · </> : ""}<Highlight text={item.fileName} query={query}/> · {mb(item.sizeBytes)}{item.pageCount ? ` · ${item.pageCount} trang` : ""}</div>
+              {item.note && <div className={s.muted} style={{ fontSize: 13, overflowWrap: "anywhere" }}><Highlight text={item.note} query={query}/></div>}
               <Expiry item={item}/>
-              {item.sameContractCode.length > 0 && <div style={{ fontSize: 11, color: "#805400" }}>Có thể trùng: cùng số hợp đồng với {item.sameContractCode.length} tài liệu khác</div>}</td>
-            <td style={{ fontSize: 12, maxWidth: 300 }}>
-              {item.ocrStatus !== "SUCCESS" && <div style={{ color: item.ocrStatus === "INTERRUPTED" || item.ocrStatus === "FAILED" ? "#805400" : undefined }} className={item.ocrStatus === "INTERRUPTED" || item.ocrStatus === "FAILED" ? undefined : s.muted}>{OCR[item.ocrStatus] ?? item.ocrStatus}</div>}
+              {item.sameContractCode.length > 0 && <div style={{ fontSize: 13, color: "var(--warning-ink)" }}>Có thể trùng: cùng số hợp đồng với {item.sameContractCode.length} tài liệu khác</div>}</td>
+            <td style={{ fontSize: 13, maxWidth: 300 }}>
+              {item.ocrStatus !== "SUCCESS" && <div style={{ color: item.ocrStatus === "INTERRUPTED" || item.ocrStatus === "FAILED" ? "var(--warning-ink)" : undefined }} className={item.ocrStatus === "INTERRUPTED" || item.ocrStatus === "FAILED" ? undefined : s.muted}>{OCR[item.ocrStatus] ?? item.ocrStatus}</div>}
               {(() => { const { shown, hidden } = shownKeywords(item, query); return <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
                 {shown.map(k => <span key={k.id} title={k.manual ? "Bạn tự thêm" : "Đọc từ tài liệu"} style={chip(k.manual)}>
                   <span className={s.muted}>{KEYWORD[k.type] ?? k.type}:</span><Highlight text={k.value} query={query}/></span>)}
                 {item.ocrStatus === "SUCCESS" && !item.keywords.length && <span className={s.muted}>Không đọc được từ khóa</span>}
                 {!trash && (hidden > 0 || !item.keywords.length) && <button type="button" className={s.muted} disabled={busy !== null} onClick={() => openEdit(item)}
-                  style={{ border: 0, background: "none", cursor: "pointer", padding: "1px 2px", fontSize: 12, textDecoration: "underline" }}>
+                  style={{ border: 0, background: "none", cursor: "pointer", padding: "1px 2px", fontSize: 13, textDecoration: "underline" }}>
                   {hidden > 0 ? `+${hidden} thông tin` : "Thêm thông tin"}</button>}
                 {trash && hidden > 0 && <span className={s.muted}>+{hidden}</span>}
               </div>; })()}</td>
-            <td className={s.muted}>{day(item.trashedAt ?? item.uploadedAt)}{item.trashedAt && <div style={{ fontSize: 11 }}>xóa hẳn sau {Math.max(0, TRASH_DAYS - Math.floor((loadedAt - new Date(item.trashedAt).getTime()) / 86_400_000))} ngày</div>}</td>
+            <td className={s.muted}>{day(item.trashedAt ?? item.uploadedAt)}{item.trashedAt && <div style={{ fontSize: 13 }}>xóa hẳn sau {Math.max(0, TRASH_DAYS - Math.floor((loadedAt - new Date(item.trashedAt).getTime()) / 86_400_000))} ngày</div>}</td>
             <td><div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {trash ? <>
                 <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => restore(item)}><RotateCcw size={14}/>Khôi phục</button>
@@ -321,7 +320,7 @@ export default function CustomerVaultPage() {
             </div></td></tr>)}</tbody></table><Pager {...itemPage} label="tài liệu"/></div>}
     </section>
 
-    {editing && <section ref={editPanel} className={ui.card} style={{ marginTop: 16, display: "grid", gap: 10, scrollMarginTop: 16 }} aria-label="Sửa tài liệu">
+    {editing && <section ref={editPanel} className={ui.card} style={{ marginTop: 16, padding: 20, display: "grid", gap: 10, scrollMarginTop: 16 }} aria-label="Sửa tài liệu">
       <h2 style={{ fontSize: 16 }}>Sửa thông tin tài liệu</h2>
       <label className={s.label}>Tên tài liệu<input className={ui.field} maxLength={300} value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })}/></label>
       <label className={s.label}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })}/></label>
@@ -333,9 +332,9 @@ export default function CustomerVaultPage() {
           onChange={e => setEditing({ ...editing, remindDays: cleanNumberText(e.target.value).slice(0, 3) })}
           onBlur={() => setEditing({ ...editing, remindDays: editing.remindDays === "" ? "" : String(clampNumber(Number(editing.remindDays), 1, 365)) })}/></label>
       </div>
-      <p className={s.muted} style={{ fontSize: 12 }}>Có ngày hết hạn: hệ thống gửi email nhắc tới bạn theo số ngày trên, rồi 7 ngày trước và đúng ngày hết hạn.</p>
+      <p className={s.muted} style={{ fontSize: 13 }}>Có ngày hết hạn: hệ thống gửi email nhắc tới bạn theo số ngày trên, rồi 7 ngày trước và đúng ngày hết hạn.</p>
       {editingItem && <div className={s.label}>Thông tin để tìm (số HĐ, MST, SĐT, tên, email)
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4, fontSize: 12, fontWeight: 400 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4, fontSize: 13, fontWeight: 400 }}>
           {editingItem.keywords.map(k => <span key={k.id} title={k.manual ? "Bạn tự thêm" : "Đọc từ tài liệu"} style={chip(k.manual)}>
             <span className={s.muted}>{KEYWORD[k.type] ?? k.type}:</span>{k.value}
             <button type="button" aria-label={`Bỏ ${k.value}`} disabled={busy !== null} onClick={() => dropKeyword(editingItem, k)} style={{ border: 0, background: "none", cursor: "pointer", padding: 0, lineHeight: 0 }}><X size={11}/></button></span>)}
@@ -353,11 +352,11 @@ export default function CustomerVaultPage() {
       <div style={{ display: "flex", gap: 8 }}><button type="button" className={ui.primaryButton} disabled={busy !== null} onClick={saveEdit}>Lưu</button><button type="button" className={ui.secondaryButton} onClick={() => setEditing(null)}>Hủy</button></div>
     </section>}
 
-    {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, display: "grid", gap: 10 }} aria-label="Gửi email">
+    {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, padding: 20, display: "grid", gap: 10 }} aria-label="Gửi email">
       <h2 style={{ fontSize: 16 }}>Gửi “{mailing.title}” qua email</h2>
       <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="ketoan@congty.vn, doitac@abc.vn"/></label>
       <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={2000} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>
-      <p className={s.muted} style={{ fontSize: 12 }}>Tệp gửi đi không còn được mã hóa. Thư trả lời sẽ về email của bạn. Mỗi giờ gửi tối đa 20 địa chỉ.</p>
+      <p className={s.muted} style={{ fontSize: 13 }}>Tệp gửi đi không còn được mã hóa. Thư trả lời sẽ về email của bạn. Mỗi giờ gửi tối đa 20 địa chỉ.</p>
       <div style={{ display: "flex", gap: 8 }}><button type="button" className={ui.primaryButton} disabled={busy !== null || !mailTo.trim()} onClick={send}>{busy === mailing.id ? "Đang gửi…" : "Gửi"}</button><button type="button" className={ui.secondaryButton} onClick={() => setMailing(null)}>Hủy</button></div>
     </section>}
 

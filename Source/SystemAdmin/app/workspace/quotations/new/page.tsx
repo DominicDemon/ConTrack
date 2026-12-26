@@ -78,7 +78,6 @@ export default function NewQuotationDocumentPage() {
         <div>
           <span className={s.eyebrow}>Báo giá Word và Excel</span>
           <h1>Tạo báo giá</h1>
-          <p className={s.muted}>Tải file Word hoặc Excel lên, chỉnh sửa bằng ONLYOFFICE và có thể bổ sung khách hàng sau.</p>
         </div>
       </div>
       {error && <p role="alert" className={ui.error}>{error}</p>}

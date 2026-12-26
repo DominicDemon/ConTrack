@@ -44,17 +44,17 @@ export default function NumberTypeCodes() {
   }
   return <div className={s.fields}>
     <strong>Mã loại theo từng loại văn bản</strong>
-    <small className={s.muted}>Mã đứng sau mã công ty trong số, ví dụ HĐKT trong DTC-HĐKT-…. Tối đa 10 chữ cái A–Z, Đ hoặc chữ số; hai loại không dùng chung một mã. Loại mới thêm ở trang Loại văn bản sẽ hiện ở đây.</small>
     {notice && <p role="status" className={ui.notice}>{notice}</p>}
     {error && <p role="alert" className={ui.error}>{error}</p>}
     {rows === undefined ? !error && <div className={s.empty}>Đang tải loại văn bản…</div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Loại văn bản</th><th>Mã trong số</th><th>Dạng số</th><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.id}>
-          <td><strong>{r.name}</strong>{!r.active && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Đã ẩn</div>}</td>
+          <td><strong>{r.name}</strong>{!r.active && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Đã ẩn</div>}</td>
           <td>{editing === r.id
-            ? <input aria-label={`Mã của ${r.name}`} className={ui.field} style={{ maxWidth: 140 }} value={draft} autoFocus disabled={busy}
+            ? <><input aria-label={`Mã của ${r.name}`} className={ui.field} style={{ maxWidth: 140 }} value={draft} autoFocus disabled={busy}
                 aria-invalid={!!draft && !codePattern.test(code)} onChange={e => setDraft(e.target.value.toUpperCase())}
                 onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void save(r.id); } if (e.key === "Escape") setEditing(null); }}/>
+              <small className={s.muted} style={{ display: "block", marginTop: 4 }}>Tối đa 10 chữ cái A–Z, Đ hoặc chữ số; không trùng loại khác.</small></>
             : r.code ? <span className={s.badge}>{r.code}</span> : <span className={`${s.badge} ${s.warning}`}>Chưa có mã (dùng VB)</span>}</td>
           <td className={s.muted}>{example(rule, editing === r.id ? code : r.code ?? "")}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>

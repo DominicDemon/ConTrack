@@ -49,7 +49,7 @@ export default function TemplatesPage() {
       : internalApi<TemplateSummary>(`/contract-templates/${row.id}/restore`, "POST");
     void request.then(r => { replace(r); setNotice(r.active ? `Đã khôi phục ${r.name}.` : `Đã ẩn ${r.name}.`); }).catch(e => setError(e.message)).finally(() => setActing(false)); };
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quản lý văn bản</h1><p className={s.muted}>Quản lý mẫu Word cho hợp đồng và văn bản. Báo giá được tạo trực tiếp từ file Excel.</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quản lý văn bản</h1></div>
     <div className={s.actions}>
       <TemplateUpload onImported={t => saved(`Đã lưu mẫu ${t.name}.`)}
         trigger={open => <button className={ui.primaryButton} disabled={busy} onClick={open}><FilePlus2 size={18}/>Tạo mẫu văn bản</button>}/>
@@ -70,11 +70,11 @@ export default function TemplatesPage() {
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Mẫu văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Loại" column="type" sort={list.sort} onSort={list.sortBy}/>
           <SortHeader label="Mẫu hợp đồng cha" column="parent" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Đã dùng" column="used" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>
           <SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Cập nhật" column="updated" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
-        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.word ? "Tệp Word" : "Mẫu hệ thống"} · ID {r.id}</div></td>
-          <td>{documentTypeLabel(r.documentType)}{r.childCount > 0 && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.childCount} mẫu con</div>}</td>
+        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.word ? "Tệp Word" : "Mẫu hệ thống"} · ID {r.id}</div></td>
+          <td>{documentTypeLabel(r.documentType)}{r.childCount > 0 && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.childCount} mẫu con</div>}</td>
           <td>{r.parentName ?? <span className={s.muted}>—</span>}</td>
           <td>{r.documentCount ? <span className={s.badge}>{r.documentCount} văn bản</span> : <span className={s.muted}>Chưa dùng</span>}</td>
-          <td><span className={`${s.badge} ${r.active ? "" : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
+          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
           <td className={s.muted}>{dateTime(r.updatedAt ?? r.createdAt)}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end", whiteSpace: "nowrap" }}>
             {r.active ? <>

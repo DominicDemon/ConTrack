@@ -47,9 +47,8 @@ export default function WorkspaceHome() {
       </div>
     </div>;
   }
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>{user.department ?? "Không gian nội bộ"}</span><h1>Xin chào, {user.name}</h1>
-    <p className={s.muted}>{user.isManager ? "Quản lý" : "Nhân viên"}{user.department ? ` · ${user.department}` : ""}. Đây là các màn hình bạn được sử dụng.</p></div></div>
-    <section className={ui.card}><div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>{user.department ?? "Không gian nội bộ"}</span><h1>Xin chào, {user.name}</h1></div></div>
+    <section className={ui.card} style={{ padding: 20 }}><div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
       {screens.map(({ label, icon: Icon, href }) => <Link key={label} href={href} className={s.navActive}><Icon size={19}/>{label}</Link>)}
     </div>{screens.length === 0 && <div className={s.empty}><strong>Tài khoản chưa được mở màn hình nào</strong><p>Liên hệ Ban Giám Đốc để được xếp phòng ban.</p></div>}</section>
   </div>;
@@ -95,7 +94,7 @@ function SalesOverview({ userId, name, department, permissions }: { userId: stri
           <thead><tr><th scope="col">Hợp đồng</th><th scope="col">Khách hàng</th><th scope="col">Trạng thái</th><th scope="col">Ngày tạo</th><th scope="col"><span className="sr-only">Thao tác</span></th></tr></thead>
           <tbody>{contracts.map(contract => <tr key={contract.id}>
             <td><strong>{contract.name}</strong>{contract.code && <div className={s.recentContractCode}>{contract.code}</div>}</td>
-            <td>{contract.customer}</td><td><span className={s.badge}>{stages[contract.stage] ?? contract.stage}</span></td>
+            <td>{contract.customer}</td><td><span className={`${s.badge} ${contract.stage === "SIGNED" ? s.good : contract.stage === "REJECTED" || contract.stage === "CANCELLED" ? s.danger : ""}`}>{stages[contract.stage] ?? contract.stage}</span></td>
             <td>{contract.createdAt ? dateTime(contract.createdAt) : "—"}</td>
             <td><Link href={`/workspace/contracts/drafts/${contract.id}`} className={ui.secondaryButton} aria-label={`Mở ${contract.name}`}>Mở</Link></td>
           </tr>)}</tbody>

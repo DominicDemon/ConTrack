@@ -47,7 +47,7 @@ export default function CustomersPage() {
     void internalApi<CustomerRow>(`/crm/customers/${row.id}/owner`, "PUT", { ownerId: ownerId || null })
       .then(r => { replace(r); setNotice(`Đã chuyển ${r.name} sang ${r.ownerName ?? "chưa giao ai"}.`); }).catch(e => setError(e.message)).finally(() => setActing(false)); };
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>{all ? "Toàn bộ khách hàng" : "Khách hàng bạn phụ trách"}</span><h1>Khách hàng</h1><p className={s.muted}>{all ? "Mọi khách hàng của công ty. Chọn người phụ trách để giao hoặc chuyển khách cho nhân viên kinh doanh." : "Khách bạn tạo hoặc được giao. Khách của nhân viên khác do Phòng Hành Chính - Pháp Chế chuyển cho bạn."}</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>{all ? "Toàn bộ khách hàng" : "Khách hàng bạn phụ trách"}</span><h1>Khách hàng</h1></div>
     <button className={ui.primaryButton} disabled={busy} onClick={() => setForm({ customer: null })}><UserPlus size={18}/>Thêm khách hàng</button></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Khách hàng", value: rows.length, icon: <Contact size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
@@ -65,18 +65,18 @@ export default function CustomersPage() {
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Khách hàng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Liên hệ" column="contact" sort={list.sort} onSort={list.sortBy}/>
           <SortHeader label="Loại khách hàng" column="business" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>{all && <SortHeader label="Người phụ trách" column="owner" sort={list.sort} onSort={list.sortBy}/>}
           <SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Ngày tạo" column="created" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
-        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong>{r.address && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.address}</div>}</td>
-          <td>{r.phone}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.email ?? "Chưa có email"}</div></td>
-          <td>{partyOf(r) === "PERSON" ? <span className={s.muted}>Cá nhân</span> : <><span className={s.badge}>{PARTY_TYPE_LABELS[partyOf(r)]} · {r.businessCount} công ty</span>
-            {r.groupName && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.groupName}</div>}</>}</td>
+        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong>{r.address && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.address}</div>}</td>
+          <td>{r.phone}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.email ?? "Chưa có email"}</div></td>
+          <td>{partyOf(r) === "PERSON" ? <span className={s.muted}>Cá nhân</span> : <><span className={s.badge}>{PARTY_TYPE_LABELS[partyOf(r)]}</span>
+            <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.businessCount} công ty{r.groupName ? ` · ${r.groupName}` : ""}</div></>}</td>
           {all && <td><select aria-label={`Người phụ trách ${r.name}`} className={ui.field} style={{ minWidth: 170 }} disabled={acting} value={r.ownerId ?? ""} onChange={e => transfer(r, e.target.value)}>
             <option value="">Chưa giao ai</option>{owners.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             {r.ownerId && !owners.some(o => o.id === r.ownerId) && <option value={r.ownerId}>{r.ownerName ?? "Nhân viên khác"}</option>}</select></td>}
-          <td><span className={`${s.badge} ${r.active ? "" : s.warning}`}>{r.active ? "Đang hoạt động" : "Đã khóa"}</span></td>
+          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang hoạt động" : "Đã khóa"}</span></td>
           <td className={s.muted}>{dateTime(r.createdAt)}</td>
-          <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <td><div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
             <button className={ui.secondaryButton} disabled={acting} onClick={() => setForm({ customer: r })}>Sửa</button>
-            {all && r.email && r.active && <button className={ui.secondaryButton} disabled={acting} title="Gửi thông tin tài khoản và mật khẩu tới email khách hàng" onClick={() => setCredentialsCustomer(r)}><Mail size={15}/>Gửi thông tin tài khoản</button>}
+            {all && r.email && r.active && <button className={ui.secondaryButton} disabled={acting} title="Gửi thông tin tài khoản và mật khẩu tới email khách hàng" onClick={() => setCredentialsCustomer(r)}><Mail size={15}/>Gửi tài khoản</button>}
             <button className={ui.secondaryButton} disabled={acting} onClick={() => toggle(r)}>{r.active ? "Khóa" : "Mở khóa"}</button>
           </div></td></tr>)}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="khách hàng"/>}

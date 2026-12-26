@@ -27,8 +27,8 @@ export default function CustomerChangePassword() {
   if (!session) return <div className={s.empty}>{error || "Đang kiểm tra phiên đăng nhập…"}</div>;
   return <><PortalHeader name={session.name} mustChangePassword={session.mustChangePassword}/><div className={s.page} style={{ maxWidth: 520, margin: "0 auto" }}>
     <span className={s.eyebrow}>Bảo mật tài khoản</span><h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><KeyRound/>Đổi mật khẩu</h1>
-    <p className={s.muted}>{session?.mustChangePassword ? "Bạn đang dùng mật khẩu tạm. Hãy đặt mật khẩu mới trước khi xem hợp đồng." : "Đặt mật khẩu mới cho tài khoản của bạn."}</p>
-    <form className={ui.card} onSubmit={submit} style={{ display: "grid", gap: 14, marginTop: 18 }}>
+    {session?.mustChangePassword && <p className={s.muted}>Bạn đang dùng mật khẩu tạm. Hãy đặt mật khẩu mới trước khi xem hợp đồng.</p>}
+    <form className={ui.card} onSubmit={submit} style={{ display: "grid", gap: 14, marginTop: 18, padding: 20 }}>
       {error && <p role="alert" className={ui.error}>{error}</p>}
       <label className={s.label}>{session?.mustChangePassword ? "Mật khẩu tạm" : "Mật khẩu hiện tại"}<input required type="password" autoComplete="current-password" maxLength={200} className={ui.field} value={current} onChange={e => setCurrent(e.target.value)}/></label>
       <label className={s.label}>Mật khẩu mới<input required type="password" autoComplete="new-password" minLength={8} maxLength={100} aria-describedby="password-rule" className={ui.field} value={next} onChange={e => setNext(e.target.value)}/></label>

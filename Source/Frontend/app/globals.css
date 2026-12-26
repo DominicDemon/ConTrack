@@ -11,44 +11,51 @@
 }
 
 :root {
-  --background: oklch(0.98 0 0);
-  --foreground: oklch(0.2 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0 0);
+  --background: #e9eef3;
+  --foreground: #1f2a37;
+  --card: #f9fbfc;
+  --card-foreground: #1f2a37;
+  --popover: #f9fbfc;
+  --popover-foreground: #1f2a37;
   /* Primary */
-  --primary: oklch(0.42 0.16 237.5);
-  --primary-foreground: oklch(0.98 0 0);
-  /* Light gray secondary for softer backgrounds */
-  --secondary: oklch(0.96 0.01 220);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.88 0.01 220);
-  --muted-foreground: oklch(0.5 0 0);
-  /* Minimal blue accent */
-  --accent: oklch(94.007% 0.00011 271.152);
-  --accent-foreground: oklch(25.197% 0.00003 271.152);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.98 0 0);
+  --primary: #1c5a94;
+  --primary-foreground: #ffffff;
+  /* Soft blue gray, never pure white: easier on the eyes over a long day */
+  --secondary: #e6edf4;
+  --secondary-foreground: #1f2a37;
+  --muted: #dde5ec;
+  --muted-foreground: #4a5868;
+  /* Hover */
+  --accent: #dfe8f1;
+  --accent-foreground: #1f2a37;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
   /* Subtle borders */
-  --border: oklch(0.92 0.01 220);
-  --input: oklch(0.97 0 0);
-  --ring: oklch(0.42 0.16 237.5);
+  --border: #d0d9e2;
+  --input: #c3ced9;
+  --ring: #1c5a94;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.625rem;
-  /* White sidebar with blue accents */
-  --sidebar: oklch(0.98 0 0);
-  --sidebar-foreground: oklch(0.2 0 0);
-  --sidebar-primary: oklch(0.42 0.16 237.5);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.96 0.01 220);
-  --sidebar-accent-foreground: oklch(0.2 0 0);
-  --sidebar-border: oklch(0.92 0.01 220);
-  --sidebar-ring: oklch(0.42 0.16 237.5);
+  /* Dark menu beside a soft light page */
+  --sidebar: #0d1622;
+  --sidebar-foreground: #b4c2d2;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #0d1622;
+  --sidebar-accent: #1f3550;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1f2c3d;
+  --sidebar-ring: #8fb8de;
+  /* Status colours: background and text of a badge or a message */
+  --success-soft: #d8ebe1;
+  --success-ink: #17573a;
+  --warning-soft: #f6e7c6;
+  --warning-ink: #6b4700;
+  --danger-soft: #f6dad7;
+  --danger-ink: #8f231b;
 }
 
 .dark {
@@ -84,9 +91,18 @@
   --sidebar-accent-foreground: oklch(0.9 0.005 237.5);
   --sidebar-border: oklch(0.28 0.015 237.5);
   --sidebar-ring: oklch(0.65 0.18 237.5);
+  --success-soft: #14352a;
+  --success-ink: #8fd6b3;
+  --warning-soft: #3d2f10;
+  --warning-ink: #f0cf85;
+  --danger-soft: #43201d;
+  --danger-ink: #f3b0a8;
 }
 
 @theme inline {
+  /* Smallest text on screen: 13px. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
   --font-sans: var(--font-geist-sans), "Segoe UI", Arial, sans-serif;
   --font-mono: var(--font-geist-mono), "Cascadia Code", Consolas, monospace;
   --color-background: var(--background);

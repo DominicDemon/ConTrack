@@ -14,8 +14,5 @@ export default function DocumentTabs({ active }: { active: "scans" | "vault" }) 
       {tab("scans", "/portal/scans", <FileScan size={16}/>, "Bản scan hợp đồng với công ty", "Bản scan của hợp đồng đã ký với công ty; nhân viên phụ trách cũng xem được")}
       {tab("vault", "/portal/vault", <Archive size={16}/>, "Kho lưu trữ riêng", "Tài liệu bất kỳ của bạn, kể cả với đối tác khác; chỉ bạn xem được")}
     </div>
-    <p className={s.muted} style={{ fontSize: 12, marginTop: 6 }}>{active === "scans"
-      ? "Bản scan gắn với hợp đồng đã ký với công ty, nhân viên phụ trách hợp đồng cũng xem được."
-      : "Tài liệu riêng của bạn, kể cả hợp đồng với đối tác khác; chỉ bạn mở được bằng key của mình."}</p>
   </div>;
 }

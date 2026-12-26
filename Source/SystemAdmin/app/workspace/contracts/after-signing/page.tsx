@@ -68,8 +68,7 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
   const opened = data?.items.find(row => row.documentId === openId) ?? null;
 
   return <div className={s.page}>
-    <div className={s.titleRow}><div><span className={s.eyebrow}>Quản lý hợp đồng</span><h1>Theo dõi sau ký</h1>
-      <p className={s.muted}>Bản đã ký, bàn giao, thanh toán và thời hạn của các hợp đồng đã ký đủ.</p></div></div>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Quản lý hợp đồng</span><h1>Theo dõi sau ký</h1></div></div>
     <div style={{ marginBottom: 16 }}><SummaryCards isLoading={busy && !data} count={4} items={[
       { title: "Quá hạn thanh toán", value: counts.OVERDUE ?? 0, icon: <AlarmClock size={24}/>, iconWrapperClassName: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400" },
       { title: "Sắp đến hạn (7 ngày)", value: counts.DUE_SOON ?? 0, icon: <Hourglass size={24}/>, iconWrapperClassName: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400" },
@@ -92,8 +91,8 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
           <p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Hợp đồng ký đủ hai bên sẽ xuất hiện tại đây."}</p></div>
         : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Hợp đồng</th><th>Khách hàng</th><th>Giá trị</th><th>Đã thu / Còn lại</th><th>Đợt kế tiếp</th><th>Trạng thái</th><th>Hết hạn HĐ</th><th><span className="sr-only">Thao tác</span></th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.documentId}>
-            <td><strong>{row.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{row.code} · v{row.versionNo} · {row.paperSigned ? "Ký giấy" : "Ký điện tử"} {dayText(row.signedOn)}</div></td>
-            <td>{row.customer}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Phụ trách · {row.owner}</div></td>
+            <td><strong>{row.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{row.code} · v{row.versionNo} · {row.paperSigned ? "Ký giấy" : "Ký điện tử"} {dayText(row.signedOn)}</div></td>
+            <td>{row.customer}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Phụ trách · {row.owner}</div></td>
             <td className="whitespace-nowrap tabular-nums">{amount(row.total, row.currency)}</td>
             <td className="whitespace-nowrap tabular-nums">{row.installments.length ? <>{amount(row.paid, row.currency)}<div className={s.muted}>{amount(row.remaining, row.currency)}</div></> : "—"}</td>
             <td>{row.next ? <>{row.next.title}<div className={`${s.muted} whitespace-nowrap`}>{row.next.dueDate ? `Hạn ${dayText(row.next.dueDate)}` : "Chưa có hạn"}</div></> : "—"}</td>

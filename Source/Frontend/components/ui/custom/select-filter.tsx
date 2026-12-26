@@ -28,7 +28,7 @@ export function SelectFilter({
   onChange,
   options,
   placeholder = "Chọn giá trị",
-  className = "w-[160px]",
+  className = "min-w-[160px]",
   ariaLabel,
 }: SelectFilterProps) {
   const isMobile = useMediaQuery("(max-width: 767px)");
@@ -36,7 +36,7 @@ export function SelectFilter({
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
         aria-label={ariaLabel}
-        className={`bg-background border-border shadow-sm h-9 cursor-pointer ${className} ${isMobile ? "w-full" : ""}`}
+        className={`bg-card border-border shadow-sm h-9 cursor-pointer ${className} ${isMobile ? "w-full" : ""}`}
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>

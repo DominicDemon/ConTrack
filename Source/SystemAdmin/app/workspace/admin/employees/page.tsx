@@ -39,7 +39,7 @@ export default function EmployeesPage() {
     if (!confirm(`Cấp mật khẩu tạm mới cho ${row.username}? Mật khẩu hiện tại sẽ không dùng được nữa.`)) return;
     void act(async () => { const result = await internalApi<TemporaryPasswordResult>(`/admin/employees/${row.id}/reset-password`, "POST"); replace(result.employee); setIssued(result); }); };
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Quản trị</span><h1>Nhân viên & phân quyền</h1><p className={s.muted}>Tạo tài khoản, xếp phòng ban và chức vụ, khóa quyền truy cập của nhân viên nội bộ.</p></div><button className={ui.primaryButton} disabled={busy || departments.length === 0} onClick={() => setForm({ employee: null })}><UserPlus size={18}/>Tạo tài khoản</button></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Quản trị</span><h1>Nhân viên & phân quyền</h1></div><button className={ui.primaryButton} disabled={busy || departments.length === 0} onClick={() => setForm({ employee: null })}><UserPlus size={18}/>Tạo tài khoản</button></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Tài khoản nhân viên", value: rows.length, icon: <UsersRound size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
       { title: "Đang hoạt động", value: rows.length - locked, icon: <UserCheck size={24}/>, iconWrapperClassName: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" },
@@ -54,14 +54,14 @@ export default function EmployeesPage() {
       {busy ? <div className={s.empty}>Đang tải danh sách nhân viên…</div> : shown.length === 0 ? <div className={s.empty}><UsersRound size={42} strokeWidth={1.3}/><strong>{search || status || department ? "Không tìm thấy nhân viên phù hợp" : "Chưa có tài khoản nhân viên"}</strong><p>{search || status || department ? "Thử đổi từ khóa hoặc bộ lọc." : "Tạo tài khoản đầu tiên và xếp nhân viên vào phòng ban."}</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Nhân viên" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Liên hệ" column="contact" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Phòng ban · Chức vụ" column="department" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Đăng nhập gần nhất" column="login" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{shown.map(r => { const self = r.id === user.id; const reason = self ? "Không thể tự thao tác trên tài khoản của chính mình" : undefined; const name = departmentName(r.departmentId);
-          return <tr key={r.id}><td><strong>{r.name}</strong>{self && <span className={s.muted}> (bạn)</span>}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.username} · {r.code}</div></td>
-            <td>{r.email ?? <span className={s.muted}>Chưa có email</span>}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.phone ?? "Chưa có SĐT"}</div></td>
+          return <tr key={r.id}><td><strong>{r.name}</strong>{self && <span className={s.muted}> (bạn)</span>}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.username} · {r.code}</div></td>
+            <td>{r.email ?? <span className={s.muted}>Chưa có email</span>}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.phone ?? "Chưa có SĐT"}</div></td>
             <td>{name ? <><span>{name}</span><div style={{ marginTop: 4 }}><span className={s.badge}>{r.isManager ? "Quản lý" : "Nhân viên"}</span></div></> : <span className={`${s.badge} ${s.warning}`}>Chưa xếp phòng ban</span>}</td>
-            <td><span className={`${s.badge} ${r.status === "ACTIVE" ? "" : s.warning}`}>{r.status === "ACTIVE" ? "Đang hoạt động" : "Đã khóa"}</span>{r.mustChangePassword && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Chờ đổi mật khẩu tạm</div>}</td>
+            <td><span className={`${s.badge} ${r.status === "ACTIVE" ? s.good : s.warning}`}>{r.status === "ACTIVE" ? "Đang hoạt động" : "Đã khóa"}</span>{r.mustChangePassword && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Chờ đổi mật khẩu tạm</div>}</td>
             <td className={s.muted}>{r.lastLoginAt ? dateTime(r.lastLoginAt) : "Chưa đăng nhập"}</td>
-            <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <td><div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
               <button className={ui.secondaryButton} disabled={acting || self} title={reason} onClick={() => setForm({ employee: r })}>Đổi phòng ban</button>
-              <button className={ui.secondaryButton} disabled={acting || self} title={reason} onClick={() => reset(r)}>Cấp mật khẩu tạm</button>
+              <button className={ui.secondaryButton} disabled={acting || self} title={reason ?? "Cấp mật khẩu tạm mới"} onClick={() => reset(r)}>Cấp mật khẩu</button>
               <button className={ui.secondaryButton} disabled={acting || self} title={reason} onClick={() => toggle(r)}>{r.status === "ACTIVE" ? "Khóa" : "Mở khóa"}</button>
             </div></td></tr>; })}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="nhân viên"/>}

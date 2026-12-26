@@ -2,35 +2,45 @@
 .loginIntro { padding: clamp(32px, 6vw, 90px); background: var(--secondary); display: flex; flex-direction: column; justify-content: space-between; gap: 60px; }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; letter-spacing: -.5px; }
 .brandMark { display: grid; place-items: center; background: var(--primary); color: var(--primary-foreground); border-radius: 10px; width: 42px; height: 42px; }
-.eyebrow { font-size: 11px; color: var(--primary); letter-spacing: 1.5px; font-weight: 700; text-transform: uppercase; }
+.eyebrow { font-size: 13px; color: var(--primary); letter-spacing: .8px; font-weight: 700; text-transform: uppercase; }
+/* The sign-in panel is dark like the menu: the theme colours are re-pointed here, so everything in it follows. */
+.login .loginIntro {
+  --foreground: var(--sidebar-accent-foreground);
+  --muted-foreground: var(--sidebar-foreground);
+  --primary: var(--sidebar-accent-foreground);
+  --primary-foreground: var(--sidebar);
+  background: var(--sidebar);
+  color: var(--foreground);
+}
+.login .loginIntro .eyebrow { color: var(--sidebar-ring); }
 .loginIntro h1 { font-size: clamp(30px, 3.6vw, 52px); line-height: 1.18; font-weight: 650; letter-spacing: -1.5px; margin: 20px 0; }
 .loginIntro p { max-width: 450px; color: var(--muted-foreground); line-height: 1.8; }
 .loginForm { align-self: center; width: min(100%, 450px); padding: 36px; margin: auto; }
 .loginForm h2 { font-size: 26px; font-weight: 650; margin-bottom: 8px; }
 .loginForm form { display: grid; gap: 20px; margin-top: 30px; }
 .label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
-.muted { color: var(--muted-foreground); font-size: 13px; }
+.muted { color: var(--muted-foreground); font-size: 13.5px; }
 .shell { display: grid; grid-template-columns: 235px minmax(0, 1fr); min-height: 100dvh; }
 .sidebar { background: var(--card); padding: 28px 20px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 32px; }
 .sidebar nav { display: grid; gap: 6px; }
 .navActive { display: flex; gap: 12px; align-items: center; background: var(--secondary); border-radius: 8px; padding: 13px 12px; color: var(--primary); font-weight: 600; font-size: 14px; }
 .navLink { display: flex; gap: 12px; align-items: center; border-radius: 8px; padding: 13px 12px; color: var(--muted-foreground); font-weight: 500; font-size: 14px; text-decoration: none; }
 .navLink:hover { background: var(--secondary); color: var(--primary); }
-.signingPage { --signing-ink: #193839; --signing-muted: #6d7b7b; --signing-line: #e2e9e8; --signing-accent: #18756e; --signing-wash: #f2f7f6; }
+.signingPage { --signing-ink: var(--foreground); --signing-muted: var(--muted-foreground); --signing-line: var(--border); --signing-accent: var(--primary); --signing-wash: var(--secondary); }
 .signingHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 4px 0 20px; border-bottom: 1px solid var(--signing-line); }
 .signingHeading h1 { margin: 6px 0 5px; font-size: 25px; line-height: 1.2; font-weight: 650; letter-spacing: -.55px; color: var(--signing-ink); }
 .signingHeading p { margin: 0; }
-.signingKicker { display: flex; align-items: center; gap: 7px; color: var(--signing-accent); font-size: 10px; font-weight: 700; letter-spacing: 1.1px; }
+.signingKicker { display: flex; align-items: center; gap: 7px; color: var(--signing-accent); font-size: 13px; font-weight: 700; letter-spacing: 1.1px; }
 .signingKicker svg { flex: none; }
 .signingMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 16px; border: 1px solid var(--signing-line); border-radius: 10px; background: var(--card); }
 .signingMetrics > div { min-height: 82px; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 14px 18px; }
 .signingMetrics > div + div { border-left: 1px solid var(--signing-line); }
 .signingMetrics strong { color: var(--signing-ink); font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; font-weight: 650; }
-.signingMetrics span { color: var(--signing-muted); font-size: 12px; }
-.signingMetrics .signingMetricAlert strong { color: #a5581b; }
+.signingMetrics span { color: var(--signing-muted); font-size: 13px; }
+.signingMetrics .signingMetricAlert strong { color: var(--warning-ink); }
 .signingTabs { display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--signing-line); }
 .signingTab, .signingTabActive { display: inline-flex; align-items: center; gap: 8px; padding: 12px 1px 10px; border: 0; border-bottom: 2px solid transparent; white-space: nowrap; background: transparent; color: var(--signing-muted); cursor: pointer; font-size: 13px; }
-.signingTab span, .signingTabActive span { min-width: 20px; padding: 2px 5px; border-radius: 10px; background: var(--signing-wash); color: var(--signing-muted); font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+.signingTab span, .signingTabActive span { min-width: 20px; padding: 2px 5px; border-radius: 10px; background: var(--signing-wash); color: var(--signing-muted); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
 .signingTabActive { border-bottom-color: var(--signing-accent); color: var(--signing-ink); font-weight: 650; }
 .signingTabActive span { color: var(--signing-accent); }
 .signingToolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 0; }
@@ -41,133 +51,137 @@
 .signingRow:hover { background: var(--signing-wash); }
 .signingIdentity { display: grid; gap: 4px; min-width: 0; }
 .signingIdentity strong { overflow: hidden; color: var(--signing-ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.signingIdentity > span:last-child { overflow: hidden; color: var(--signing-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.signingIdentity i, .signingHeading i { font-style: normal; color: #a2aeac; }
-.signingCode { color: var(--signing-accent); font-size: 10px; font-weight: 700; letter-spacing: .5px; }
+.signingIdentity > span:last-child { overflow: hidden; color: var(--signing-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.signingIdentity i, .signingHeading i { font-style: normal; color: var(--signing-muted); }
+.signingCode { color: var(--signing-accent); font-size: 13px; font-weight: 700; letter-spacing: .5px; }
 .signingProgress { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-.signingStepDone, .signingStepCurrent, .signingStepWait, .signingWarning { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; }
-.signingStepDone { color: #17744c; }
+.signingStepDone, .signingStepCurrent, .signingStepWait, .signingWarning { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
+.signingStepDone { color: var(--success-ink); }
 .signingStepCurrent { color: var(--signing-accent); }
-.signingStepWait { color: #899493; }
-.signingConnector { width: 20px; border-top: 1px solid #cbd5d4; }
+.signingStepWait { color: var(--signing-muted); }
+.signingConnector { width: 20px; border-top: 1px solid var(--signing-line); }
 .signingState { display: grid; justify-items: start; gap: 5px; }
-.signingState small, .signingUpdated small { color: var(--signing-muted); font-size: 10px; }
-.signingWarning { color: #a5581b; }
-.signingUpdated { display: grid; gap: 5px; justify-items: end; color: var(--signing-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
-.signingFootnote { margin: 14px 0 0; color: var(--signing-muted); font-size: 11px; line-height: 1.6; }
+.signingState small, .signingUpdated small { color: var(--signing-muted); font-size: 13px; }
+.signingWarning { color: var(--warning-ink); }
+.signingUpdated { display: grid; gap: 5px; justify-items: end; color: var(--signing-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+.signingFootnote { margin: 14px 0 0; color: var(--signing-muted); font-size: 13px; line-height: 1.6; }
 .signingEmpty { display: grid; justify-items: center; gap: 10px; padding: 54px 20px; color: var(--signing-muted); text-align: center; }
 .signingEmpty svg { color: var(--signing-accent); }
 .signingEmpty strong { color: var(--signing-ink); font-size: 15px; }
-.signingBack { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 18px; color: var(--signing-muted); font-size: 12px; text-decoration: none; }
+.signingBack { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 18px; color: var(--signing-muted); font-size: 13px; text-decoration: none; }
 .signingBack:hover { color: var(--signing-accent); }
 .companySigningDetail { margin-top: 18px; padding: 0; overflow: hidden; }
 .companySigningDetailHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 20px 22px; border-bottom: 1px solid var(--signing-line); }
 .companySigningDetailHeader h2 { margin: 5px 0; color: var(--signing-ink); font-size: 20px; line-height: 1.3; }
-.companySigningDetailHeader p { margin: 0; color: var(--signing-muted); font-size: 12px; }
+.companySigningDetailHeader p { margin: 0; color: var(--signing-muted); font-size: 13px; }
 .companySigningWork { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
-.companySigningPdf { min-width: 0; padding: 16px; background: #edf0ef; }
-.companySigningPdfLabel { display: flex; justify-content: space-between; gap: 12px; padding: 0 0 12px; color: var(--signing-ink); font-size: 12px; }
+.companySigningPdf { min-width: 0; padding: 16px; background: var(--signing-wash); }
+.companySigningPdfLabel { display: flex; justify-content: space-between; gap: 12px; padding: 0 0 12px; color: var(--signing-ink); font-size: 13px; }
 .companySigningPdfLabel span { color: var(--signing-muted); font-variant-numeric: tabular-nums; }
 .companySigningActions { display: grid; align-content: start; gap: 13px; padding: 20px; border-left: 1px solid var(--signing-line); }
 .companySigningSigner { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--signing-line); }
-.companySigningSigner span, .companySigningSigner small { color: var(--signing-muted); font-size: 11px; }
+.companySigningSigner span, .companySigningSigner small { color: var(--signing-muted); font-size: 13px; }
 .companySigningSigner strong { color: var(--signing-ink); font-size: 16px; }
 .companySigningSignatureLabel { color: var(--signing-ink); font-size: 13px; font-weight: 650; }
 .companySigningCanvas { display: block; width: 100%; height: auto; aspect-ratio: 45 / 13; max-height: 160px; touch-action: none; background: #fff; border-bottom: 1px solid var(--signing-line); }
-.companySigningConfirm { display: flex; align-items: flex-start; gap: 9px; color: var(--signing-ink); font-size: 12px; line-height: 1.5; }
+.companySigningConfirm { display: flex; align-items: flex-start; gap: 9px; color: var(--signing-ink); font-size: 13px; line-height: 1.5; }
 .companySigningConfirm input { flex: none; margin-top: 3px; }
 .companySigningActions > button:last-child { justify-content: center; }
 .signingDetailStrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0; border-bottom: 1px solid var(--signing-line); }
 .signingDetailStrip > div { display: grid; gap: 7px; padding: 0 18px 16px; border-left: 1px solid var(--signing-line); }
 .signingDetailStrip > div:first-child { padding-left: 0; border-left: 0; }
-.signingDetailStrip small { color: var(--signing-muted); font-size: 10px; }
+.signingDetailStrip small { color: var(--signing-muted); font-size: 13px; }
 .signingDetailStrip strong { color: var(--signing-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
-.signingNotice { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid #ead7c0; border-radius: 8px; background: #fffaf3; color: #86531e; }
+.signingNotice { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--warning-ink) 25%, transparent); border-radius: 8px; background: var(--warning-soft); color: var(--warning-ink); }
 .signingNotice > svg { flex: none; margin-top: 2px; }
 .signingNotice strong { font-size: 13px; }
-.signingNotice p { margin: 4px 0 0; color: #755f48; font-size: 12px; line-height: 1.55; }
+.signingNotice p { margin: 4px 0 0; color: var(--warning-ink); font-size: 13px; line-height: 1.55; }
 .signingDetailGrid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); gap: 18px; margin: 20px 0; align-items: start; }
 .signingSection, .signingTimelineSection { border: 1px solid var(--signing-line); border-radius: 9px; background: var(--card); }
 .signingSection > header, .signingTimelineSection > header { padding: 16px 18px 12px; border-bottom: 1px solid var(--signing-line); }
 .signingSection h2, .signingTimelineSection h2 { margin: 0; color: var(--signing-ink); font-size: 14px; font-weight: 650; }
-.signingSection header p, .signingTimelineSection header p { margin: 4px 0 0; color: var(--signing-muted); font-size: 11px; }
-.signingSectionEmpty { padding: 22px 18px; color: var(--signing-muted); font-size: 12px; }
+.signingSection header p, .signingTimelineSection header p { margin: 4px 0 0; color: var(--signing-muted); font-size: 13px; }
+.signingSectionEmpty { padding: 22px 18px; color: var(--signing-muted); font-size: 13px; }
 .signerList, .artifactList { padding: 0 18px; }
 .signerRow { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--signing-line); }
 .signerRow:last-child, .artifactList article:last-child { border-bottom: 0; }
 .signerRow > div { display: grid; gap: 3px; }
 .signerRow strong, .artifactList strong { color: var(--signing-ink); font-size: 13px; }
-.signerRow small, .signerParty { color: var(--signing-muted); font-size: 10px; }
-.signerRow time { grid-column: 2; color: var(--signing-muted); font-size: 10px; }
-.signerReject { grid-column: 1 / -1; margin: 4px 0 0; color: #a23d35; font-size: 11px; }
+.signerRow small, .signerParty { color: var(--signing-muted); font-size: 13px; }
+.signerRow time { grid-column: 2; color: var(--signing-muted); font-size: 13px; }
+.signerReject { grid-column: 1 / -1; margin: 4px 0 0; color: var(--danger-ink); font-size: 13px; }
 .artifactList article { display: grid; gap: 5px; padding: 13px 0; border-bottom: 1px solid var(--signing-line); }
-.artifactList span, .artifactList small, .documentHash small { color: var(--signing-muted); font-size: 10px; }
-.artifactList code, .documentHash code { overflow-wrap: anywhere; color: #4e6463; font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.artifactList span, .artifactList small, .documentHash small { color: var(--signing-muted); font-size: 13px; }
+.artifactList code, .documentHash code { overflow-wrap: anywhere; color: var(--signing-muted); font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .documentHash { display: grid; gap: 5px; margin: 0 18px 14px; padding-top: 12px; border-top: 1px solid var(--signing-line); }
 .signingTimelineSection { margin: 20px 0; }
 .signingTimeline { list-style: none; margin: 0; padding: 10px 20px 18px; }
 .signingTimeline li { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 0 14px; }
 .signingTimeline li:not(:last-child)::after { content: ""; position: absolute; top: 31px; bottom: -2px; left: 10px; width: 1px; background: var(--signing-line); }
-.timelineMarker { position: relative; z-index: 1; display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid #b9d4ce; border-radius: 50%; background: #f1f8f6; color: var(--signing-accent); }
-.timelineFailed .timelineMarker { border-color: #e2b7b1; background: #fff5f3; color: #a23d35; }
-.timelinePending .timelineMarker { border-color: #e6cda9; background: #fffaf3; color: #a5581b; }
+.timelineMarker { position: relative; z-index: 1; display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid var(--signing-line); border-radius: 50%; background: var(--signing-wash); color: var(--signing-accent); }
+.timelineFailed .timelineMarker { border-color: transparent; background: var(--danger-soft); color: var(--danger-ink); }
+.timelinePending .timelineMarker { border-color: transparent; background: var(--warning-soft); color: var(--warning-ink); }
 .signingTimeline li > div { min-width: 0; }
-.timelineMeta { display: flex; justify-content: space-between; gap: 12px; margin: 1px 0 5px; color: var(--signing-muted); font-size: 10px; }
+.timelineMeta { display: flex; justify-content: space-between; gap: 12px; margin: 1px 0 5px; color: var(--signing-muted); font-size: 13px; }
 .timelineMeta time { flex: none; font-variant-numeric: tabular-nums; }
-.signingTimeline li strong { color: var(--signing-ink); font-size: 12px; font-weight: 600; }
-.signingTimeline li p { margin: 4px 0 0; color: var(--signing-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.signingTimeline li strong { color: var(--signing-ink); font-size: 13px; font-weight: 600; }
+.signingTimeline li p { margin: 4px 0 0; color: var(--signing-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .account { margin-top: auto; border-top: 1px solid var(--border); padding-top: 20px; display: grid; gap: 8px; }
 .main { min-width: 0; }
-.header { background: var(--card); min-height: 74px; padding: 18px 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); }
+.header { background: var(--card); min-height: 62px; padding: 10px 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); }
 .page { padding: 28px 32px; max-width: 1800px; margin: auto; }
 .titleRow { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
-.titleRow h1 { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #8ed2ce; border-radius: 12px; background: var(--card); margin-bottom: 28px; }
+.titleRow h1, .page > h1 { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--card); margin-bottom: 28px; }
 .stat { padding: 22px; display: flex; align-items: center; gap: 18px; }
 .stat + .stat { border-left: 1px solid var(--border); }
 .stat svg { color: var(--primary); }
 .stat strong { display: block; font-size: 27px; font-weight: 650; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px; border-bottom: 1px solid var(--border); }
 .toolbar input, .toolbar select { flex: 1 1 220px; min-width: 0; max-width: 420px; }
-.tableWrap { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
-.table th { background: var(--secondary); font-size: 12px; color: var(--muted-foreground); padding: 14px 18px; font-weight: 600; white-space: nowrap; }
-.table td { padding: 18px; border-top: 1px solid var(--border); vertical-align: middle; }
+.tableWrap { position: relative; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 14.5px; text-align: left; }
+.table th { background: var(--secondary); font-size: 13px; color: var(--muted-foreground); padding: 14px 12px; font-weight: 600; white-space: nowrap; }
+.table td { padding: 14px 12px; border-top: 1px solid var(--border); vertical-align: middle; }
 .table tbody tr:hover { background: var(--secondary); }
 .table a { color: var(--primary); font-weight: 600; }
+/* The name keeps a readable width (the table scrolls sideways instead); the last column holds the buttons. */
+.table td:first-child { min-width: 180px; }
+.table td:last-child { white-space: nowrap; }
 @media (max-width: 600px) { .toolbar { gap: 8px; padding: 12px; } .toolbar input, .toolbar select { flex-basis: 100%; max-width: none; } }
-.badge { display: inline-flex; border-radius: 5px; padding: 4px 8px; background: var(--secondary); color: var(--primary); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.warning { background: #fff5df; color: #805400; }
+.badge { display: inline-flex; border-radius: 5px; padding: 4px 8px; background: var(--secondary); color: var(--primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.warning { background: var(--warning-soft); color: var(--warning-ink); }
+.good { background: var(--success-soft); color: var(--success-ink); }
+.danger { background: var(--danger-soft); color: var(--danger-ink); }
 .empty { padding: 60px 20px; text-align: center; display: grid; justify-items: center; gap: 14px; color: var(--muted-foreground); }
 .empty svg { color: var(--primary); }
 .editorHeader { position: sticky; top: 0; z-index: 10; background: var(--card); padding: 14px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .workflowGuide { margin-bottom: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--secondary); }
 .workflowGuideHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .workflowGuideHeader strong { font-size: 14px; }
-.workflowGuideHeader p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
 .workflowSteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
 .workflowStep { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--muted-foreground); }
-.workflowStepNumber { display: grid; flex: 0 0 23px; place-items: center; width: 23px; height: 23px; border: 1px solid var(--border); border-radius: 50%; font-size: 11px; font-weight: 700; }
+.workflowStepNumber { display: grid; flex: 0 0 23px; place-items: center; width: 23px; height: 23px; border: 1px solid var(--border); border-radius: 50%; font-size: 13px; font-weight: 700; }
 .workflowStep > div { min-width: 0; }
-.workflowStep strong { display: block; color: var(--foreground); font-size: 11px; line-height: 1.4; }
-.workflowStep p { margin: 4px 0 0; font-size: 10px; line-height: 1.45; }
-.workflowStepDone { border-color: #b8dccc; background: #f2faf6; color: #16734a; }
-.workflowStepDone strong { color: #16734a; }
-.workflowStepDone .workflowStepNumber { border-color: #95c9ae; }
-.workflowStepCurrent { border-color: #8ed2ce; box-shadow: 0 0 0 1px #8ed2ce inset; }
+.workflowStep strong { display: block; color: var(--foreground); font-size: 13px; line-height: 1.4; }
+.workflowStep p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; }
+.workflowStepDone { border-color: transparent; background: var(--success-soft); color: var(--success-ink); }
+.workflowStepDone strong { color: var(--success-ink); }
+.workflowStepDone .workflowStepNumber { border-color: currentColor; }
+.workflowStepCurrent { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
 .workflowStepCurrent .workflowStepNumber { border-color: var(--primary); color: var(--primary); }
 .customerPortalAccess { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--secondary); }
 .customerPortalAccess > div { min-width: 0; }
 .customerPortalAccess strong { font-size: 13px; }
-.customerPortalAccess p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.customerPortalAccess p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.5; }
 .customerPortalAccess a { flex: none; color: var(--primary); font-size: 13px; font-weight: 600; text-underline-offset: 3px; }
 @media (max-width: 1050px) { .workflowSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .workflowGuideHeader { flex-direction: column; } .workflowSteps { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .customerPortalAccess { align-items: flex-start; flex-direction: column; } }
 .editorHeader h1 { font-size: 18px; font-weight: 650; }
 .editorHeader .actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-.editorBody { height: calc(100dvh - 154px); min-height: 500px; }
-.formPane { height: 100%; overflow-y: auto; padding: 22px; }
+.editorBody { height: calc(100dvh - 142px); min-height: 500px; }
+.formPane { position: relative; height: 100%; overflow-y: auto; padding: 22px; }
 .section { margin-bottom: 20px; padding: 22px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 .quotationEditor { height: clamp(560px, calc(100dvh - 250px), 1100px); }
 .section h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin-bottom: 18px; }
@@ -184,7 +198,7 @@
 .totals div { display: flex; justify-content: space-between; gap: 20px; }
 .totals div:last-child { font-size: 17px; font-weight: 700; color: var(--primary); border-top: 1px solid var(--border); padding-top: 12px; }
 .previewPane { height: 100%; overflow: auto; padding: 24px; background: var(--secondary); }
-.previewLabel { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted-foreground); margin-bottom: 14px; letter-spacing: .8px; text-transform: uppercase; }
+.previewLabel { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted-foreground); margin-bottom: 14px; letter-spacing: .8px; text-transform: uppercase; }
 .paper { box-sizing: border-box; width: 794px; max-width: 100%; min-height: 1123px; margin: auto; background: #fff; padding: 76px 76px 76px 113px; color: #000; box-shadow: 0 4px 20px #172b2c0d; font-family: 'Times New Roman', Times, serif; font-kerning: normal; font-variant-ligatures: none; letter-spacing: normal; word-spacing: normal; font-size: 17.33px; line-height: 1.2; overflow-wrap: anywhere; }
 .paper h2 { font-family: inherit; letter-spacing: normal; text-align: center; font-size: var(--paper-title, 23px); font-weight: 700; text-transform: var(--paper-title-case, uppercase); margin: 25px 0 12px; page-break-after: avoid; }
 .paper h3 { font-family: inherit; letter-spacing: normal; margin: 22px 0 10px; font-size: var(--paper-heading, 17.33px); font-weight: 700; page-break-after: avoid; }
@@ -198,12 +212,12 @@
 .signatures p { min-height: 88px; }
 .mobileTabs { display: none; }
 .messages { padding: 12px 24px 0; display: grid; gap: 8px; }
-@media (max-width: 1100px) { .shell { grid-template-columns: 185px minmax(0, 1fr); } .sidebar { padding: 22px 12px; } .page { padding: 24px 20px; } .header { padding: 18px 24px; } }
+@media (max-width: 1100px) { .shell { grid-template-columns: 185px minmax(0, 1fr); } .sidebar { padding: 22px 12px; } .page { padding: 24px 20px; } .header { padding: 10px 24px; } }
 @media (max-width: 850px) {
-  .shell { display: block; } .sidebar { padding: 12px 16px; flex-direction: row; gap: 20px; align-items: center; border-bottom: 1px solid #d7e2e3; }
+  .shell { display: block; } .sidebar { padding: 12px 16px; flex-direction: row; gap: 20px; align-items: center; border-bottom: 1px solid var(--border); }
   .sidebar .brand { font-size: 16px; } .sidebar .brandMark { width: 32px; height: 32px; } .sidebar nav { margin-left: auto; min-width: 0; grid-auto-flow: column; overflow-x: auto; } .sidebar .eyebrow, .account { display: none; } .navActive, .navLink { white-space: nowrap; }
   .header { min-height: 56px; padding: 12px 18px; } .page { padding: 20px 16px; } .titleRow { align-items: flex-start; } .titleRow h1 { font-size: 23px; }
-  .stats { grid-template-columns: 1fr; } .stat { padding: 14px 20px; } .stat + .stat { border-left: 0; border-top: 1px solid #d7e2e3; } .stat strong { font-size: 22px; }
+  .stats { grid-template-columns: 1fr; } .stat { padding: 14px 20px; } .stat + .stat { border-left: 0; border-top: 1px solid var(--border); } .stat strong { font-size: 22px; }
   .toolbar { flex-wrap: wrap; } .toolbar input { max-width: none; } .editorBody { height: auto; min-height: 0; } .formPane, .previewPane { height: auto; padding: 14px; }
   .editorHeader { padding: 12px 16px; } .editorHeader .actions { gap: 8px; } .editorHeader .actions span { display: none; }
   .mobileTabs { display: flex; gap: 8px; padding: 12px 16px 0; } .section { padding: 16px; }
@@ -212,7 +226,7 @@
 @media (max-width: 900px) { .signingRow { grid-template-columns: minmax(210px, 1.2fr) minmax(170px, 1fr); gap: 12px; } .signingState { grid-column: 1; } .signingUpdated { grid-column: 2; grid-row: 2; } .signingDetailGrid { grid-template-columns: 1fr; } }
 @media (max-width: 850px) { .companySigningWork { grid-template-columns: 1fr; } .companySigningActions { border-left: 0; border-top: 1px solid var(--signing-line); } }
 @media (max-width: 600px) { .signingHeading { align-items: flex-start; } .signingHeading .secondaryButton { font-size: 0; gap: 0; padding: 9px; } .signingMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .signingMetrics > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--signing-line); } .signingMetrics > div:nth-child(4) { border-top: 1px solid var(--signing-line); } .signingToolbar { align-items: flex-start; flex-direction: column; } .signingSearch { width: 100%; } .signingRow { grid-template-columns: 1fr auto; gap: 10px; padding: 14px 4px; } .signingIdentity { grid-column: 1 / -1; } .signingProgress { grid-column: 1; } .signingState { grid-column: 1; } .signingUpdated { grid-column: 2; grid-row: 3; } .signingDetailStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 0; } .signingDetailStrip > div:nth-child(3) { padding-left: 0; border-left: 0; } .timelineMeta { align-items: flex-start; flex-direction: column; gap: 3px; } }
-@media (max-width: 450px) { .columns { grid-template-columns: 1fr; } .titleRow { flex-direction: column; } .header .muted { display: none; } .brand { gap: 7px; } .navActive, .navLink { font-size: 12px; padding: 9px; } }
+@media (max-width: 450px) { .columns { grid-template-columns: 1fr; } .titleRow { flex-direction: column; } .header .muted { display: none; } .brand { gap: 7px; } .navActive, .navLink { font-size: 13px; padding: 9px; } }
 
 .contractFilters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); padding: 12px; }
 .contractFilters > * { width: 100%; min-width: 0; }
@@ -231,29 +245,57 @@
 .contractQuickActions > button > svg { flex-shrink: 0; }
 .contractQuickActions > button > strong { margin-inline-start: auto; }
 
-.shell.salesShell { position: relative; isolation: isolate; grid-template-columns: minmax(0, 1fr); }
-.salesShell .header { position: relative; z-index: 2; }
+/* The dark menu is pinned beside the page on wide screens and can be hidden; on narrower ones it opens over the page. */
+.shell.salesShell { position: relative; isolation: isolate; grid-template-columns: 256px minmax(0, 1fr); }
+.shell.menuHidden { grid-template-columns: minmax(0, 1fr); }
+.salesShell .header { position: relative; z-index: 31; }
 .menuBrand { display: flex; align-items: center; gap: 10px; }
-.menuBrand .brandMark { width: 32px; height: 32px; }
-@media (max-width: 450px) {
-  .salesShell .header { gap: 4px; padding-inline: 8px; }
-  .menuBrand, .menuBrand .brand { gap: 4px; }
-}
+.menuBrand .brandMark, .sidebar .brandMark { width: 32px; height: 32px; }
 .sidebar.salesSidebar {
-  position: absolute;
-  z-index: 1;
-  inset: 74px auto 0 0;
-  width: min(235px, 86vw);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 100dvh;
+  padding: 16px 12px;
+  gap: 18px;
   overflow-y: auto;
-  box-shadow: 8px 0 24px rgb(0 0 0 / 12%);
-  transition: transform 220ms ease, opacity 180ms ease, visibility 220ms;
+  background: var(--sidebar);
+  border-color: var(--sidebar-border);
+  color: var(--sidebar-foreground);
+  scrollbar-color: var(--sidebar-accent) transparent;
+  scrollbar-width: thin;
 }
-.sidebar.hiddenSidebar { transform: translateX(-100%); opacity: 0; visibility: hidden; pointer-events: none; }
+.sidebar.hiddenSidebar { display: none; }
+.sidebar .brand { padding: 0 8px; color: var(--sidebar-accent-foreground); font-size: 18px; }
+.sidebar .brandMark { background: var(--sidebar-primary); color: var(--sidebar-primary-foreground); border-radius: 8px; }
+.sidebar .navActive, .sidebar .navLink { padding: 10px 12px; font-size: 14.5px; line-height: 1.4; }
+.sidebar .navLink { color: var(--sidebar-foreground); }
+.sidebar .navLink:hover { background: color-mix(in srgb, var(--sidebar-accent) 55%, transparent); color: var(--sidebar-accent-foreground); }
+.sidebar .navActive { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.sidebar svg { flex-shrink: 0; }
+.sidebar .iconButton, .sidebar .iconButton:hover { padding: 2px; background: transparent; color: inherit; }
+.sidebar :is(a, button):focus-visible { outline-color: var(--sidebar-ring); outline-offset: -2px; }
+.sidebar .account { padding: 16px 8px 0; gap: 2px; border-color: var(--sidebar-border); }
+.sidebar .account strong { color: var(--sidebar-accent-foreground); font-size: 14px; }
+.sidebar .account .muted { color: inherit; font-size: 13px; }
+/* Laptops: a little less room around tables, so every column still shows beside the pinned menu. */
+@media (min-width: 1101px) and (max-width: 1440px) {
+  .salesShell .page { padding-inline: 24px; }
+  .salesShell .table :is(th, td) { padding-inline: 10px; }
+}
+@media (max-width: 1360px) {
+  .shell.salesShell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar.salesSidebar { position: absolute; inset: 62px auto 0 0; width: min(256px, 86vw); height: auto; box-shadow: 8px 0 24px rgb(0 0 0 / 25%); }
+  .sidebar .brand { display: none; }
+}
 @media (max-width: 850px) {
   .sidebar.salesSidebar { inset-block-start: 56px; flex-direction: column; align-items: stretch; }
   .salesSidebar nav { margin-left: 0; grid-auto-flow: row; }
 }
-@media (prefers-reduced-motion: reduce) { .sidebar.salesSidebar { transition: none; } }
+@media (max-width: 450px) {
+  .salesShell .header { gap: 4px; padding-inline: 8px; }
+  .menuBrand, .menuBrand .brand { gap: 4px; }
+}
 .salesShortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
 .navActive.salesShortcut { min-height: clamp(88px, 13vh, 132px); padding: 16px 20px; font-size: 1rem; border: 1px solid var(--border); }
 .salesShortcut:hover { background: var(--secondary); border-color: var(--primary); }
@@ -261,7 +303,7 @@
 .salesShortcut svg:last-child { margin-inline-start: auto; }
 .recentContractsHeading { justify-content: space-between; flex-wrap: wrap; }
 .recentContractsHeading h2 { font-size: 16px; font-weight: 650; }
-.recentContractCode { margin-top: 4px; color: var(--muted-foreground); font-size: 11px; }
+.recentContractCode { margin-top: 4px; color: var(--muted-foreground); font-size: 13px; }
 @media (max-width: 600px) { .salesShortcuts { grid-template-columns: minmax(0, 1fr); } }
 
 .salesShell .main:has(.groupedOverview) { display: flex; flex-direction: column; }
@@ -284,11 +326,12 @@
 }
 
 .contractMenuLabel { flex: 1; display: flex; align-items: center; gap: 12px; }
-.contractSubmenu { display: grid; margin: 4px 0 8px 20px; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
-.contractSubmenu a { font-size: 0.875rem; }
+.contractSubmenu { display: grid; gap: 2px; margin: 4px 0 8px 20px; border-inline-start: 1px solid var(--sidebar-border); padding-inline-start: 8px; }
+.contractSubmenu .navActive, .contractSubmenu .navLink { gap: 8px; width: 100%; padding: 8px 10px; border: 0; font-size: 14px; text-align: left; cursor: pointer; }
+.contractSubmenu .navLink { background: transparent; }
 /* Word text boxes show the font the contract prints in, not the interface font. */
 .wordFont :is(textarea, input:not([type])) { font-family: var(--word-font), "Times New Roman", serif; }
 /* Content added on screen (not yet in the Word file): a pale yellow wash so it reads apart from the original. */
 .added { background: color-mix(in oklab, #fde68a 35%, var(--card)); }
-.addHere { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; font-size: 12px; color: var(--muted-foreground); }
+.addHere { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; font-size: 13px; color: var(--muted-foreground); }
 .addHere:hover { color: var(--foreground); border-style: solid; }

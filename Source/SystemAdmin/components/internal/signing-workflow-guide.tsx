@@ -61,11 +61,7 @@ export default function SigningWorkflowGuide({ record, direct, director = false,
 
   return (
     <section className={s.workflowGuide} aria-label="Quy trình ký hợp đồng">
-      <div className={s.workflowGuideHeader}><div><strong>Quy trình ký hợp đồng</strong><p>{director
-        ? (business ? "Sếp gửi khách → khách đồng ý → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Sếp gửi khách → khách đồng ý → Sếp tạo phiên ký và ký → khách hàng ký → in, đóng dấu đỏ → Hành chính xác nhận bản scan.")
-        : direct
-        ? (business ? "Hành chính gửi khách → khách đồng ý → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Hành chính gửi khách → khách đồng ý → Hành chính tạo phiên ký → Sếp ký → khách hàng ký → in, đóng dấu đỏ → Hành chính xác nhận bản scan.")
-        : (business ? "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → hai bên ký giấy và đóng dấu → Hành chính xác nhận bản scan." : "Sale trình → Hành chính duyệt → Sale gửi khách → khách đồng ý → Hành chính duyệt bản chốt → Hành chính tạo phiên ký → Sếp ký → khách hàng ký → in, đóng dấu đỏ → Hành chính xác nhận bản scan.")}</p></div>{user.permissions.includes("contract.approve") && !business && approval?.signingStarted && !signingComplete && <Link className={ui.secondaryButton} href="/workspace/contracts/company-signing">Mở hàng đợi ký công ty</Link>}</div>
+      <div className={s.workflowGuideHeader}><strong>Quy trình ký hợp đồng</strong>{user.permissions.includes("contract.approve") && !business && approval?.signingStarted && !signingComplete && <Link className={ui.secondaryButton} href="/workspace/contracts/company-signing">Mở hàng đợi ký công ty</Link>}</div>
       <ol className={s.workflowSteps}>{workflowSteps.map((step, index) => <li key={step.title} className={`${s.workflowStep} ${step.done ? s.workflowStepDone : step.current ? s.workflowStepCurrent : ""}`}>
         <span className={s.workflowStepNumber}>{step.done ? <Check size={14}/> : index + 1}</span><div><strong>{step.title}</strong><p>{step.detail}</p></div>
       </li>)}</ol>

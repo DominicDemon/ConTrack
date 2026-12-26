@@ -14,7 +14,7 @@ export default function PortalHeader({ name, onLogout, mustChangePassword = fals
   const fullAccess = !onLogout && !mustChangePassword;
   const nav = (href: string) => path.startsWith(href) ? s.navActive : s.navLink;
   async function logout() { try { await customerApi("/auth/logout", "POST"); } finally { if (onLogout) onLogout(); else router.replace("/portal/login"); } }
-  return <header className={s.header}>
+  return <header className={`${s.header} ${s.portalHeader}`}>
     {!fullAccess ? <span className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark}><FileText size={18}/></span>{APP_NAME}</span>
       : <><Link href="/portal/contracts" className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark}><FileText size={18}/></span>{APP_NAME}</Link>
         <nav className={s.portalNav} aria-label="Cổng khách hàng"><Link href="/portal/contracts" className={nav("/portal/contracts")} aria-current={path.startsWith("/portal/contracts") ? "page" : undefined}><Files size={17}/>Hợp đồng của tôi</Link>

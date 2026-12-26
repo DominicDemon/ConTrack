@@ -19,6 +19,7 @@ import { toast } from "@/components/ui/sonner";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import { quotationApi, type QuotationDocument } from "@/services/quotations-api";
+import { reviewStatusLabel } from "@/services/internal-api";
 
 export default function QuotationsPage() {
   const router = useRouter();
@@ -97,7 +98,6 @@ export default function QuotationsPage() {
         <div>
           <span className={s.eyebrow}>Tài liệu</span>
           <h1>Báo giá Word và Excel</h1>
-          <p className={s.muted}>Tải file Word hoặc Excel, chỉnh sửa bằng ONLYOFFICE rồi gửi khách xem.</p>
         </div>
         <Link href="/workspace/quotations/new" className={ui.primaryButton}><FilePlus2 size={17}/> Tạo báo giá</Link>
       </div>
@@ -126,7 +126,7 @@ export default function QuotationsPage() {
                   <tr key={row.id}>
                     <td><Link href={`/workspace/quotations/${row.id}`}>{row.number}</Link><div className={s.muted}>{row.title} · {row.fileName}</div></td>
                     <td>{row.customerName ?? <span className={s.muted}>Chưa chọn khách hàng</span>}</td>
-                    <td>{row.reviewStatus ?? row.status}</td>
+                    <td><span className={`${s.badge} ${row.reviewStatus === "APPROVED" ? s.good : row.reviewStatus === "REJECTED" ? s.danger : row.reviewStatus === "CHANGES_REQUESTED" ? s.warning : ""}`}>{row.reviewStatus ? reviewStatusLabel[row.reviewStatus] ?? row.reviewStatus : row.status === "Draft" ? "Bản nháp" : row.status}</span></td>
                     <td>{row.versionNo}</td>
                     <td>{new Date(row.updatedAt).toLocaleString("vi-VN")}</td>
                     <td>

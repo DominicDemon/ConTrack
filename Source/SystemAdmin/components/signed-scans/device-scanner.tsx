@@ -66,7 +66,7 @@ function remembered(): Settings {
 }
 
 let nextKey = 1;
-const field = "mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm";
+const field = "mt-1.5 h-10 w-full rounded-md border bg-card px-3 text-sm";
 
 /** A page turned in quarter turns, always fitted inside its box. */
 function PageView({ page, alt }: { page: Page; alt: string }) {

@@ -297,12 +297,12 @@ function SupportTicketsContent() {
         id: "ticketInfo",
         accessorFn: (row) =>
           `${row.ticketCode} ${row.ticketSubject} ${row.tenantName} ${row.tenantCode} ${row.department}`,
-        header: sortable("Tổ chức / Tenant"),
+        header: sortable("Khách hàng"),
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="max-w-[280px] flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0 text-primary font-bold text-sm">
+            <div className="min-w-[110px] max-w-[280px] flex items-center gap-3 whitespace-normal">
+              <div className="w-9 h-9 rounded-full bg-primary/10 hidden 2xl:flex items-center justify-center shrink-0 text-primary font-bold text-sm">
                 {item.tenantName ? (
                   item.tenantName.charAt(0).toUpperCase()
                 ) : (
@@ -310,17 +310,12 @@ function SupportTicketsContent() {
                 )}
               </div>
               <div className="min-w-0">
-                <span className="font-medium text-foreground block truncate">
+                <span className="font-medium text-foreground line-clamp-2">
                   {item.tenantName}
                 </span>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-xs font-mono text-muted-foreground bg-muted/80 px-1.5 py-0.2 rounded border border-border/50 truncate">
-                    {item.tenantCode}
-                  </span>
-                  <span className="text-xs text-muted-foreground truncate">
-                    • {item.department}
-                  </span>
-                </div>
+                <span className="mt-0.5 text-xs text-muted-foreground line-clamp-1">
+                  {[item.tenantCode, item.department].filter(Boolean).join(" • ")}
+                </span>
               </div>
             </div>
           );
@@ -328,7 +323,7 @@ function SupportTicketsContent() {
       },
       {
         accessorKey: "ticketCode",
-        header: sortable("Mã Ticket & Thời gian"),
+        header: sortable("Mã ticket"),
         cell: ({ row }) => {
           const item = row.original;
           const d = new Date(item.createdAt);
@@ -366,12 +361,12 @@ function SupportTicketsContent() {
       },
       {
         accessorKey: "ticketSubject",
-        header: sortable("Tiêu đề & Nội dung"),
+        header: sortable("Nội dung"),
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="max-w-[340px]">
-              <div className="font-medium text-foreground truncate">
+            <div className="min-w-[120px] max-w-[340px] whitespace-normal">
+              <div className="font-medium text-foreground line-clamp-1">
                 {item.ticketSubject}
               </div>
               <div className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
@@ -383,7 +378,7 @@ function SupportTicketsContent() {
       },
       {
         accessorKey: "serviceName",
-        header: sortable("Dịch vụ & Phụ trách"),
+        header: sortable("Dịch vụ"),
         cell: ({ row }) => {
           const item = row.original;
           const svc = item.serviceName || item.module || "Dịch vụ chung";
@@ -406,7 +401,7 @@ function SupportTicketsContent() {
         header: sortable("Độ ưu tiên", "center"),
         sortingFn: (a, b) => (PRIORITY_RANK[String(a.original.ticketPriority)] ?? 0) - (PRIORITY_RANK[String(b.original.ticketPriority)] ?? 0),
         cell: ({ row }) => (
-          <div className="flex justify-center min-w-[100px]">
+          <div className="flex justify-center">
             <TicketPriorityBadge priority={row.original.ticketPriority} />
           </div>
         ),
@@ -415,7 +410,7 @@ function SupportTicketsContent() {
         accessorKey: "ticketStatus",
         header: sortable("Trạng thái", "center"),
         cell: ({ row }) => (
-          <div className="flex justify-center min-w-[120px]">
+          <div className="flex justify-center">
             <TicketStatusBadge status={row.original.ticketStatus} />
           </div>
         ),
@@ -480,7 +475,7 @@ function SupportTicketsContent() {
   return (
     <>
 
-      <div className="grow overflow-y-auto p-2 lg:p-10 space-y-6">
+      <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -489,11 +484,6 @@ function SupportTicketsContent() {
                 : "Yêu cầu hỗ trợ được phân công"}
             </h1>
             {sectionLabel && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một phiếu để mở mục {sectionLabel}.</p>}
-            <p className="text-sm text-muted-foreground mt-1">
-              {user?.supportRole === "DEPARTMENT_HEAD"
-                ? `Danh sách các yêu cầu hỗ trợ do khách hàng gửi đến ${user?.departmentName || "phòng ban của bạn"}. Phân công nhân viên trong phòng xử lý và duyệt kết quả.`
-                : "Danh sách các yêu cầu hỗ trợ do Trưởng phòng phân công cho bạn trực tiếp tiếp nhận và xử lý."}
-            </p>
           </div>
 
           <div className="flex items-center gap-2">

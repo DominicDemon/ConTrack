@@ -1,9 +1,9 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CheckCircle2, ChevronDown, Clock, Menu, FileText, ListFilter, LogOut, ShieldCheck, UserPlus, UserRound } from "lucide-react";
+import { ChevronDown, Menu, FileText, LogOut, UserRound } from "lucide-react";
 import { CUSTOMER_TICKETS_PATH, isTicketDirector, screensFor, type NavItem } from "./internal-nav";
 import { isPaperSigning, signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
@@ -17,6 +17,16 @@ export const useInternalUser = () => useContext(UserContext)!;
 
 export type SupportTicketTabKey = "assign" | "resolve" | "history";
 
+/** Below this width the menu opens over the page instead of being pinned beside it (same width as workspace.module.css). */
+const NARROW = "(max-width: 1360px)";
+const watchNarrow = (changed: () => void) => {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+/** The person's choice to hide the pinned menu, kept on this computer. */
+const MENU_HIDDEN_KEY = "contrack_menu_hidden";
+
 export default function InternalShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<InternalUser | null>(null);
@@ -27,11 +37,19 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
 
-  const hideSidebar = !menuOpen;
+  const narrow = useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false);
+  const [menuHidden, setMenuHidden] = useState(false);
+  useEffect(() => { try { setMenuHidden(window.localStorage.getItem(MENU_HIDDEN_KEY) === "1"); } catch { /* the menu stays pinned */ } }, []);
+  const menuShown = narrow ? menuOpen : !menuHidden;
+  function toggleMenu() {
+    if (narrow) { setMenuOpen(open => !open); return; }
+    setMenuHidden(!menuHidden);
+    try { window.localStorage.setItem(MENU_HIDDEN_KEY, menuHidden ? "0" : "1"); } catch { /* only this visit */ }
+  }
   useEffect(() => { setMenuOpen(false); }, [path]);
-  // The open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
+  // On a narrow screen the open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!narrow || !menuOpen) return;
     const outside = (e: PointerEvent) => {
       if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]')) setMenuOpen(false);
     };
@@ -39,7 +57,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [menuOpen]);
+  }, [narrow, menuOpen]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
   useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path)); }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets") || path.startsWith(CUSTOMER_TICKETS_PATH);
@@ -132,16 +150,14 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   const supportSubItems: Array<{
     key: SupportTicketTabKey;
     label: string;
-    icon: typeof UserPlus;
     managerOnly?: boolean;
   }> = [
-    { key: "assign", label: "Phân công xử lý", icon: UserPlus, managerOnly: true },
+    { key: "assign", label: "Phân công xử lý", managerOnly: true },
     {
       key: "resolve",
       label: user?.isManager || ticketDirector ? "Xử lý & Báo khách hàng" : "Báo cáo kết quả xử lý",
-      icon: CheckCircle2,
     },
-    { key: "history", label: "Lịch sử & Thông tin", icon: Clock },
+    { key: "history", label: "Lịch sử & Thông tin" },
   ];
 
   return (
@@ -165,8 +181,12 @@ export default function InternalShell({ children }: { children: ReactNode }) {
         <ChangePassword user={user} onChanged={setUser} onLogout={logout} />
       ) : (
         <UserContext.Provider value={user}>
-          <div className={`${s.shell} ${s.salesShell}`}>
-            <aside id="workspace-sidebar" inert={hideSidebar} className={`${s.sidebar} ${s.salesSidebar} ${hideSidebar ? s.hiddenSidebar : ""}`}>
+          <div className={`${s.shell} ${s.salesShell} ${menuShown ? "" : s.menuHidden}`}>
+            <aside id="workspace-sidebar" inert={!menuShown} className={`${s.sidebar} ${s.salesSidebar} ${menuShown ? "" : s.hiddenSidebar}`}>
+              <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`}>
+                <span className={s.brandMark}><FileText size={18} aria-hidden="true" /></span>
+                {APP_NAME}
+              </Link>
               <nav>
                 {screensFor(user.permissions).map((item) => {
                   const Icon = item.icon;
@@ -191,135 +211,25 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                       (sub) => !sub.managerOnly || user.isManager || ticketDirector,
                     );
                     return (
-                      <div key={item.label} style={{ display: "grid", gap: 4 }}>
-                        <div
-                          className={nav(item)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            paddingRight: 8,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Link
-                            href={item.href}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 12,
-                              color: "inherit",
-                              textDecoration: "none",
-                              flex: 1,
-                              minWidth: 0,
-                            }}
-                            onClick={() => setSupportMenuOpen(true)}
-                          >
-                            <Icon size={19} />
-                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {item.label}
-                            </span>
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setSupportMenuOpen((prev) => !prev);
-                            }}
-                            title="Mở/Đóng mục lục Hỗ trợ khách hàng"
-                            style={{
-                              border: 0,
-                              background: "transparent",
-                              color: "inherit",
-                              cursor: "pointer",
-                              display: "grid",
-                              placeItems: "center",
-                              padding: 4,
-                              borderRadius: 6,
-                            }}
-                          >
-                            <ChevronDown
-                              size={16}
-                              style={{
-                                transform: supportMenuOpen ? "rotate(180deg)" : "rotate(0deg)",
-                                transition: "transform 0.18s ease",
-                              }}
-                            />
+                      <div key={item.label}>
+                        <div className={nav(item)}>
+                          <Link href={item.href} className={s.contractMenuLabel} onClick={() => setSupportMenuOpen(true)}><Icon size={19}/>{item.label}</Link>
+                          <button type="button" className={s.iconButton} aria-label={`Mở hoặc đóng menu ${item.label}`} aria-expanded={supportMenuOpen} onClick={() => setSupportMenuOpen(open => !open)}>
+                            <ChevronDown size={16} style={{ transform: supportMenuOpen ? "rotate(180deg)" : undefined }}/>
                           </button>
                         </div>
 
                         {supportMenuOpen && (
-                          <div
-                            style={{
-                              marginLeft: 14,
-                              paddingLeft: 10,
-                              borderLeft: "2px solid #d5e6e4",
-                              display: "grid",
-                              gap: 3,
-                              marginTop: 2,
-                              marginBottom: 4,
-                            }}
-                          >
-                            <Link
-                              href={item.href}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 8,
-                                padding: "8px 10px",
-                                borderRadius: 7,
-                                fontSize: 12.5,
-                                fontWeight: path === item.href ? 700 : 500,
-                                color:
-                                  path === item.href
-                                    ? "var(--primary)"
-                                    : "var(--muted-foreground)",
-                                background:
-                                  path === item.href
-                                    ? "var(--secondary)"
-                                    : "transparent",
-                                textDecoration: "none",
-                              }}
-                            >
-                              <ListFilter size={14} />
-                              <span>Danh sách phiếu hỗ trợ</span>
+                          <div className={s.contractSubmenu}>
+                            <Link href={item.href} aria-current={path === item.href ? "page" : undefined} className={path === item.href ? s.navActive : s.navLink}>
+                              Danh sách phiếu hỗ trợ
                             </Link>
-
                             {visibleSections.map((sub) => {
-                              const SubIcon = sub.icon;
                               const isSubActive =
                                 Boolean(currentTicketId) && (path.startsWith(CUSTOMER_TICKETS_PATH) ? "history" : activeTicketTab) === sub.key;
                               return (
-                                <button
-                                  key={sub.key}
-                                  type="button"
-                                  onClick={() => handleSelectTicketSection(sub.key)}
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 8,
-                                    width: "100%",
-                                    textAlign: "left",
-                                    padding: "8px 10px",
-                                    borderRadius: 7,
-                                    border: isSubActive
-                                      ? "1px solid #99f6e4"
-                                      : "1px solid transparent",
-                                    fontSize: 12.5,
-                                    fontWeight: isSubActive ? 700 : 500,
-                                    color: isSubActive
-                                      ? "#0f766e"
-                                      : "var(--muted-foreground)",
-                                    background: isSubActive ? "#f0fdfa" : "transparent",
-                                    cursor: "pointer",
-                                    transition: "all 0.15s ease",
-                                  }}
-                                >
-                                  <SubIcon size={14} style={{ flexShrink: 0 }} />
-                                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                                    {sub.label}
-                                  </span>
+                                <button key={sub.key} type="button" onClick={() => handleSelectTicketSection(sub.key)} className={isSubActive ? s.navActive : s.navLink}>
+                                  {sub.label}
                                 </button>
                               );
                             })}
@@ -337,8 +247,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                 })}
               </nav>
               <div className={s.account}>
-                <ShieldCheck size={22} color="var(--primary)" />
-                <strong style={{ fontSize: 13 }}>{user.name}</strong>
+                <strong>{user.name}</strong>
                 <span className={s.muted}>
                   {user.isManager ? "Trưởng phòng" : "Nhân viên"}
                   {user.department ? ` · ${user.department}` : ""}
@@ -348,11 +257,11 @@ export default function InternalShell({ children }: { children: ReactNode }) {
             <div className={s.main}>
               <header className={s.header}>
                 <div className={s.menuBrand}>
-                  <button type="button" className={s.iconButton} aria-label={menuOpen ? "Đóng menu" : "Mở menu"} aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={() => setMenuOpen(open => !open)}><Menu size={20} aria-hidden="true"/></button>
-                  <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`} onClick={() => setMenuOpen(false)}>
+                  <button type="button" className={s.iconButton} aria-label={menuShown ? "Ẩn menu" : "Mở menu"} title={menuShown ? "Ẩn menu" : "Mở menu"} aria-expanded={menuShown} aria-controls="workspace-sidebar" onClick={toggleMenu}><Menu size={20} aria-hidden="true"/></button>
+                  {(narrow || menuHidden) && <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`} onClick={() => setMenuOpen(false)}>
                     <span className={s.brandMark}><FileText size={20} aria-hidden="true" /></span>
                     {APP_NAME}
-                  </Link>
+                  </Link>}
                 </div>
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
                   <ThemeToggle />

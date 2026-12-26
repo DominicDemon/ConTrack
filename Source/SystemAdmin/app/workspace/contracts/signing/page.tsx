@@ -55,7 +55,7 @@ export default function ContractSigningMonitorPage() {
   if (!user.canManageAll) return <div className={s.page}><p role="alert" className={ui.error}>Theo dõi ký chỉ dành cho quản trị viên công ty.</p></div>;
 
   return <div className={s.page} data-ui="signing-monitor">
-    <div className={s.titleRow}><div><span className={s.eyebrow}>Vận hành hợp đồng</span><h1>Theo dõi ký hợp đồng</h1><p className={s.muted}>Xem tiến độ của từng hồ sơ, chữ ký đã ghi nhận và các bước đang chờ.</p></div>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Vận hành hợp đồng</span><h1>Theo dõi ký hợp đồng</h1></div>
       <div className={s.actions}><Link href="/workspace/contracts/drafts/new" className={ui.primaryButton}><FilePlus2 size={18}/>Tạo hợp đồng</Link></div></div>
     <div className={s.signingMetrics} aria-label="Tổng quan tiến độ ký">
       <div><strong>{counts.waiting}</strong><span>Chờ ký</span></div>
@@ -74,14 +74,14 @@ export default function ContractSigningMonitorPage() {
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Hợp đồng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Khách hàng · Phụ trách" column="customer" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Tiến độ ký" column="progress" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Cập nhật" column="updated" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Mở</span></th></tr></thead>
         <tbody>{list.rows.map(row => { const untracked = !row.paper && [3, 4, 5].includes(row.status) && row.signatureCount === 0;
           return <tr key={row.id}>
-            <td><Link href={`/workspace/contracts/signing/${row.id}`}><strong>{row.name}</strong></Link><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{row.code || `#${row.id}`}</div></td>
-            <td>{row.customerName}<div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Phụ trách {row.employeeName}</div></td>
+            <td><Link href={`/workspace/contracts/signing/${row.id}`}><strong>{row.name}</strong></Link><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{row.code || `#${row.id}`}</div></td>
+            <td>{row.customerName}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Phụ trách {row.employeeName}</div></td>
             <td>{row.paper ? <span className={[4, 5].includes(row.status) ? s.signingStepDone : row.status === 3 ? s.signingStepCurrent : s.signingStepWait}>{[4, 5].includes(row.status) ? <Check size={13}/> : <Clock3 size={13}/>} Ký giấy, đóng dấu</span>
               : <div className={s.signingProgress} aria-label={`${row.signedCount} trên ${row.signatureCount} bên đã ký`}>
                 <span className={row.companySigned ? s.signingStepDone : row.status === 3 && !row.customerSigned ? s.signingStepCurrent : s.signingStepWait}>{row.companySigned ? <Check size={13}/> : <Clock3 size={13}/>} Công ty</span>
                 <span className={s.signingConnector}/>
                 <span className={row.customerSigned ? s.signingStepDone : row.companySigned ? s.signingStepCurrent : s.signingStepWait}>{row.customerSigned ? <Check size={13}/> : <Clock3 size={13}/>} Khách hàng</span></div>}</td>
-            <td>{untracked ? <span className={`${s.badge} ${s.warning}`}><AlertTriangle size={13}/> Thiếu dữ liệu ký</span> : <span className={s.badge}>{documentStatusLabel[row.status] ?? `Trạng thái ${row.status}`}</span>}</td>
+            <td>{untracked ? <span className={`${s.badge} ${s.warning}`}><AlertTriangle size={13}/> Thiếu dữ liệu ký</span> : <span className={`${s.badge} ${row.status === 4 ? s.good : ""}`}>{documentStatusLabel[row.status] ?? `Trạng thái ${row.status}`}</span>}</td>
             <td className={s.muted}>{dateTime(row.lastSignedAt ?? row.updatedAt)}</td>
             <td><div style={{ display: "flex", justifyContent: "flex-end" }}><Link className={ui.secondaryButton} href={`/workspace/contracts/signing/${row.id}`}>Xem</Link></div></td></tr>; })}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="hợp đồng"/>}

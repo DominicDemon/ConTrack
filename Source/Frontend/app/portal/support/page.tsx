@@ -246,11 +246,11 @@ export default function CustomerSupportTicketsPage() {
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="max-w-[360px]">
-              <p className="font-medium text-foreground truncate">
+            <div className="min-w-[140px] max-w-[360px] whitespace-normal">
+              <p className="line-clamp-2 font-medium text-foreground">
                 {item.ticketSubject}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground truncate">
+              <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
                 {item.ticketDescription}
               </p>
             </div>
@@ -331,16 +331,12 @@ export default function CustomerSupportTicketsPage() {
     <>
       <PortalHeader />
 
-      <div className="grow overflow-y-auto p-2 lg:p-10 space-y-6">
+      <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               Danh sách yêu cầu hỗ trợ
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Gửi yêu cầu hỗ trợ theo từng dịch vụ, theo dõi tiến độ xử lý và
-              trao đổi trực tiếp với bộ phận hỗ trợ ConTrack.
-            </p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -367,7 +363,7 @@ export default function CustomerSupportTicketsPage() {
         <SummaryCards items={summaryItems} isLoading={loading} />
 
         <Card className="border-border shadow-sm overflow-hidden">
-          <CardContent className="p-0">
+          <CardContent className="px-4">
             <DataTable
               columns={columns}
               data={tickets}

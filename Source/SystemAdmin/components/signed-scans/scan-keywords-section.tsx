@@ -185,7 +185,7 @@ export function ScanKeywordsSection({
                         <span
                           key={item.keywordId}
                           className={cn(
-                            "inline-flex items-center gap-1.5 rounded-md border bg-background py-0.5 pl-2.5 text-sm tabular-nums",
+                            "inline-flex items-center gap-1.5 rounded-md border bg-card py-0.5 pl-2.5 text-sm tabular-nums",
                             manual ? "pr-1" : "pr-2.5",
                           )}
                         >

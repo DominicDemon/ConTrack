@@ -48,7 +48,7 @@ export function DateFilter({
             variant="outline"
             disabled={disabled}
             className={cn(
-              "justify-start text-left font-normal h-9 bg-background shadow-sm cursor-pointer",
+              "justify-start text-left font-normal h-9 bg-card shadow-sm cursor-pointer",
               isMobile ? "flex-1 w-full" : className,
               !date && "text-muted-foreground",
             )}

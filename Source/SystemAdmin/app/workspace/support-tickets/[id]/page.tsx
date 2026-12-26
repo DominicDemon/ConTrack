@@ -233,7 +233,6 @@ export default function AdminSupportTicketDetailPage() {
   const canAccess = Boolean(user?.canAccess);
   const isDirector = user.isDirector;
   const listHref = isDirector ? CUSTOMER_TICKETS_PATH : "/workspace/support-tickets";
-  const headTitle = isDirector ? "Giám đốc" : "Trưởng phòng";
 
   useEffect(() => {
     if (!canAccess) {
@@ -591,7 +590,7 @@ export default function AdminSupportTicketDetailPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
-          <div className="rounded-xl border bg-slate-50/80 p-4 text-sm leading-relaxed whitespace-pre-wrap text-foreground dark:bg-slate-900/50">
+          <div className="rounded-xl border bg-secondary/70 p-4 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
             {ticket.ticketDescription}
           </div>
 
@@ -623,7 +622,7 @@ export default function AdminSupportTicketDetailPage() {
                       className="h-32 w-44 object-cover transition-transform duration-200 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/30">
-                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                      <span className="flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
                         <ZoomIn className="size-3.5" />
                         Xem ảnh lớn
                       </span>
@@ -640,7 +639,7 @@ export default function AdminSupportTicketDetailPage() {
 
   if (!canAccess) {
     return (
-      <div className="grow overflow-y-auto bg-slate-50/50 p-4 lg:p-8 dark:bg-background">
+      <div className="grow overflow-y-auto bg-background p-4 lg:p-8">
         <div className="mx-auto max-w-2xl py-16 text-center">
           <Headset className="mx-auto mb-3 size-12 text-muted-foreground/40" />
           <h2 className="text-lg font-semibold text-foreground mb-1">
@@ -656,7 +655,7 @@ export default function AdminSupportTicketDetailPage() {
 
   return (
     <>
-      <div className="grow overflow-y-auto bg-slate-50/50 p-4 lg:p-8 dark:bg-background">
+      <div className="grow overflow-y-auto bg-background p-4 lg:p-8">
         <div className="mx-auto max-w-6xl space-y-6">
           {loading && !ticket ? (
             <Card className="border-border p-12 text-center text-sm text-muted-foreground shadow-xs">
@@ -768,10 +767,6 @@ export default function AdminSupportTicketDetailPage() {
                             <CardTitle className="text-sm font-bold text-amber-950 dark:text-amber-200">
                               Báo cáo tiến độ & Đề xuất từ nhân viên phụ trách
                             </CardTitle>
-                            <CardDescription className="text-xs">
-                              Xem báo cáo từ nhân sự đợt trước để điều phối tiếp
-                              cho nhân sự khác hoặc trực tiếp xử lý
-                            </CardDescription>
                           </div>
                         </div>
                       </CardHeader>
@@ -797,7 +792,7 @@ export default function AdminSupportTicketDetailPage() {
                                   <Badge
                                     variant="outline"
                                     className={cn(
-                                      "text-[10px]",
+                                      "text-xs",
                                       isUnresolved
                                         ? "border-rose-300 bg-rose-100 text-rose-800"
                                         : "border-purple-300 bg-purple-100 text-purple-800",
@@ -807,7 +802,7 @@ export default function AdminSupportTicketDetailPage() {
                                       ? "Chưa xử lý được • Cần chuyển người"
                                       : "Đã báo cáo kết quả"}
                                   </Badge>
-                                  <span className="text-[11px] text-muted-foreground">
+                                  <span className="text-xs text-muted-foreground">
                                     {formatZaloTime(rep.createdAt)}
                                   </span>
                                 </div>
@@ -835,18 +830,13 @@ export default function AdminSupportTicketDetailPage() {
                               Phân công & Điều phối nhân sự xử lý (
                               {ticket.department})
                             </CardTitle>
-                            <CardDescription className="text-xs">
-                              {isDirector
-                                ? "Giao cho Trưởng phòng, một hay nhiều nhân viên của phòng, hoặc chọn chính bạn để tự xử lý"
-                                : "Chọn trực tiếp Trưởng phòng để tự xử lý, hoặc chọn 1 / nhiều nhân viên cùng phối hợp, hoặc chuyển giao sang nhân viên khác khi người đầu chưa xử lý được"}
-                            </CardDescription>
                           </div>
                         </div>
 
                         {ticket.assignedEmployeeName && (
                           <Badge
                             variant="outline"
-                            className="border-blue-300 bg-background text-xs font-semibold text-blue-700 dark:border-blue-800 dark:text-blue-300"
+                            className="border-blue-300 bg-card text-xs font-semibold text-blue-700 dark:border-blue-800 dark:text-blue-300"
                           >
                             Đang phụ trách: {ticket.assignedEmployeeName}
                           </Badge>
@@ -868,12 +858,12 @@ export default function AdminSupportTicketDetailPage() {
                           </div>
 
                           {loadingStaff ? (
-                            <div className="flex items-center gap-2 rounded-xl border bg-background p-4 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-2 rounded-xl border bg-card p-4 text-xs text-muted-foreground">
                               <Loader2 className="size-4 animate-spin text-primary" />
                               Đang tải danh sách nhân sự trong phòng ban...
                             </div>
                           ) : departmentStaff.length === 0 ? (
-                            <div className="rounded-xl border bg-background p-4 text-xs text-muted-foreground">
+                            <div className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
                               Không tìm thấy nhân sự khả dụng trong phòng ban.
                             </div>
                           ) : (
@@ -895,7 +885,7 @@ export default function AdminSupportTicketDetailPage() {
                                 setSelectedPriority(val as TicketPriority)
                               }
                             >
-                              <SelectTrigger className="h-10 w-full bg-background text-sm font-medium">
+                              <SelectTrigger className="h-10 w-full bg-card text-sm font-medium">
                                 <SelectValue placeholder="Chọn độ ưu tiên" />
                               </SelectTrigger>
                               <SelectContent>
@@ -924,7 +914,7 @@ export default function AdminSupportTicketDetailPage() {
                               value={assignNote}
                               onChange={(e) => setAssignNote(e.target.value)}
                               placeholder="Nhập hướng dẫn xử lý hoặc ghi chú bàn giao từ người trước cho nhân sự mới..."
-                              className="min-h-[125px] resize-y bg-background text-sm"
+                              className="min-h-[125px] resize-y bg-card text-sm"
                               maxLength={500}
                             />
                           </div>
@@ -1003,16 +993,13 @@ export default function AdminSupportTicketDetailPage() {
                               <CardTitle className="text-base font-bold text-emerald-950 dark:text-emerald-200">
                                 Xử lý yêu cầu & Báo kết quả cho Khách hàng
                               </CardTitle>
-                              <CardDescription className="text-xs">
-                              {headTitle} gửi kết quả cuối cùng cho khách hàng và đóng phiếu hỗ trợ
-                              </CardDescription>
                             </div>
                           </div>
 
                           {ticket.assignedEmployeeName && (
                             <Badge
                               variant="outline"
-                              className="border-emerald-300 bg-background text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:text-emerald-300"
+                              className="border-emerald-300 bg-card text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:text-emerald-300"
                             >
                               Người phụ trách: {ticket.assignedEmployeeName}
                             </Badge>
@@ -1034,7 +1021,7 @@ export default function AdminSupportTicketDetailPage() {
                               return (
                                 <div
                                   key={rep.ticketMessageId}
-                                  className="rounded-lg border bg-background p-3 text-xs"
+                                  className="rounded-lg border bg-card p-3 text-xs"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-2">
@@ -1044,7 +1031,7 @@ export default function AdminSupportTicketDetailPage() {
                                       <Badge
                                         variant="outline"
                                         className={cn(
-                                          "text-[10px]",
+                                          "text-xs",
                                           isUnresolved
                                             ? "border-rose-300 bg-rose-50 text-rose-700"
                                             : "border-emerald-300 bg-emerald-50 text-emerald-700",
@@ -1054,7 +1041,7 @@ export default function AdminSupportTicketDetailPage() {
                                           ? "Báo chưa xử lý được / Xin chuyển người"
                                           : "Báo đã hoàn thành"}
                                       </Badge>
-                                      <span className="text-[11px] text-muted-foreground">
+                                      <span className="text-xs text-muted-foreground">
                                         {formatZaloTime(rep.createdAt)}
                                       </span>
                                     </div>
@@ -1069,7 +1056,7 @@ export default function AdminSupportTicketDetailPage() {
                                             ),
                                           )
                                         }
-                                        className="rounded-md border border-purple-300 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-700 dark:bg-slate-800 dark:text-purple-300"
+                                        className="rounded-md border border-purple-300 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-700 dark:bg-slate-800 dark:text-purple-300"
                                       >
                                         Sử dụng nội dung này báo khách hàng
                                       </button>
@@ -1095,7 +1082,7 @@ export default function AdminSupportTicketDetailPage() {
                                   key={idx}
                                   type="button"
                                   onClick={() => setHeadResolution(tpl)}
-                                  className="rounded-lg border border-emerald-200 bg-background px-3 py-1.5 text-left text-xs text-slate-700 transition-colors hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900 dark:text-slate-300 dark:hover:bg-emerald-950/50"
+                                  className="rounded-lg border border-emerald-200 bg-card px-3 py-1.5 text-left text-xs text-slate-700 transition-colors hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900 dark:text-slate-300 dark:hover:bg-emerald-950/50"
                                 >
                                   Mẫu {idx + 1}: {tpl.slice(0, 58)}...
                                 </button>
@@ -1113,7 +1100,7 @@ export default function AdminSupportTicketDetailPage() {
                             value={headResolution}
                             onChange={(e) => setHeadResolution(e.target.value)}
                             placeholder="Nhập phương án / kết quả giải quyết chính thức để thông báo cho khách hàng và đóng yêu cầu hỗ trợ..."
-                            className="min-h-[150px] resize-y bg-background text-sm leading-relaxed"
+                            className="min-h-[150px] resize-y bg-card text-sm leading-relaxed"
                             maxLength={2000}
                           />
                         </div>
@@ -1156,11 +1143,6 @@ export default function AdminSupportTicketDetailPage() {
                               <CardTitle className="text-base font-bold text-purple-950 dark:text-purple-200">
                                 Báo cáo kết quả xử lý cho Trưởng phòng
                               </CardTitle>
-                              <CardDescription className="text-xs">
-                                Nhân viên chỉ gửi báo cáo nội bộ lên Trưởng
-                                phòng {ticket.departmentHeadName || ""} để
-                                Trưởng phòng phản hồi cho khách hàng
-                              </CardDescription>
                             </div>
                           </div>
 
@@ -1176,7 +1158,7 @@ export default function AdminSupportTicketDetailPage() {
                       </CardHeader>
                       <CardContent className="space-y-4 pt-4 text-sm">
                         {internalReports.length > 0 && (
-                          <div className="space-y-2 rounded-lg border bg-background p-3.5">
+                          <div className="space-y-2 rounded-lg border bg-card p-3.5">
                             <p className="text-xs font-bold text-muted-foreground">
                               Nội dung điều phối từ Trưởng phòng & Lịch sử báo
                               cáo nội bộ (Gồm cả người xử lý trước):
@@ -1184,13 +1166,13 @@ export default function AdminSupportTicketDetailPage() {
                             {internalReports.map((rep) => (
                               <div
                                 key={rep.ticketMessageId}
-                                className="rounded border-l-2 border-purple-500 bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900"
+                                className="rounded border-l-2 border-purple-500 bg-secondary px-3 py-2 text-xs"
                               >
                                 <div className="mb-1 flex items-center justify-between">
                                   <span className="font-bold text-foreground">
                                     {rep.senderName}
                                   </span>
-                                  <span className="text-[11px] text-muted-foreground">
+                                  <span className="text-xs text-muted-foreground">
                                     {formatZaloTime(rep.createdAt)}
                                   </span>
                                 </div>
@@ -1238,7 +1220,7 @@ export default function AdminSupportTicketDetailPage() {
                                     "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all",
                                     staffReportType === "COMPLETED"
                                       ? "border-emerald-600 bg-emerald-50/80 ring-1 ring-emerald-600 dark:bg-emerald-950/40"
-                                      : "border-border bg-background hover:bg-slate-50",
+                                      : "border-border bg-card hover:bg-secondary",
                                   )}
                                 >
                                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -1246,7 +1228,7 @@ export default function AdminSupportTicketDetailPage() {
                                     <p className="text-xs font-bold text-foreground">
                                       Đã xử lý hoàn tất
                                     </p>
-                                    <p className="text-[11px] text-muted-foreground">
+                                    <p className="text-xs text-muted-foreground">
                                       Gửi kết quả xử lý lên Trưởng phòng duyệt
                                       và báo lại cho khách hàng
                                     </p>
@@ -1262,7 +1244,7 @@ export default function AdminSupportTicketDetailPage() {
                                     "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all",
                                     staffReportType === "UNRESOLVED"
                                       ? "border-rose-600 bg-rose-50/80 ring-1 ring-rose-600 dark:bg-rose-950/40"
-                                      : "border-border bg-background hover:bg-slate-50",
+                                      : "border-border bg-card hover:bg-secondary",
                                   )}
                                 >
                                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-600" />
@@ -1270,7 +1252,7 @@ export default function AdminSupportTicketDetailPage() {
                                     <p className="text-xs font-bold text-foreground">
                                       Chưa xử lý được / Đề xuất chuyển người
                                     </p>
-                                    <p className="text-[11px] text-muted-foreground">
+                                    <p className="text-xs text-muted-foreground">
                                       Báo rõ nguyên nhân để Trưởng phòng phân
                                       công người thứ 2 hoặc trực tiếp xử lý
                                     </p>
@@ -1295,7 +1277,7 @@ export default function AdminSupportTicketDetailPage() {
                                     ? "Mô tả các bước đã kiểm tra, lý do chưa xử lý được để Trưởng phòng nắm rõ và phân công người tiếp theo..."
                                     : "Mô tả chi tiết nguyên nhân và kết quả đã xử lý xong để Trưởng phòng báo cho khách hàng..."
                                 }
-                                className="min-h-[150px] resize-y bg-background text-sm leading-relaxed"
+                                className="min-h-[150px] resize-y bg-card text-sm leading-relaxed"
                                 maxLength={2000}
                               />
                             </div>
@@ -1341,7 +1323,7 @@ export default function AdminSupportTicketDetailPage() {
                   <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                     {/* Card 1: Thông tin Khách hàng & Dịch vụ */}
                     <Card className="border-border shadow-xs lg:col-span-5">
-                      <CardHeader className="border-b bg-slate-50/60 pb-3 dark:bg-slate-900/40">
+                      <CardHeader className="border-b bg-secondary/60 pb-3">
                         <div className="flex items-center gap-2.5">
                           <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
                             <Building2 className="size-4" />
@@ -1350,9 +1332,6 @@ export default function AdminSupportTicketDetailPage() {
                             <CardTitle className="text-base font-bold">
                               Thông tin Phiếu & Khách hàng
                             </CardTitle>
-                            <CardDescription className="text-xs">
-                              Chi tiết dịch vụ và thông tin định danh yêu cầu
-                            </CardDescription>
                           </div>
                         </div>
                       </CardHeader>
@@ -1441,7 +1420,7 @@ export default function AdminSupportTicketDetailPage() {
 
                     {/* Card 2: Sơ đồ Phân công & Lịch sử chuyển giao nhân sự */}
                     <Card className="border-border shadow-xs lg:col-span-7">
-                      <CardHeader className="border-b bg-slate-50/60 pb-3 dark:bg-slate-900/40">
+                      <CardHeader className="border-b bg-secondary/60 pb-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
                             <div className="flex size-8 items-center justify-center rounded-lg bg-blue-600/10 text-blue-600">
@@ -1451,10 +1430,6 @@ export default function AdminSupportTicketDetailPage() {
                               <CardTitle className="text-base font-bold">
                                 Lịch sử Phân công & Bàn giao Nhân sự
                               </CardTitle>
-                              <CardDescription className="text-xs">
-                                Theo dõi toàn bộ các đợt giao việc, phối hợp
-                                nhóm và chuyển giao người xử lý
-                              </CardDescription>
                             </div>
                           </div>
                         </div>
@@ -1512,12 +1487,12 @@ export default function AdminSupportTicketDetailPage() {
                                           {a.employeeName}
                                         </span>
                                         {a.employeeCode && (
-                                          <span className="font-mono text-[11px] text-muted-foreground">
+                                          <span className="font-mono text-xs text-muted-foreground">
                                             ({a.employeeCode})
                                           </span>
                                         )}
                                       </div>
-                                      <p className="text-[11px] text-muted-foreground">
+                                      <p className="text-xs text-muted-foreground">
                                         Giao lúc: {formatZaloTime(a.assignedAt)}
                                         {a.assignedByName
                                           ? ` • Bởi: ${a.assignedByName}`
@@ -1531,7 +1506,7 @@ export default function AdminSupportTicketDetailPage() {
                                     <Badge
                                       variant="outline"
                                       className={cn(
-                                        "text-[10px] font-semibold",
+                                        "text-xs font-semibold",
                                         isHeadRole
                                           ? "border-blue-300 bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
                                           : isHandedOver
@@ -1561,7 +1536,7 @@ export default function AdminSupportTicketDetailPage() {
 
                   {/* Card 3: Dòng thời gian (Timeline) toàn bộ lịch sử hỗ trợ */}
                   <Card className="border-border shadow-xs">
-                    <CardHeader className="border-b bg-slate-50/60 pb-3 dark:bg-slate-900/40">
+                    <CardHeader className="border-b bg-secondary/60 pb-3">
                       <div className="flex items-center gap-2.5">
                         <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
                           <History className="size-4" />
@@ -1570,10 +1545,6 @@ export default function AdminSupportTicketDetailPage() {
                           <CardTitle className="text-base font-bold">
                             Dòng thời gian Lịch sử Hỗ trợ & Xử lý
                           </CardTitle>
-                          <CardDescription className="text-xs">
-                            Toàn bộ nhật ký từ lúc khách hàng khởi tạo, các bước
-                            phân công, báo cáo nội bộ đến khi hoàn thành
-                          </CardDescription>
                         </div>
                       </div>
                     </CardHeader>
@@ -1637,7 +1608,7 @@ export default function AdminSupportTicketDetailPage() {
                                     dotClass,
                                   )}
                                 />
-                                <div className="rounded-xl border bg-background p-3.5 shadow-2xs">
+                                <div className="rounded-xl border bg-card p-3.5 shadow-2xs">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <span className="text-xs font-bold text-foreground">
@@ -1646,14 +1617,14 @@ export default function AdminSupportTicketDetailPage() {
                                       <Badge
                                         variant="outline"
                                         className={cn(
-                                          "text-[10px] font-semibold",
+                                          "text-xs font-semibold",
                                           badgeClass,
                                         )}
                                       >
                                         {badgeLabel}
                                       </Badge>
                                     </div>
-                                    <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
                                       <Clock className="size-3" />
                                       {formatZaloTime(ev.createdAt)}
                                     </span>

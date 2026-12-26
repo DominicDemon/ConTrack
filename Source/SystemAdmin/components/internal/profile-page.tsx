@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { Eye, EyeOff, KeyRound, Loader2, Mail, MailCheck, UserRound } from "lucide-react";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -223,7 +222,6 @@ export function ProfilePage() {
     );
   }, []);
 
-  const canHoldKey = user.permissions.includes("contract.signed_evidence.view") || user.permissions.includes("contract.scanned.view");
 
   return (
     <div className="space-y-6 p-2 lg:p-6">
@@ -232,7 +230,6 @@ export function ProfilePage() {
           <UserRound className="size-6 text-primary" />
           Hồ sơ của tôi
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">Thông tin tài khoản, email nhận thông báo và mật khẩu đăng nhập.</p>
       </div>
 
       {error && (
@@ -249,7 +246,6 @@ export function ProfilePage() {
           <Card>
             <CardHeader>
               <CardTitle>Tài khoản</CardTitle>
-              <CardDescription>Họ tên, phòng ban và chức vụ do quản trị cập nhật.</CardDescription>
             </CardHeader>
             <CardContent>
               <dl className="divide-y">
@@ -266,10 +262,6 @@ export function ProfilePage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Mail className="size-5" />Email</CardTitle>
-              <CardDescription>
-                Email nhận thông báo{canHoldKey ? " và mã xác nhận khi đặt key mở tệp" : ""}. Đổi email cần mật khẩu đăng nhập và mã
-                gửi tới email mới; email cũ sẽ nhận thư báo.
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -285,13 +277,10 @@ export function ProfilePage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><KeyRound className="size-5" />Mật khẩu đăng nhập</CardTitle>
-              <CardDescription>
-                Quên mật khẩu thì nhờ Ban Giám Đốc cấp lại mật khẩu tạm.
-                {canHoldKey && <> Key mở tệp scan là riêng, đổi ở mục <Link href="/workspace/my-key" className="text-primary hover:underline">Key của tôi</Link>.</>}
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <PasswordForm key={`password-${round}`} onSaved={() => setRound(round + 1)} />
+              <p className="mt-4 text-sm text-muted-foreground">Quên mật khẩu hiện tại thì nhờ Ban Giám Đốc cấp lại mật khẩu tạm.</p>
             </CardContent>
           </Card>
         </>

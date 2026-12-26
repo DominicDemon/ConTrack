@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -263,10 +262,6 @@ export default function CreateSupportTicketPage() {
                 Gửi yêu cầu hỗ trợ
               </h1>
             </div>
-            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              Vui lòng chọn chính xác Dịch vụ và Phòng ban tiếp nhận để được bộ
-              phận chuyên môn hỗ trợ nhanh nhất.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -311,13 +306,9 @@ export default function CreateSupportTicketPage() {
                       <CardTitle className="text-base font-semibold">
                         Dịch vụ & Phòng ban tiếp nhận
                       </CardTitle>
-                      <CardDescription className="text-xs">
-                        Chọn đúng dịch vụ và phòng ban để yêu cầu được chuyển
-                        thẳng tới Trưởng bộ phận phụ trách
-                      </CardDescription>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-[11px] font-normal">
+                  <Badge variant="outline" className="text-xs font-normal">
                     Bước 1
                   </Badge>
                 </div>
@@ -332,7 +323,7 @@ export default function CreateSupportTicketPage() {
                     value={selectedServiceId}
                     onValueChange={setSelectedServiceId}
                   >
-                    <SelectTrigger className="h-10 w-full bg-background">
+                    <SelectTrigger className="h-10 w-full bg-card">
                       <SelectValue placeholder="Chọn dịch vụ cần hỗ trợ" />
                     </SelectTrigger>
                     <SelectContent>
@@ -407,13 +398,9 @@ export default function CreateSupportTicketPage() {
                       <CardTitle className="text-base font-semibold">
                         Nội dung câu hỏi & Hình ảnh minh họa
                       </CardTitle>
-                      <CardDescription className="text-xs">
-                        Mô tả chi tiết tình huống gặp phải và gửi kèm ảnh chụp
-                        màn hình (bấm vào ảnh để phóng to như Zalo)
-                      </CardDescription>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-[11px] font-normal">
+                  <Badge variant="outline" className="text-xs font-normal">
                     Bước 2
                   </Badge>
                 </div>
@@ -445,7 +432,7 @@ export default function CreateSupportTicketPage() {
                       Nội dung câu hỏi{" "}
                       <span className="text-destructive">*</span>
                     </Label>
-                    <span className="text-[11px] font-mono text-muted-foreground">
+                    <span className="text-xs font-mono text-muted-foreground">
                       Nội dung không vượt quá 4000 ký tự ({description.length}
                       /4000)
                     </span>
@@ -483,7 +470,7 @@ export default function CreateSupportTicketPage() {
                     <p className="mt-1.5 text-xs font-medium text-foreground">
                       Nhấn để chọn ảnh minh họa ({images.length}/3)
                     </p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       Chỉ nhận tệp hình ảnh (PNG, JPG, WEBP, GIF) • Bấm vào ảnh
                       đã tải để xem phóng to như Zalo
                     </p>
@@ -511,7 +498,7 @@ export default function CreateSupportTicketPage() {
                               className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                             />
                             <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-xs font-medium text-white">
                                 <ZoomIn className="size-3.5" />
                                 Xem ảnh to
                               </span>
@@ -550,9 +537,6 @@ export default function CreateSupportTicketPage() {
                     <CardTitle className="text-base font-semibold">
                       Quy trình tiếp nhận & xử lý
                     </CardTitle>
-                    <CardDescription className="text-xs">
-                      Yêu cầu được điều phối trực tiếp tới phòng ban chuyên môn
-                    </CardDescription>
                   </div>
                 </div>
               </CardHeader>

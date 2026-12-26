@@ -87,7 +87,7 @@ export default function ProgressList() {
           <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/after-signing?documentId=${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
           <td>{c.employeeName || "—"}</td>
           <td className="whitespace-nowrap tabular-nums">{c.expireDate.split("-").reverse().join("/")}</td>
-          <td><span className={`${s.badge} ${c.daysLeft < 0 ? "bg-destructive/10 !text-destructive" : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>
+          <td><span className={`${s.badge} ${c.daysLeft < 0 ? s.danger : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>
           {expiryOnly && <td className="text-right">{c.renewalId
             ? <Link className={`${ui.secondaryButton} whitespace-nowrap`} href={`/workspace/contracts/drafts/${c.renewalId}`}>Tiếp tục gia hạn</Link>
             : c.kind === "CONTRACT" ? <small className={s.muted}>Cần dữ liệu soạn thảo để gia hạn bản scan.</small>
@@ -114,7 +114,7 @@ export default function ProgressList() {
     </section>
   </div>;
   return <div className={s.page}>
-    <div className={s.titleRow}><div><span className={s.eyebrow}>Hợp đồng</span><h1>Quản lý hợp đồng</h1><p className={s.muted}>Mọi hợp đồng và văn bản ở mọi trạng thái, từ lúc soạn đến khi ký xong hoặc đóng.</p></div>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Hợp đồng</span><h1>Quản lý hợp đồng</h1></div>
       {(user.canWrite || user.canCheck) && <Link href="/workspace/contracts/drafts/new" className={ui.primaryButton}><FilePlus2 size={18}/>Tạo hợp đồng</Link>}</div>
     <div style={{ marginBottom: 16 }}><SummaryCards isLoading={busy && !data} items={[
       { title: "Tổng hợp đồng", value: total, icon: <Files size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
@@ -140,11 +140,11 @@ export default function ProgressList() {
         <strong>{filtered ? "Không tìm thấy hợp đồng phù hợp" : "Chưa có hợp đồng"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Bấm Tạo hợp đồng để soạn hợp đồng đầu tiên."}</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Hợp đồng" column="name" sort={sort} onSort={sortBy}/><SortHeader label="Khách hàng" column="customer" sort={sort} onSort={sortBy}/><SortHeader label="Phụ trách" column="owner" sort={sort} onSort={sortBy}/><SortHeader label="Trạng thái" column="stage" sort={sort} onSort={sortBy}/><SortHeader label="Bộ phận đang xử lý" column="department" sort={sort} onSort={sortBy}/><SortHeader label="Cập nhật" column="updated" sort={sort} onSort={sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{data.items.map(row => <tr key={row.id}>
-          <td><Link href={`/workspace/contracts/drafts/${row.id}`}><strong>{row.name}</strong></Link>{row.code && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{row.code}</div>}</td>
+          <td><Link href={`/workspace/contracts/drafts/${row.id}`}><strong>{row.name}</strong></Link>{row.code && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{row.code}</div>}</td>
           <td>{row.customer}</td>
           <td>{row.owner}</td>
-          <td><span className={`${s.badge} ${row.stage === "CANCELLED" || row.stage === "REJECTED" ? s.warning : ""}`}>{stages[row.stage] ?? row.stage}</span>
-            {row.lastActor && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>Duyệt gần nhất · {row.lastActor}</div>}</td>
+          <td><span className={`${s.badge} ${row.stage === "CANCELLED" || row.stage === "REJECTED" ? s.danger : row.stage === "SIGNED" ? s.good : ""}`}>{stages[row.stage] ?? row.stage}</span>
+            {row.lastActor && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Duyệt gần nhất · {row.lastActor}</div>}</td>
           <td className={s.muted}>{row.department}</td>
           <td className={s.muted}>{row.enteredAt ?? row.createdAt ? dateTime((row.enteredAt ?? row.createdAt)!) : "—"}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>

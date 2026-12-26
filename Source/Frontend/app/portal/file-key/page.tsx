@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound } from "lucide-react";
+import { ArrowLeft, KeyRound } from "lucide-react";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import PortalHeader from "@/components/portal/portal-header";
@@ -36,9 +36,9 @@ function hasRun(key: string) {
 function NewKey({ value, again, onValue, onAgain, disabled }: { value: string; again: string; onValue: (v: string) => void; onAgain: (v: string) => void; disabled: boolean }) {
   return <>
     <label className={s.label}>Key mới<input type="password" autoComplete="new-password" spellCheck={false} maxLength={64} className={ui.field} value={value} disabled={disabled} onChange={e => onValue(e.target.value)} style={{ fontFamily: "monospace" }}/></label>
-    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>{rules(value).map(rule => <li key={rule.label} style={{ color: rule.ok ? "var(--primary)" : undefined }} className={rule.ok ? undefined : s.muted}>{rule.ok ? "✓ " : ""}{rule.label}</li>)}
+    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>{rules(value).map(rule => <li key={rule.label} style={{ color: rule.ok ? "var(--primary)" : undefined }} className={rule.ok ? undefined : s.muted}>{rule.ok ? "✓ " : ""}{rule.label}</li>)}
 </ul>
-    <p className={s.muted} style={{ fontSize: 12, margin: 0 }}>Khi lưu, hệ thống kiểm tra thêm: key không chứa số điện thoại, email của bạn và không trùng mật khẩu đăng nhập.</p>
+    <p className={s.muted} style={{ fontSize: 13, margin: 0 }}>Khi lưu, hệ thống kiểm tra thêm: key không chứa số điện thoại, email của bạn và không trùng mật khẩu đăng nhập.</p>
     <label className={s.label}>Nhập lại key mới<input type="password" autoComplete="new-password" spellCheck={false} maxLength={64} className={ui.field} value={again} disabled={disabled} onChange={e => onAgain(e.target.value)} style={{ fontFamily: "monospace" }}/></label>
   </>;
 }
@@ -111,13 +111,13 @@ export default function CustomerFileKeyPage() {
   const done = (message: string) => { setNotice(message); setRound(round + 1); };
 
   return <><PortalHeader name={session?.name}/><div className={s.page} style={{ maxWidth: 560, margin: "0 auto" }}>
+    <Link href="/portal/scans" className={s.muted} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 14 }}><ArrowLeft size={16}/>Bản scan hợp đồng</Link>
     <span className={s.eyebrow}>Bảo mật</span><h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><KeyRound/>Key xem bản scan</h1>
-    <p className={s.muted}>Bản scan hợp đồng được mã hóa. Bạn tự đặt key để mở; chỉ bạn biết key, công ty không xem được. <Link href="/portal/scans">Xem bản scan</Link></p>
     {error && <p role="alert" className={ui.error}>{error}</p>}
-    {notice && <p role="status" className={ui.card} style={{ marginTop: 12 }}>{notice}</p>}
+    {notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
     {!status ? !error && <p className={s.muted}>Đang tải…</p> : !status.hasKey
-      ? <section className={ui.card} style={{ marginTop: 18 }}><h2 style={{ fontSize: 16, marginBottom: 12 }}>Tạo key</h2><VerifiedForm key={round} status={status} replacing={false} onDone={done}/></section>
-      : <section className={ui.card} style={{ marginTop: 18 }}>
+      ? <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><h2 style={{ fontSize: 16, marginBottom: 12 }}>Tạo key</h2><VerifiedForm key={round} status={status} replacing={false} onDone={done}/></section>
+      : <section className={ui.card} style={{ marginTop: 18, padding: 20 }}>
         <p className={s.muted} style={{ marginBottom: 12 }}>Key đang dùng{status.setAt ? `, đặt lúc ${new Date(status.setAt).toLocaleString("vi-VN")}` : ""}.</p>
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button type="button" className={tab === "change" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("change")}>Đổi key</button>

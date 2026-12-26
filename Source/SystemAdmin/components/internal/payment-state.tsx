@@ -14,7 +14,7 @@ export const paymentStates: Record<string, string> = {
 export const dayText = (value: string | null | undefined) => value ? value.split("-").reverse().join("/") : "—";
 
 export function PaymentStateBadge({ state, daysOverdue = 0 }: { state: string; daysOverdue?: number }) {
-  const tone = state === "OVERDUE" ? "bg-destructive/10 !text-destructive" : state === "DUE_SOON" || state === "WAITING_HANDOVER" ? s.warning : "";
+  const tone = state === "OVERDUE" ? s.danger : state === "DUE_SOON" || state === "WAITING_HANDOVER" ? s.warning : state === "PAID" || state === "COLLECTED" ? s.good : "";
   return <span className={`${s.badge} ${tone}`}>{state === "OVERDUE" && daysOverdue ? `Quá hạn ${daysOverdue} ngày` : paymentStates[state] ?? state}</span>;
 }
 

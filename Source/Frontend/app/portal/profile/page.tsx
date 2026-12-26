@@ -48,7 +48,8 @@ function EmailForm({ current, onSaved }: { current: string | null; onSaved: (pro
 
   return <form onSubmit={confirm} style={{ display: "grid", gap: 14 }}>
     {error && <p role="alert" className={ui.error}>{error}</p>}
-    <label className={s.label}>{current ? "Email mới" : "Email"}<input type="email" autoComplete="email" maxLength={100} className={ui.field} value={email} disabled={busy || sentTo !== null} onChange={e => setEmail(e.target.value)} placeholder="ten@congty.vn"/></label>
+    <label className={s.label}>{current ? "Email mới" : "Email"}<input type="email" autoComplete="email" maxLength={100} className={ui.field} value={email} disabled={busy || sentTo !== null} onChange={e => setEmail(e.target.value)} placeholder="ten@congty.vn"/>
+      <small className={s.muted} style={{ fontWeight: 400 }}>Link xem hợp đồng sẽ gửi tới email này.</small></label>
     <label className={s.label}>Mật khẩu của bạn<input type="password" autoComplete="current-password" maxLength={200} className={ui.field} value={password} disabled={busy || sentTo !== null} onChange={e => setPassword(e.target.value)}/></label>
     {sentTo === null
       ? <button type="button" className={ui.primaryButton} disabled={busy} onClick={send}>{busy ? "Đang gửi…" : "Gửi mã tới email mới"}</button>
@@ -73,11 +74,10 @@ export default function CustomerProfilePage() {
 
   return <><PortalHeader name={profile?.name}/><div className={s.page} style={{ maxWidth: 720, margin: "0 auto" }}>
     <span className={s.eyebrow}>Tài khoản</span><h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><UserRound/>Hồ sơ của tôi</h1>
-    <p className={s.muted}>Tên, số điện thoại đăng nhập và mã số thuế do nhân viên phụ trách cập nhật. Cần sửa thì gửi yêu cầu ở mục <Link href="/portal/support">Hỗ trợ</Link>.</p>
     {error && <p role="alert" className={ui.error}>{error}</p>}
-    {notice && <p role="status" className={ui.card} style={{ marginTop: 12 }}>{notice}</p>}
+    {notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
     {!profile ? !error && <p className={s.muted} style={{ marginTop: 18 }}>Đang tải…</p> : <>
-      <section className={ui.card} style={{ marginTop: 18 }}>
+      <section className={ui.card} style={{ marginTop: 18, padding: 20 }}>
         <h2 style={{ fontSize: 16, marginBottom: 8 }}>Thông tin</h2>
         <Row label="Họ tên / tên khách hàng" value={profile.name}/>
         <Row label="Số điện thoại đăng nhập" value={profile.phone}/>
@@ -87,7 +87,7 @@ export default function CustomerProfilePage() {
         <Row label="Tham gia từ" value={when(profile.createdAt)}/>
         <Row label="Đăng nhập gần nhất" value={when(profile.lastLoginAt)}/>
       </section>
-      {profile.businesses.length > 0 && <section className={ui.card} style={{ marginTop: 18 }}>
+      {profile.businesses.length > 0 && <section className={ui.card} style={{ marginTop: 18, padding: 20 }}>
         <h2 style={{ fontSize: 16, marginBottom: 8, display: "flex", gap: 8, alignItems: "center" }}><Building2 size={18}/>Doanh nghiệp</h2>
         {profile.businesses.map(b => <div key={b.taxCode + b.legalName} style={{ padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
           <strong>{b.legalName}</strong>
@@ -95,12 +95,11 @@ export default function CustomerProfilePage() {
           {b.address && <div className={s.muted}>{b.address}</div>}
         </div>)}
       </section>}
-      <section className={ui.card} style={{ marginTop: 18 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 4, display: "flex", gap: 8, alignItems: "center" }}><Mail size={18}/>Đổi email</h2>
-        <p className={s.muted} style={{ marginBottom: 14 }}>Link xem hợp đồng được gửi tới email này. Đổi email cần mật khẩu và mã gửi tới email mới; email cũ sẽ nhận thư báo.</p>
+      <section className={ui.card} style={{ marginTop: 18, padding: 20 }}>
+        <h2 style={{ fontSize: 16, marginBottom: 14, display: "flex", gap: 8, alignItems: "center" }}><Mail size={18}/>Đổi email</h2>
         <EmailForm key={round} current={profile.email} onSaved={saved => { setProfile(saved); setRound(round + 1); setNotice("Đã đổi email."); }}/>
       </section>
-      <section className={ui.card} style={{ marginTop: 18, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <section className={ui.card} style={{ marginTop: 18, padding: 20, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}><KeyRound size={18}/>Mật khẩu</span>
         <Link href="/portal/change-password" className={ui.secondaryButton}>Đổi mật khẩu</Link>
       </section>

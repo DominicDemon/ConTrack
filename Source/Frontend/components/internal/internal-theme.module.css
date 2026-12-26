@@ -41,6 +41,8 @@
 .primaryButton:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 90%, black); }
 .secondaryButton { background: var(--card); border-color: var(--border); color: var(--foreground); }
 .secondaryButton:hover:not(:disabled) { background: var(--accent); }
+/* In a table row the buttons are smaller, so rows stay compact and the last column fits. */
+td .primaryButton, td .secondaryButton { min-height: 36px; padding: 6px 12px; }
 
 .field {
   width: 100%;
@@ -50,13 +52,15 @@
   border-radius: 8px;
   background: var(--card);
   color: var(--foreground);
+  font-size: 14.5px;
+  font-weight: 400;
 }
 .field[aria-invalid="true"] { border-color: var(--destructive); }
 .field::placeholder { color: var(--muted-foreground); }
 .field:disabled { background: var(--muted); }
 
 .notice { padding: 12px 16px; border-radius: 8px; background: var(--accent); color: var(--foreground); }
-.error { padding: 12px 16px; border-radius: 8px; background: #fff1f0; color: #b42318; }
+.error { padding: 12px 16px; border-radius: 8px; background: var(--danger-soft); color: var(--danger-ink); }
 
 @media (prefers-reduced-motion: reduce) {
   .primaryButton, .secondaryButton { transition: none; }

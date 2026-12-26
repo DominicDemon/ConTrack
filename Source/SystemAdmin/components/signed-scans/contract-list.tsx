@@ -160,7 +160,7 @@ export function ContractList() {
     <Card className="gap-0 border-border bg-card p-0 shadow-sm">
       <CardContent className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
-        <Input type="search" aria-label="Tìm hợp đồng" placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-md" />
+        <div className="w-full max-w-md"><Input type="search" aria-label="Tìm hợp đồng" placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           <select
             aria-label="Lọc loại khách hàng"
             className="h-9 rounded-md border bg-transparent px-3 text-sm"
@@ -218,7 +218,7 @@ export function ContractList() {
                     <SortHeader label="Loại khách" column="party" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
                     <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-right" firstDir="desc"/>
                     <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-center"/>
-                    <TableHead>Bản giấy đã nhận lại</TableHead>
+                    <TableHead>Bản giấy</TableHead>
                     <TableHead className="pr-4 text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>

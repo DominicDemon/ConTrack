@@ -24,7 +24,7 @@ export default function TicketReopen({ ticketId, onReopened }: { ticketId: numbe
     </div>
     {open && <div className="mx-auto mt-3 grid max-w-xl gap-2">
       <label htmlFor="reopen-reason" className="font-medium text-slate-700 dark:text-slate-300">Vấn đề còn tồn tại là gì?</label>
-      <textarea id="reopen-reason" className="min-h-20 rounded-md border bg-background p-2 text-sm" maxLength={2000} value={reason} disabled={busy}
+      <textarea id="reopen-reason" className="min-h-20 rounded-md border bg-card p-2 text-sm" maxLength={2000} value={reason} disabled={busy}
         placeholder="Ví dụ: Lỗi vẫn xảy ra khi tôi ký hợp đồng…" onChange={e => setReason(e.target.value)}/>
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Hủy</Button>

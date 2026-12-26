@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -193,11 +193,6 @@ export function EncryptionKeysPage() {
           <KeyRound className="size-6 text-primary" />
           Key mở tệp
         </h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Bản scan được mã hóa khi lưu. Mỗi nhân viên được xem bản scan tự tạo key của mình ở mục “Key của tôi” (xác nhận
-          bằng mật khẩu đăng nhập và mã gửi qua email); quản trị không biết key của ai. Thu hồi key khi nhân viên nghỉ việc
-          hoặc key có thể đã lộ.
-        </p>
       </div>
 
       {error && (
@@ -210,12 +205,11 @@ export function EncryptionKeysPage() {
       <Card>
         <CardHeader>
           <CardTitle>Nhân viên</CardTitle>
-          <CardDescription>Nhân viên được xem bản scan, hoặc đang giữ key, và tình trạng key của họ.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="mb-4 flex flex-wrap gap-2">
-            <Input type="search" aria-label="Tìm nhân viên" placeholder="Tìm tên hoặc tên đăng nhập…" value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-md" />
-            <select aria-label="Lọc tình trạng key" className="h-9 rounded-md border bg-background px-3 text-sm" value={keyState} onChange={(event) => setKeyState(event.target.value)}>
+            <div className="w-full max-w-md"><Input type="search" aria-label="Tìm nhân viên" placeholder="Tìm tên hoặc tên đăng nhập…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+            <select aria-label="Lọc tình trạng key" className="h-9 rounded-md border bg-card px-3 text-sm" value={keyState} onChange={(event) => setKeyState(event.target.value)}>
               <option value="">Mọi tình trạng key</option><option value="HAS">Đã đặt key</option><option value="NONE">Chưa đặt key</option><option value="RECOVER">Có tệp cần mở lại</option></select>
           </div>
           {!rows ? (

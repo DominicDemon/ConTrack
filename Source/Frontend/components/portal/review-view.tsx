@@ -113,16 +113,16 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
           <h1>{review.contractName}</h1>
           <p>Phiên bản {review.versionNo} <span aria-hidden="true">·</span> gửi lúc {dateTime(review.sentAt)}</p>
         </div>
-        <span className={`${s.badge} ${open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span>
+        <span className={`${s.badge} ${review.isSigned ? s.good : open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span>
       </div>
     </header>
-    {review.related && review.related.length > 0 && <section className={`${ui.card} ${q.related}`} aria-label="Văn bản liên quan">
+    {review.related && review.related.length > 0 && <section className={`${ui.card} ${q.related}`} style={{ padding: 20 }} aria-label="Văn bản liên quan">
       <h2>{review.related.some(d => d.relation === "ATTACHMENT") ? "Văn bản đi kèm" : "Thuộc hợp đồng"}</h2>
       <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
         <tbody>{review.related.map(d => <tr key={`${d.relation}-${d.reviewId ?? d.name}`}>
           <td>{d.reviewId && !onAuthLost ? <Link href={`/portal/contracts/${d.reviewId}`}>{d.name}</Link> : <strong>{d.name}</strong>}</td>
           <td>{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
-          <td>{d.reviewId ? <span className={`${s.badge} ${!d.isSigned && d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
+          <td>{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
             : <span className={s.muted}>Công ty đang chuẩn bị, sẽ gửi bạn sau</span>}</td>
           <td>{d.reviewId && !onAuthLost && <Link href={`/portal/contracts/${d.reviewId}`} aria-label={`Mở ${d.name}`}><ArrowUpRight size={18}/></Link>}</td>
         </tr>)}</tbody>
@@ -146,7 +146,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
         <header className={q.panelHeader}>
           <div>
             <h2>Góp ý báo giá</h2>
-            <p>{review.comments.length ? `${review.comments.length} ý kiến trong phiên bản này` : "Trao đổi trực tiếp với nhân viên phụ trách"}</p>
+            {review.comments.length > 0 && <p>{review.comments.length} ý kiến trong phiên bản này</p>}
           </div>
           <MessageSquare size={19} aria-hidden="true"/>
         </header>
@@ -217,21 +217,21 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
   return <><PortalHeader onLogout={onAuthLost}/><div className={s.page}>
     <div className={s.titleRow}><div>{!onAuthLost && <Link href="/portal/contracts" className={s.muted} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><ArrowLeft size={16}/>{quotationDocument ? "Báo giá của bạn" : "Hợp đồng của bạn"}</Link>}
       <h1>{review.contractName}</h1><p className={s.muted}>Phiên bản {review.versionNo} · gửi lúc {dateTime(review.sentAt)}</p></div>
-      <span className={`${s.badge} ${open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span></div>
-    {review.related && review.related.length > 0 && <section className={ui.card} style={{ marginBottom: 16 }} aria-label="Văn bản liên quan">
+      <span className={`${s.badge} ${review.isSigned ? s.good : open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span></div>
+    {review.related && review.related.length > 0 && <section className={ui.card} style={{ marginBottom: 16, padding: 20 }} aria-label="Văn bản liên quan">
       <h2 style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 16 }}><Files size={18}/>{review.related.some(d => d.relation === "ATTACHMENT") ? "Văn bản đi kèm" : "Thuộc hợp đồng"}</h2>
       <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
         <tbody>{review.related.map(d => <tr key={`${d.relation}-${d.reviewId ?? d.name}`}>
           <td>{d.reviewId && !onAuthLost ? <Link href={`/portal/contracts/${d.reviewId}`}>{d.name}</Link> : <strong>{d.name}</strong>}</td>
           <td>{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
-          <td>{d.reviewId ? <span className={`${s.badge} ${!d.isSigned && d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
+          <td>{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
             : <span className={s.muted}>Công ty đang chuẩn bị, sẽ gửi bạn sau</span>}</td>
           <td>{d.reviewId && !onAuthLost && <Link href={`/portal/contracts/${d.reviewId}`} aria-label={`Mở ${d.name}`}><ArrowUpRight size={18}/></Link>}</td></tr>)}</tbody></table></div>
     </section>}
     {review.message && <p className={ui.notice} style={{ marginBottom: 16 }}>Lời nhắn của nhân viên: {review.message}</p>}
     {error && <p role="alert" className={ui.error} style={{ marginBottom: 16 }}>{error}</p>}
     {!open && <p role="status" className={ui.notice} style={{ marginBottom: 16 }}>{review.respondedAt ? `Bạn đã phản hồi lúc ${dateTime(review.respondedAt)}.` : "Lần gửi này không còn nhận phản hồi."}{review.customerNote ? ` Ghi chú: ${review.customerNote}` : ""}</p>}
-    {quotationDocument && <section className={`${ui.card} mb-4`} aria-label="Bản báo giá">
+    {quotationDocument && <section className={`${ui.card} mb-4`} style={{ padding: 20 }} aria-label="Bản báo giá">
       <header style={{ marginBottom: 12 }}>
         <h2 style={{ fontSize: 16, fontWeight: 600 }}>Bản {quotationFormatLabel} đã gửi</h2>
         <p className={s.muted}>Phiên bản {review.versionNo} · Chế độ chỉ xem</p>
@@ -249,13 +249,13 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
       <button className={ui.secondaryButton} disabled={busy} onClick={() => { setDecision("REJECT"); setNote(""); }}><XCircle size={16}/>Từ chối</button></div>}
     {!electronicReview && (!quotationDocument || !approved) && <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))", alignItems: "start" }}>
       {!quotationDocument && preview}
-      {!approved && <section className={ui.card} aria-label="Góp ý và yêu cầu sửa theo mục"><h2 style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 16 }}><MessageSquare size={18}/>Góp ý / yêu cầu sửa theo mục</h2>
+      {!approved && <section className={ui.card} style={{ padding: 20 }} aria-label="Góp ý và yêu cầu sửa theo mục"><h2 style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 16 }}><MessageSquare size={18}/>Góp ý / yêu cầu sửa theo mục</h2>
         {open && <p className={s.muted} style={{ marginTop: 4 }}>Chọn mục cần sửa (thông tin các bên, hạng mục, thanh toán, từng điều khoản…), ghi nội dung rồi bấm Thêm góp ý. Khi xong, bấm Gửi yêu cầu sửa.</p>}
         {targets.map(group => {
           const list = review.comments.filter(c => targetOf(c) === group.value); if (!list.length) return null;
           return <div key={group.value || "general"} style={{ marginTop: 12 }}><strong style={{ fontSize: 13 }}>{group.title}</strong>
             {list.map(c => <div key={c.id} style={{ borderLeft: "3px solid var(--border)", paddingLeft: 10, marginTop: 6, marginLeft: c.parentId ? 16 : 0 }}>
-              <p style={{ fontSize: 12 }} className={s.muted}>{c.fromCustomer ? "Bạn" : c.authorName} · {dateTime(c.createdAt)}{c.resolved ? " · Đã xử lý" : ""}</p>
+              <p style={{ fontSize: 13 }} className={s.muted}>{c.fromCustomer ? "Bạn" : c.authorName} · {dateTime(c.createdAt)}{c.resolved ? " · Đã xử lý" : ""}</p>
               {editing?.id === c.id ? <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
                 <select aria-label="Mục của góp ý" className={ui.field} value={editing.target} onChange={e => setEditing({ ...editing, target: e.target.value })}>{targets.filter(t => !("fixed" in t && t.fixed)).map(t => <option key={t.value} value={t.value}>{t.title}</option>)}</select>
                 <Textarea aria-label="Nội dung góp ý" maxLength={4000} value={editing.text} onChange={e => setEditing({ ...editing, text: e.target.value })}/>

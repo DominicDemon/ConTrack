@@ -83,7 +83,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
     {owner === "0" && rule === null && <span className={s.muted}>Mặc định: DTC-loại-ngày-số thứ tự, ví dụ {example({ companyCode: "", typeCode: "", includeDay: true }, "0")} (HĐKT hợp đồng, PLHĐ phụ lục, BBBG biên bản bàn giao…)</span>}
     {error && <p role="alert" className={ui.error}>{error}</p>}
     {rule !== undefined && !editing && (manage || (!rule && owner !== "0")) &&
-      <button type="button" className={ui.secondaryButton} onClick={() => { setDraft(rule ?? blank); setEditing(true); setError(""); setSavedNotice(false); }}>{rule ? "Sửa quy tắc" : quickSetup ? "Tạo quy tắc số cho khách hàng" : "Thiết lập số hợp đồng"}</button>}
+      <button type="button" className={ui.secondaryButton} style={{ justifySelf: "start" }} onClick={() => { setDraft(rule ?? blank); setEditing(true); setError(""); setSavedNotice(false); }}>{rule ? "Sửa quy tắc" : quickSetup ? "Tạo quy tắc số cho khách hàng" : "Thiết lập số hợp đồng"}</button>}
     {editing && <fieldset disabled={busy} className={s.fields} onKeyDown={e => {
       if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!busy) void save(); }
     }}>

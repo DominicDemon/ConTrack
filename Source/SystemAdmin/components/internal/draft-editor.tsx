@@ -24,6 +24,7 @@ import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
 import ApprovalPanel from "./approval-panel";
 import { useInternalUser } from "./internal-shell";
+import { useLeaveGuard } from "./use-leave-guard";
 import s from "./workspace.module.css";
 /** Company defaults only for the fields this template has: the server refuses any other key ("Trường nhập không thuộc mẫu"). */
 const withTemplateDefaults = (template: TemplateDefinition | null | undefined) => template
@@ -163,18 +164,7 @@ export default function DraftEditor({ id }: { id?: string }) {
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [customerSearch, id]);
-  useEffect(() => {
-    const unload = (e: BeforeUnloadEvent) => { if (dirtyRef.current) { e.preventDefault(); e.returnValue = ""; } };
-    const click = (e: MouseEvent) => { const target = (e.target as HTMLElement).closest("a[href],button[data-leave-workspace]"); if (target && dirtyRef.current && !window.confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?")) { e.preventDefault(); e.stopPropagation(); } };
-    // Navigation API handles browser Back/Forward before a same-document traversal.
-    // Full page departures remain covered by beforeunload.
-    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
-    const traverse = (event: Event) => { if ((event as Event & { navigationType?: string }).navigationType === "traverse" && event.cancelable && dirtyRef.current
-      && !window.confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?")) event.preventDefault(); };
-    navigation?.addEventListener("navigate", traverse);
-    window.addEventListener("beforeunload", unload); document.addEventListener("click", click, true);
-    return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", click, true); navigation?.removeEventListener("navigate", traverse); };
-  }, []);
+  useLeaveGuard(dirtyRef);
   const change = useCallback((update: (old: DraftContent) => DraftContent) => {
     if (receipt.current !== undefined) receipt.current = null;
     setContent(old => {

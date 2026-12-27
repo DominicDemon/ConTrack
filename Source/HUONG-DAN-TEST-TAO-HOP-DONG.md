@@ -6,7 +6,7 @@ Mục tiêu là tạo một hợp đồng từ mẫu Word có sẵn và kiểm t
 
 - Mở cổng nội bộ do team cung cấp. Nếu tự chạy trên máy, dùng [localhost:3001](http://localhost:3001). Khi chạy trên máy chung, dùng địa chỉ test do người phụ trách cung cấp.
 - Dùng ba tài khoản test thuộc vai trò **Sale**, **Hành chính** và **Sếp**. Có thể dùng ba hồ sơ trình duyệt riêng để đổi vai trò dễ hơn.
-- Chuẩn bị một khách hàng thử, một mẫu Word loại **Hợp đồng** đã kích hoạt và một ảnh PNG/JPEG thử. Nếu thiếu mẫu, đăng nhập Hành chính, vào **Mẫu hợp đồng → Tải mẫu Word**, chọn checklist, cập nhật bản xem trước, xác nhận và kích hoạt.
+- Chuẩn bị một khách hàng thử, một mẫu Word loại **Hợp đồng** đã kích hoạt và một ảnh PNG/JPEG thử. Nếu thiếu mẫu, đăng nhập Hành chính, vào **Mẫu hợp đồng → Tải mẫu Word**, chọn checklist rồi bấm **Lưu mẫu**.
 - Nếu test bước gửi khách, dùng khách hàng thử và môi trường đã cấu hình gửi giả lập.
 
 ## Test tạo mẫu Word bằng tài khoản Hành chính
@@ -15,14 +15,14 @@ Mở **Mẫu hợp đồng → Tải mẫu Word**. Dùng file Word thử có ti�
 
 | # | Thao tác | Kết quả mong đợi |
 |---|---|---|
-| 1 | Chọn file `.doc` hoặc `.docx` dưới 10 MB, nhập tên và chọn loại **Hợp đồng**. | Màn hình hiển thị vùng sửa nội dung và bản in xem trước. Đối chiếu tiếng Việt, bảng, ảnh và bố cục với file gốc. |
+| 1 | Chọn file `.doc` hoặc `.docx` dưới 10 MB, nhập tên và chọn loại **Hợp đồng**. | Trang hiển thị khung soạn Word bên dưới thông tin mẫu. Đối chiếu tiếng Việt, bảng, ảnh và bố cục với file gốc. |
 | 2 | Sửa một câu dễ nhận biết. Chọn vị trí rồi dùng **Thêm mục** để chèn **Định nghĩa** và **Phụ lục**. | Hai mục có tiêu đề chỉnh được và nằm sau vị trí đã chọn. |
-| 3 | Chèn bảng 2×2 và điền bốn ô. Chèn một ảnh PNG/JPEG, chỉnh chiều rộng và căn lề. Bấm **Cập nhật bản xem trước**. | Bản in hiện câu đã sửa, hai mục mới, bảng và ảnh đúng vị trí. |
+| 3 | Chèn bảng 2×2 và điền bốn ô. Chèn một ảnh PNG/JPEG, chỉnh chiều rộng và căn lề. Bấm **Lưu mẫu**. | Báo đã lưu; khung Word mở lại và hiện câu đã sửa, hai mục mới, bảng và ảnh đúng vị trí. |
 | 4 | Mở **Điều khoản cần rà soát**, chọn các mục như **Giá trị và thanh toán**, **Bảo hành**, rồi xác nhận lựa chọn. | Có thể chọn nhiều mục hoặc xác nhận không áp dụng mục nào. |
-| 5 | Sửa thêm một câu sau khi xem trước. Sau đó cập nhật bản xem trước, kiểm tra bản in, đánh dấu xác nhận và bấm **Kích hoạt mẫu**. | Bản xem trước cũ không dùng để kích hoạt được. Sau khi kích hoạt, mẫu có tên đã nhập và checklist lưu đúng lựa chọn. |
+| 5 | Sửa thêm một câu rồi bấm **Lưu mẫu**. Thử sửa tiếp rồi bấm về danh sách khi chưa lưu. | Mẫu lưu đúng tên và nội dung vừa sửa. Khi rời trang chưa lưu, hệ thống hỏi lại. |
 | 6 | Đăng nhập Sale, vào **Tạo hợp đồng nháp**, chọn mẫu vừa kích hoạt rồi bấm **Xem trước Word**. | Sale thấy mẫu trong bộ chọn hợp đồng và xem được nội dung đã lưu. Sale không có thao tác tải hoặc kích hoạt mẫu. |
 | 7 | Thử một file sai định dạng đổi đuôi thành `.docx` và một file lớn hơn 10 MB. | Hệ thống báo lỗi và không tạo mẫu. |
-| 8 | Nếu có tài liệu thử thuộc loại khác, lặp lại với **Phụ lục**, **Biên bản bàn giao**, **Biên lai** hoặc **Đề nghị thanh toán**. | Chọn được đúng loại, xem trước và kích hoạt. Các loại này không xuất hiện trong bộ chọn khi Sale tạo hợp đồng. |
+| 8 | Nếu có tài liệu thử thuộc loại khác, lặp lại với **Phụ lục**, **Biên bản bàn giao**, **Biên lai** hoặc **Đề nghị thanh toán**. | Chọn được đúng loại và lưu được mẫu. Các loại này không xuất hiện trong bộ chọn khi Sale tạo hợp đồng. |
 
 Nếu gặp lỗi, ghi tên mẫu, loại mẫu, định dạng file, bước đang test và thông báo trên màn hình.
 

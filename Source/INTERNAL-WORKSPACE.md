@@ -121,7 +121,7 @@ góp ý chuyển từ bản trước không tính. Đã đồng ý thì ẩn khu
 (`PUT` / `DELETE /api/customer/reviews/{id}/comments/{commentId}`) khi lần gửi còn mở và nhân viên chưa trả lời hoặc xử lý góp ý đó.
 
 **Mẫu Word:** không hiện và không bắt buộc các trường Bên A / Bên B nhập tay (thông tin hai bên nằm trong file Word); vẫn chọn khách
-hàng và loại bên giao dịch. Hồ sơ mở để xem tự hiện bản xem trước Word. Nhận xét nội bộ thêm được nhiều dòng ("+ Thêm nhận xét"),
+hàng và loại bên giao dịch. Hồ sơ mở để xem là một trang như màn tạo, khung Word chỉ đọc, không có khung xem trước PDF. Nhận xét nội bộ thêm được nhiều dòng ("+ Thêm nhận xét"),
 gửi một lần (`items` trong `POST /contract-drafts/{id}/internal-comments`).
 
 ## Nhân viên & phân quyền

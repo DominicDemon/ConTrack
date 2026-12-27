@@ -5,7 +5,7 @@ import WordPdfViewer from "./word-pdf-viewer";
 import OnlyOfficeEditor, { type OnlyOfficeHandle } from "./onlyoffice-editor";
 import WordTableEditor, { createTable, type AddedTable } from "./word-table-editor";
 import WordContentEditor, { type AddedContent } from "./word-content-editor";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readItemsTable, type AddedRow } from "./word-items-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -70,7 +70,7 @@ export function wordBlob(base64: string, type: string) {
  * page: shown as a page of its own, like the contract editor,; parent, replace and editTemplate are only used there.
  * Without page, inline or draft: a "Tạo mẫu văn bản" button that opens the editor in a dialog (the contract editor, which must not be left).
  */
-export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, editTemplate, page }: { page?: boolean; inline?: { readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost?:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined};
+export default function TemplateUpload({ onImported, disabled, draft, locate, inline, parent, replace, editTemplate, page }: { page?: boolean; inline?: { /** The Tải DOCX button, shown in the Word toolbar. */ download?:ReactNode; readOnly?:boolean; templateId:string; renewalId?:string; content:DraftContent; saved?:DraftContent; previewHost?:HTMLElement|null; changed:() => void; receipt: {current:string|null|undefined};
   /** Set here for the page's save: the Word as it must be stored (WordForSave), or null when the stored Word stays as it is. */
   prepareSave?: { current: (() => Promise<WordForSave | null>) | null }; saving?: boolean;
   /** The items read from the items table of the Word content (null: the content has no items table). */
@@ -652,6 +652,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <div className={styles.toolbar}>
       <Button type="button" variant="outline" aria-pressed={fullScreen} onClick={() => setFull(value => !value)}>
         {fullScreen ? <><Minimize2 size={16}/>Thu nhỏ</> : <><Maximize2 size={16}/>Toàn màn hình</>}</Button>
+      {inline?.download}
       {/* Only a draft can open its print; saving stores the Word as it stands, for drafts and templates alike. */}
       {inline && <Button type="button" variant="outline" disabled={busy || officeDown}
         onClick={() => { if (preview && previewCurrent) setPreviewOpen(true); else void refreshFromOffice(); }}>Xem trước</Button>}
@@ -670,6 +671,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <strong>Không mở được trình soạn thảo Word (ONLYOFFICE).</strong>
     <span>{officeFailed} Máy chủ soạn thảo có thể chưa chạy. Nội dung chưa bị thay đổi; liên hệ quản trị hoặc thử lại sau.</span>
     <Button type="button" variant="outline" className="w-fit" disabled={busy} onClick={retryOffice}>Thử lại</Button>
+    {inline?.download && <div className="flex flex-wrap items-center gap-2">{inline.download}</div>}
   </div>;
   const editPane = officeDown ? <section className={styles.pane} aria-label="Khung soạn thảo">{officeDownPanel}</section> : useOffice && officePane ? officePane : editor;
   /** A draft's print, opened from Xem trước once it is up to date. */

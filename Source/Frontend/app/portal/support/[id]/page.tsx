@@ -245,7 +245,7 @@ export default function CustomerSupportTicketDetailPage({
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-4">
-                  <div className="rounded-lg border bg-slate-50/70 p-4 text-sm leading-relaxed whitespace-pre-line dark:bg-slate-900/50">
+                  <div className="rounded-lg border bg-secondary/70 p-4 text-sm leading-relaxed whitespace-pre-line">
                     {ticket.ticketDescription}
                   </div>
 

@@ -110,7 +110,7 @@ function Input({
           )}
 
           {showCharCount && type != "file" && (
-            <div className="text-[11px] font-medium text-muted-foreground/70 min-w-[28px] text-right select-none shrink-0">
+            <div className="text-xs font-medium text-muted-foreground/70 min-w-[28px] text-right select-none shrink-0">
               {charCount}/{maxLength}
             </div>
           )}

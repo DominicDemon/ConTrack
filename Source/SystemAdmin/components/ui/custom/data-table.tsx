@@ -129,7 +129,7 @@ export function DataTable<TData, TValue>({
               onChange={(event) =>
                 table.getColumn(searchKey)?.setFilterValue(event.target.value)
               }
-              className="h-9 bg-background pr-9"
+              className="h-9 bg-card pr-9"
             />
             <Button
               type="button"
@@ -351,7 +351,7 @@ export function DataTable<TData, TValue>({
             <Button
               variant="outline"
               size="sm"
-              className="h-9 bg-background border-border flex-1 sm:flex-none"
+              className="h-9 bg-card border-border flex-1 sm:flex-none"
               onClick={() => table.resetRowSelection()}
             >
               Hủy bỏ
@@ -405,7 +405,7 @@ export function DataTable<TData, TValue>({
                 value={table.getState().pagination.pageSize.toString()}
                 onValueChange={(val) => table.setPageSize(Number(val))}
               >
-                <SelectTrigger className="h-8 w-[75px] bg-background border-border">
+                <SelectTrigger className="h-8 w-[75px] bg-card border-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

@@ -55,7 +55,7 @@ export default function CustomerContracts() {
     };
   }, [router]);
   return <><PortalHeader name={session?.name}/><div className={s.page}>
-    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hồ sơ của bạn</h1><p className={s.muted}>Hồ sơ được gửi gần đây nhất xếp lên đầu.</p>
+    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hồ sơ của bạn</h1>
     {error && <p role="alert" className={ui.error} style={{ margin: "16px 0" }}>{error}</p>}
     <section className={ui.card} style={{ marginTop: 18 }}>
       <div className={s.toolbar} role="group" aria-label="Lọc theo trạng thái hồ sơ">
@@ -68,9 +68,9 @@ export default function CustomerContracts() {
       {!visibleRows ? <div className={s.empty}>{error ? "" : "Đang tải…"}</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filter === "signed" ? "Chưa có hồ sơ đã ký" : filter === "unsigned" ? "Không có hồ sơ chưa ký" : "Chưa có hồ sơ nào được gửi cho bạn"}</strong></div>
         : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Hồ sơ" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Phiên bản" column="version" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày gửi" column="sent" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Mở</span></th></tr></thead>
           <tbody>{list.rows.map(r => <tr key={r.id}><td><Link href={`/portal/contracts/${r.id}`}>{r.contractName}</Link>{r.documentType === 99
-            ? <div className={s.muted} style={{ fontSize: 12, marginTop: 4 }}>Báo giá Excel</div>
-            : r.parentName && <div className={s.muted} style={{ fontSize: 12, marginTop: 4 }}>{r.documentTypeName ?? documentTypeLabel(r.documentType)} · thuộc {r.parentName}</div>}</td><td>{r.versionNo}</td>
-            <td><span className={`${s.badge} ${!r.isSigned && isOpenReview(r.status) ? s.warning : ""}`}>{r.isSigned ? "Đã ký" : customerStatusLabel[r.status] ?? r.status}</span></td>
+            ? <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Báo giá Excel</div>
+            : r.parentName && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.documentTypeName ?? documentTypeLabel(r.documentType)} · thuộc {r.parentName}</div>}</td><td>{r.versionNo}</td>
+            <td><span className={`${s.badge} ${r.isSigned ? s.good : isOpenReview(r.status) ? s.warning : r.status === "REJECTED" ? s.danger : ""}`}>{r.isSigned ? "Đã ký" : customerStatusLabel[r.status] ?? r.status}</span></td>
             <td className={s.muted}>{dateTime(r.sentAt)}</td><td><Link href={`/portal/contracts/${r.id}`} aria-label={r.isSigned ? undefined : `Mở ${r.contractName}`}>
               {r.documentType === 99 ? "Xem báo giá" : r.isSigned ? "Xem hợp đồng đã ký" : r.status === "APPROVED" ? "Theo dõi và ký" : <ArrowUpRight size={18}/>}</Link></td></tr>)}</tbody></table></div>}
     {!!rows && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage}/>}</section>

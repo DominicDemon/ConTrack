@@ -23,7 +23,7 @@ export default function DepartmentsPage() {
   const filtered = !!(search || status || manager);
   const members = rows.reduce((sum, r) => sum + r.memberCount, 0);
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Quản trị</span><h1>Phòng ban</h1><p className={s.muted}>Mỗi phòng có một quản lý; phòng ban quyết định màn hình nhân viên được dùng.</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Quản trị</span><h1>Phòng ban</h1></div>
     <button className={ui.secondaryButton} disabled={busy} onClick={() => { setBusy(true); setError(""); setReload(reload + 1); }} aria-label="Làm mới"><RefreshCw size={16}/></button></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Phòng ban", value: rows.length, icon: <Building2 size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
@@ -38,7 +38,7 @@ export default function DepartmentsPage() {
       <select aria-label="Lọc quản lý" className={ui.field} style={{ maxWidth: 220 }} value={manager} onChange={e => setManager(e.target.value)}><option value="">Có và chưa có quản lý</option><option value="HAS">Đã có quản lý</option><option value="NONE">Chưa có quản lý</option></select></div>
       {busy ? <div className={s.empty}>Đang tải phòng ban…</div> : list.total === 0 && filtered ? <div className={s.empty}><Building2 size={42} strokeWidth={1.3}/><strong>Không tìm thấy phòng ban phù hợp</strong><p>Thử đổi từ khóa hoặc bộ lọc.</p></div> : rows.length === 0 ? <div className={s.empty}><Building2 size={42} strokeWidth={1.3}/><strong>Chưa có phòng ban</strong><p>Chạy script 005-department-roles.sql để tạo các phòng ban.</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Phòng ban" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Quản lý" column="manager" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Nhân viên" column="members" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th>Chức vụ</th><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><th><span className="sr-only">Thao tác</span></th></tr></thead>
-        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.code}{r.description ? ` · ${r.description}` : ""}</div></td>
+        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.code}{r.description ? ` · ${r.description}` : ""}</div></td>
           <td>{r.managerName ?? <span className={`${s.badge} ${s.warning}`}>Chưa có quản lý</span>}</td>
           <td>{r.memberCount}</td>
           <td><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{r.staffRoleName && <span className={s.badge}>{r.staffRoleName}</span>}<span className={s.badge}>{r.managerRoleName}</span></div></td>

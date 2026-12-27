@@ -102,10 +102,10 @@ export default function CompanySigningQueuePage() {
     finally { setBusy(false); }
   }
   return <main className={`${s.page} ${s.signingPage}`} data-ui="company-signing-queue">
-    <div className={s.titleRow}><div><span className={s.eyebrow}>HỢP ĐỒNG ĐÃ ĐƯỢC PHÊ DUYỆT</span><h1>Ký phía công ty</h1><p className={s.muted}>Công ty ký trước. Sau đó khách đăng nhập Portal, xác minh OTP và ký trên hợp đồng của mình.</p></div>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>HỢP ĐỒNG ĐÃ ĐƯỢC PHÊ DUYỆT</span><h1>Ký phía công ty</h1></div>
       <button className={ui.secondaryButton} disabled={busy} onClick={() => void load()}><RefreshCw size={16}/> Làm mới</button></div>
     {error && <p role="alert" className={ui.error}>{error}</p>}{notice && <p role="status" className={ui.notice}>{notice}</p>}
-    {!rows.length ? <section className={ui.card}><p>Chưa có hợp đồng chờ công ty ký. Hành chính duyệt bản chốt xong, phiên ký sẽ tự tạo và xuất hiện tại đây.</p></section> :
+    {!rows.length ? <section className={ui.card} style={{ padding: 20 }}><p>Chưa có hợp đồng chờ công ty ký. Hành chính duyệt bản chốt xong, phiên ký sẽ tự tạo và xuất hiện tại đây.</p></section> :
       <section className={ui.card} aria-label="Danh sách hợp đồng chờ công ty ký"><div className={s.toolbar}>
         <input aria-label="Tìm hợp đồng chờ ký" className={ui.field} placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={e => setSearch(e.target.value)}/>
         <select aria-label="Lọc người ký" className={ui.field} style={{ maxWidth: 240 }} value={signer} onChange={e => setSigner(e.target.value)}><option value="">Mọi người ký</option>{signers.map(n => <option key={n} value={n}>{n}</option>)}</select></div>
@@ -114,7 +114,7 @@ export default function CompanySigningQueuePage() {
         {list.rows.map(row => <tr key={row.signatureId}><td>{row.code}</td><td>{row.contractName}</td><td>{row.customerName}</td><td>{row.signerName}</td><td className={s.muted}>{new Date(row.createdAt).toLocaleString("vi-VN")}</td><td><button className={ui.secondaryButton} onClick={() => { setSelected(row); setConfirmed(false); clearSignature(); }}>Xem PDF và ký</button></td></tr>)}
       </tbody></table></div>}<ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="hợp đồng"/></section>}
     {selected && <section className={`${ui.card} ${s.companySigningDetail}`} aria-label="Ký hợp đồng">
-      <header className={s.companySigningDetailHeader}><div><span className={s.signingCode}>{selected.code} · {selected.customerName}</span><h2>{selected.contractName}</h2><p>PDF chốt đã được khách hàng đồng ý. Chữ ký sẽ ghi trực tiếp lên bản này.</p></div><button className={ui.secondaryButton} onClick={() => setSelected(null)}>Đóng</button></header>
+      <header className={s.companySigningDetailHeader}><div><span className={s.signingCode}>{selected.code} · {selected.customerName}</span><h2>{selected.contractName}</h2></div><button className={ui.secondaryButton} onClick={() => setSelected(null)}>Đóng</button></header>
       <div className={s.companySigningWork}>
         <div className={s.companySigningPdf}><div className={s.companySigningPdfLabel}><strong>Hợp đồng theo mẫu Word</strong><span>{selected.code}</span></div>
           {documentUrl ? <WordPdfViewer url={documentUrl}/> : <p role="status">Đang tải PDF…</p>}

@@ -48,8 +48,7 @@ function CustomerForgotPassword() {
     <section className={s.loginForm}><h2 style={{ display: "flex", gap: 10, alignItems: "center" }}><KeyRound/>{welcome ? "Đặt mật khẩu" : "Quên mật khẩu"}</h2>
       {error && <p role="alert" className={ui.error}>{error}</p>}
       {sent === null ? <form onSubmit={send}>
-        <p className={s.muted}>Nhập số điện thoại bạn dùng để đăng nhập.</p>
-        <label className={s.label}>Số điện thoại<input required inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ví dụ: 0901234567"/></label>
+        <label className={s.label}>Số điện thoại đăng nhập<input required inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ví dụ: 0901234567"/></label>
         <button className={ui.primaryButton} disabled={busy} type="submit">{busy ? "Đang gửi…" : "Gửi mã qua email"}<MailCheck size={17}/></button>
       </form> : <form onSubmit={reset}>
         <p className={ui.notice}>{sent} Không thấy thư thì xem cả mục Spam.</p>

@@ -30,7 +30,7 @@ export default function CatalogPage() {
   const price = (value: number | null) => value === null ? <span className={s.muted}>Chưa có giá</span> : `${money(value)} ₫`;
   const replace = (row: ProductRow) => setProducts(list => list.some(p => p.id === row.id) ? list.map(p => p.id === row.id ? row : p) : [...list, row]);
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Danh mục</span><h1>Sản phẩm và dịch vụ</h1><p className={s.muted}>{canManage ? "Thêm và sửa sản phẩm dùng khi soạn hợp đồng." : "Danh mục sản phẩm và dịch vụ của công ty (chỉ xem)."}</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Danh mục</span><h1>Sản phẩm và dịch vụ</h1></div>
     {canManage && tab === "products" && <button className={ui.primaryButton} disabled={busy} onClick={() => setForm({ product: null })}><PackagePlus size={18}/>Thêm sản phẩm</button>}</div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Sản phẩm", value: products.length, icon: <Package size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
@@ -49,13 +49,13 @@ export default function CatalogPage() {
       {busy ? <div className={s.empty}>Đang tải danh mục…</div>
       : tab === "products" ? (productList.total === 0 ? <div className={s.empty}><Package size={42} strokeWidth={1.3}/><strong>{search || category ? "Không tìm thấy sản phẩm phù hợp" : "Chưa có sản phẩm"}</strong><p>{search || category ? "Thử đổi từ khóa hoặc bộ lọc." : canManage ? "Thêm sản phẩm đầu tiên." : "Quản lý kinh doanh sẽ thêm sản phẩm."}</p></div>
         : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Sản phẩm" column="name" sort={productList.sort} onSort={productList.sortBy}/><SortHeader label="Danh mục" column="category" sort={productList.sort} onSort={productList.sortBy}/><SortHeader label="Đơn vị" column="unit" sort={productList.sort} onSort={productList.sortBy}/><SortHeader label="Giá đề xuất" column="price" sort={productList.sort} onSort={productList.sortBy} firstDir="desc"/>{canManage && <th><span className="sr-only">Thao tác</span></th>}</tr></thead>
-          <tbody>{productList.rows.map(p => <tr key={p.id}><td><strong>{p.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{p.code ?? "Chưa có mã"}{p.description ? ` · ${p.description}` : ""}</div></td>
+          <tbody>{productList.rows.map(p => <tr key={p.id}><td><strong>{p.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{p.code ?? "Chưa có mã"}{p.description ? ` · ${p.description}` : ""}</div></td>
             <td>{p.categoryName ?? <span className={s.muted}>Không phân loại</span>}</td><td>{p.unit ?? <span className={s.muted}>—</span>}</td><td>{price(p.price)}</td>
             {canManage && <td><div style={{ display: "flex", justifyContent: "flex-end" }}><button className={ui.secondaryButton} onClick={() => setForm({ product: p })}>Sửa</button></div></td>}</tr>)}</tbody></table></div>)
       : (serviceList.total === 0 ? <div className={s.empty}><Server size={42} strokeWidth={1.3}/><strong>{search || serviceStatus ? "Không tìm thấy dịch vụ phù hợp" : "Chưa có dịch vụ"}</strong></div>
         : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Dịch vụ" column="name" sort={serviceList.sort} onSort={serviceList.sortBy}/><SortHeader label="Loại" column="type" sort={serviceList.sort} onSort={serviceList.sortBy}/><SortHeader label="Đơn vị" column="unit" sort={serviceList.sort} onSort={serviceList.sortBy}/><SortHeader label="Giá" column="price" sort={serviceList.sort} onSort={serviceList.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={serviceList.sort} onSort={serviceList.sortBy} firstDir="desc"/></tr></thead>
           <tbody>{serviceList.rows.map(sv => <tr key={sv.id}><td><strong>{sv.name}</strong></td><td>{sv.typeName ?? <span className={s.muted}>—</span>}</td><td>{sv.unit ?? <span className={s.muted}>—</span>}</td><td>{price(sv.price)}</td>
-            <td><span className={`${s.badge} ${sv.active ? "" : s.warning}`}>{sv.active ? "Đang cung cấp" : "Ngừng cung cấp"}</span></td></tr>)}</tbody></table></div>)}
+            <td><span className={`${s.badge} ${sv.active ? s.good : s.warning}`}>{sv.active ? "Đang cung cấp" : "Ngừng cung cấp"}</span></td></tr>)}</tbody></table></div>)}
       {!busy && (tab === "products"
         ? <ListPager page={productList.page} pageSize={productList.pageSize} total={productList.total} onPage={productList.setPage} label="sản phẩm"/>
         : <ListPager page={serviceList.page} pageSize={serviceList.pageSize} total={serviceList.total} onPage={serviceList.setPage} label="dịch vụ"/>)}

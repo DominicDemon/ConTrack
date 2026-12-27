@@ -6,11 +6,6 @@ export default function SignedContractsPage() {
     <>
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Bản ký giấy</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Bản scan hợp đồng giấy của cả doanh nghiệp và cá nhân. Doanh nghiệp: in hợp đồng đã thống nhất, hai bên ký và đóng dấu, scan
-          và tải lên; Hành chính xác nhận thì hợp đồng chuyển sang Đã ký. Cá nhân: sau khi hai bên ký OTP, bắt buộc in bản đã ký, đóng
-          dấu đỏ rồi tải bản scan lên đây để Hành chính xác nhận; ngày ký và hạn thanh toán không đổi.
-        </p>
       </div>
       <ContractList />
     </>

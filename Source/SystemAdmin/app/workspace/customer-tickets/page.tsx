@@ -100,8 +100,8 @@ function CustomerTickets() {
       accessorFn: customerOf,
       header: sortable("Khách hàng"),
       cell: ({ row }) => (
-        <div className="max-w-[220px]">
-          <span className="font-medium text-foreground block truncate">{customerOf(row.original)}</span>
+        <div className="min-w-[130px] max-w-[220px] whitespace-normal">
+          <span className="font-medium text-foreground line-clamp-2">{customerOf(row.original)}</span>
           {row.original.tenantCode && <span className="text-xs text-muted-foreground">{row.original.tenantCode}</span>}
         </div>
       ),
@@ -110,19 +110,19 @@ function CustomerTickets() {
       accessorKey: "ticketSubject",
       header: sortable("Nội dung"),
       cell: ({ row }) => (
-        <div className="max-w-[320px]">
-          <div className="font-medium text-foreground truncate">{row.original.ticketSubject}</div>
+        <div className="min-w-[140px] max-w-[320px] whitespace-normal">
+          <div className="font-medium text-foreground line-clamp-1">{row.original.ticketSubject}</div>
           <div className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{row.original.ticketDescription}</div>
         </div>
       ),
     },
     {
       accessorKey: "department",
-      header: sortable("Phòng ban & phụ trách"),
+      header: sortable("Phòng ban"),
       cell: ({ row }) => (
-        <div className="flex flex-col max-w-[220px]">
-          <span className="text-sm text-foreground truncate">{row.original.department}</span>
-          <span className="text-xs text-muted-foreground truncate mt-0.5">
+        <div className="flex flex-col min-w-[130px] 2xl:min-w-[180px] max-w-[220px] whitespace-normal">
+          <span className="text-sm text-foreground line-clamp-1">{row.original.department}</span>
+          <span className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
             {row.original.assignedEmployeeName ? `NV: ${row.original.assignedEmployeeName}` : "Chưa phân công NV"}
           </span>
         </div>
@@ -167,12 +167,11 @@ function CustomerTickets() {
   );
 
   return (
-    <div className="grow overflow-y-auto p-2 lg:p-10 space-y-6">
+    <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Ticket khách hàng</h1>
           {task && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một ticket để mở mục {task === "assign" ? "Phân công xử lý" : "Xử lý & Báo khách hàng"}.</p>}
-          <p className="text-sm text-muted-foreground mt-1">Toàn bộ ticket khách hàng gửi đến các phòng ban.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="h-9 gap-1.5">
           <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />

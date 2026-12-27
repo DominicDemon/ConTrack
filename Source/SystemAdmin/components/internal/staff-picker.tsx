@@ -21,7 +21,7 @@ export default function StaffPicker({ staff, selected, onToggle, disabled, activ
   return <div className="space-y-2">
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" role="combobox" aria-expanded={open} disabled={disabled} className="h-10 w-full justify-between bg-background text-sm font-medium">
+        <Button type="button" variant="outline" role="combobox" aria-expanded={open} disabled={disabled} className="h-10 w-full justify-between bg-card text-sm font-medium">
           <span className="truncate">{chosen.length ? chosen.map(s => s.employeeName).join(", ") : "Chọn hoặc tìm nhân sự…"}</span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50"/>
         </Button>
@@ -38,10 +38,10 @@ export default function StaffPicker({ staff, selected, onToggle, disabled, activ
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium">{s.isDirector ? `${s.employeeName} (Giám đốc)` : s.isManager ? `${s.employeeName} (Trưởng phòng)` : s.employeeName}</span>
-                    <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold", (s.activeTicketCount ?? 0) >= 5
+                    <span className={cn("shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold", (s.activeTicketCount ?? 0) >= 5
                       ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300")}>{workload(s)}</span>
                   </div>
-                  <p className="truncate text-[11px] text-muted-foreground">{[s.employeePhone, s.employeeCode && `Mã NV: ${s.employeeCode}`].filter(Boolean).join(" · ") || s.employeeEmail || "Nhân viên phòng ban"}
+                  <p className="truncate text-xs text-muted-foreground">{[s.employeePhone, s.employeeCode && `Mã NV: ${s.employeeCode}`].filter(Boolean).join(" · ") || s.employeeEmail || "Nhân viên phòng ban"}
                     {activeIds.includes(s.employeeId) ? " · Đang phụ trách" : pastIds.includes(s.employeeId) ? " · Đã bàn giao đợt trước" : ""}</p>
                 </div>
               </CommandItem>;

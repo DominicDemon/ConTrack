@@ -318,10 +318,6 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
     <Card>
       <CardHeader>
         <CardTitle>Tạo hợp đồng từ bản scan</CardTitle>
-        <CardDescription>
-          Không bắt buộc: bản scan đã được lưu và tìm được. Tạo hợp đồng khi muốn quản lý nó cùng các hợp đồng khác (khách
-          hàng, ngày hiệu lực, giá trị).
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} noValidate className="space-y-4">

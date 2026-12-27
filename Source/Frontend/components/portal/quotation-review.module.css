@@ -148,7 +148,7 @@
     border-radius: 0.375rem;
     background: var(--review-subtle);
     color: var(--review-ink);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 500;
   }
 
@@ -196,7 +196,7 @@
   .commentMeta {
     margin: 0;
     color: var(--review-muted);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     line-height: 1.4;
   }
 

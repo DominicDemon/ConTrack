@@ -310,7 +310,7 @@ export default function QuotationDocumentPage() {
     <p role="status" className={s.empty}><Loader2 size={18} className="inline animate-spin"/> Đang tải hồ sơ báo giá…</p>
   </main>;
   if (!document) return <main className={s.page}>
-    <div className={ui.card}>
+    <div className={ui.card} style={{ display: "grid", justifyItems: "start", gap: 14, padding: 20 }}>
       <h1>Không tải được báo giá</h1>
       <p role="alert" className={ui.error}>{error || "Không tìm thấy hồ sơ báo giá hoặc bạn không có quyền truy cập."}</p>
       <Link href="/workspace/quotations" className={ui.secondaryButton}><ArrowLeft size={16}/> Về danh sách</Link>
@@ -371,7 +371,6 @@ export default function QuotationDocumentPage() {
     </section>
     <section className={`${ui.card} ${s.section} mt-5`}>
       <h2>Gửi báo giá cho khách</h2>
-      <p className={s.muted}>Kiểm tra người nhận, phiên bản và thời hạn trước khi gửi. File phải được lưu; sau khi gửi, phiên bản sẽ bị khóa.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
           <h3 className="text-sm font-medium">Người nhận</h3>

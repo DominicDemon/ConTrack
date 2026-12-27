@@ -298,10 +298,6 @@ export function MyKeyPage() {
           <KeyRound className="size-6 text-primary" />
           Key của tôi
         </h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Bản scan được mã hóa khi lưu. Bạn tự đặt key để mở các tệp mình được xem; chỉ bạn biết key, hệ thống và quản trị
-          không xem được. Không ghi key lên giấy dán ở bàn hay gửi qua chat.
-        </p>
       </div>
 
       {error && (

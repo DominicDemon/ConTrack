@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { JobLabelsDialog, LabelChip, LabelFilter, ManageLabelsDialog } from "./scan-labels";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -148,9 +148,6 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ScannedBatch) => void 
           <FileUp className="size-5 text-primary" />
           Tải bản scan hợp đồng giấy
         </CardTitle>
-        <CardDescription>
-          Quét trực tiếp từ máy, chọn tệp hoặc chụp bằng camera. Mỗi hợp đồng được lưu thành một tệp.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -664,10 +661,6 @@ export function ScannedContractsPage() {
           <ScanLine className="size-6 text-primary" />
           Hợp đồng giấy scan
         </h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Lưu hợp đồng giấy cũ: tải bản scan, hệ thống đọc số hợp đồng, mã số thuế, số điện thoại, tên khách hàng. Đọc xong là
-          tìm được ở mục Tìm hợp đồng. Sửa từ khóa nếu đọc sai; tạo hợp đồng từ bản scan là không bắt buộc.
-        </p>
       </div>
 
       {error && (
@@ -690,10 +683,6 @@ export function ScannedContractsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Các lần tải bản scan</CardTitle>
-          <CardDescription>
-            Mỗi lần tải lên gồm một hoặc nhiều bản scan, được mã hóa và đọc chữ (OCR) để tìm lại. Mở bản scan để xem tệp, sửa từ
-            khóa hoặc lập hồ sơ hợp đồng từ nó.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <BatchFilters
@@ -757,16 +746,12 @@ export function ScannedContractsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Hợp đồng đã lập hồ sơ từ bản scan</CardTitle>
-          <CardDescription>
-            Bản scan đã được đối chiếu và nhập số hợp đồng, khách hàng, ngày ký. Hợp đồng ở đây được quản lý như hợp đồng khác:
-            khách hàng xem được trên cổng khách hàng và hệ thống nhắc trước ngày hết hạn. Không bắt buộc với mọi bản scan.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           {contracts ? (
             <>
-              <Input type="search" aria-label="Tìm hợp đồng scan" placeholder="Tìm số hoặc tên hợp đồng…" value={contractSearch}
-                onChange={(event) => { setContractSearch(event.target.value); setContractPage(1); }} className="mb-4 max-w-md" />
+              <div className="mb-4 max-w-md"><Input type="search" aria-label="Tìm hợp đồng scan" placeholder="Tìm số hoặc tên hợp đồng…" value={contractSearch}
+                onChange={(event) => { setContractSearch(event.target.value); setContractPage(1); }} /></div>
               {contracts.items.length === 0 && contractSearch
                 ? <p className="py-12 text-center text-sm text-muted-foreground">Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa.</p>
                 : <ContractTable contracts={contracts.items} sort={contractSort} onSort={sortContracts} />}

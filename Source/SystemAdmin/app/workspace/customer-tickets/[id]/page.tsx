@@ -90,7 +90,7 @@ export default function CustomerTicketDetailPage() {
   ] : [];
 
   return (
-    <div className="grow overflow-y-auto bg-slate-50/50 p-4 lg:p-8 dark:bg-background">
+    <div className="grow overflow-y-auto bg-background p-4 lg:p-8">
       <div className="mx-auto max-w-6xl space-y-6">
         {loading ? (
           <Card className="border-border p-12 text-center text-sm text-muted-foreground shadow-xs">
@@ -180,7 +180,7 @@ export default function CustomerTicketDetailPage() {
                   : ticket.messages.map((message, index) => {
                     const [label, className] = EVENTS[message.ticketMessageType] ?? ["Trao đổi với khách hàng", BLUE];
                     return (
-                      <div key={`${message.ticketMessageId}-${index}`} className="space-y-2 rounded-xl border bg-background p-3.5">
+                      <div key={`${message.ticketMessageId}-${index}`} className="space-y-2 rounded-xl border bg-card p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-foreground">{message.senderName}</span>

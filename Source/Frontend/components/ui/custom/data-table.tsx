@@ -180,7 +180,7 @@ export function DataTable<TData, TValue>({
                 onChange={(event) =>
                   table.getColumn(searchKey)?.setFilterValue(event.target.value)
                 }
-                className="h-9 bg-background pr-9"
+                className="h-9 bg-card pr-9"
               />
               <Button
                 type="button"
@@ -545,7 +545,7 @@ export function DataTable<TData, TValue>({
                 onValueChange={(val) => table.setPageSize(Number(val))}
                 disabled={isLoading || data.length <= 0}
               >
-                <SelectTrigger className="h-8 w-[75px] bg-background border-border">
+                <SelectTrigger className="h-8 w-[75px] bg-card border-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

@@ -48,7 +48,7 @@ export default function DocumentCategoriesPage() {
       .catch(e => setError(e.message)).finally(() => setActing(false));
   };
 
-  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Loại văn bản</h1><p className={s.muted}>Mỗi loại quy định tên các ngày, bảng nội dung và những gì phải có trước khi gửi khách. Mẫu văn bản chọn một loại khi tạo.</p></div>
+  return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Loại văn bản</h1></div>
     <div style={{ display: "flex", gap: 8 }}><button className={ui.secondaryButton} disabled={busy} onClick={refresh} aria-label="Làm mới"><RefreshCw size={16}/></button>
       <button className={ui.primaryButton} disabled={busy} onClick={() => setEditing("new")}><FilePlus2 size={18}/>Thêm loại văn bản</button></div></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
@@ -65,11 +65,11 @@ export default function DocumentCategoriesPage() {
       {busy ? <div className={s.empty}>Đang tải loại văn bản…</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy loại phù hợp" : "Chưa có loại văn bản"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Chạy script 020-document-categories.sql để tạo các loại có sẵn."}</p></div>
       : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Loại văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày" column="date" sort={list.sort} onSort={list.sortBy}/><th>Bắt buộc trước khi gửi khách</th>
           <SortHeader label="Mẫu" column="templates" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
-        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.locked ? "Loại gốc của luồng ký" : r.builtin ? "Có sẵn" : "Tự thêm"}{r.numberCode && ` · Mã số: ${r.numberCode}`}</div></td>
-          <td>{r.rule.effectiveLabel}{r.rule.expireShown && <div className={s.muted} style={{ fontSize: 11, marginTop: 4 }}>{r.rule.expireLabel}</div>}</td>
+        <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.locked ? "Loại gốc của luồng ký" : r.builtin ? "Có sẵn" : "Tự thêm"}{r.numberCode && ` · Mã số: ${r.numberCode}`}</div></td>
+          <td>{r.rule.effectiveLabel}{r.rule.expireShown && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.rule.expireLabel}</div>}</td>
           <td className={s.muted}>{needs(r)}</td>
           <td>{r.templateCount ? <span className={s.badge}>{r.templateCount} mẫu</span> : <span className={s.muted}>Chưa dùng</span>}</td>
-          <td><span className={`${s.badge} ${r.active ? "" : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
+          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             {!r.locked && <button className={ui.secondaryButton} disabled={acting} onClick={() => setEditing(r)}>Sửa</button>}
             {!r.locked && r.templateCount === 0 && <button className={ui.secondaryButton} disabled={acting} onClick={() => remove(r)}>Xóa</button>}

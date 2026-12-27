@@ -182,7 +182,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
         : canSendToCustomer && officeApproved ? record.sendBlockedReason : null}
       preSendStage={preSendStage} reviewStatus={latest?.status} signingProgress={signingProgress}/>
     {beforeReview}
-    <section className={ui.card} style={{ margin: "0 0 16px" }} aria-label="Gửi khách xem">
+    <section className={ui.card} style={{ margin: "0 0 16px", padding: 20 }} aria-label="Gửi khách xem">
     <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <strong style={{ fontSize: 14 }}>Phiên bản {record.versionNo}</strong>

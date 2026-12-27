@@ -66,7 +66,7 @@ export function MobileCardWrapper<TData>({
           <Checkbox
             checked={isSelected}
             onCheckedChange={() => onTapInSelectionMode()}
-            className="h-5 w-5 rounded-md shadow-sm bg-background border-2"
+            className="h-5 w-5 rounded-md shadow-sm bg-card border-2"
           />
         </div>
       )}

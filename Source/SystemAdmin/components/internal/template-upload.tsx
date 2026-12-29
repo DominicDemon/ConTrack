@@ -671,7 +671,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
       {/* Not typed in while the draft is being saved: the page then reopens the saved file, which would lose it. */}
       <div style={{ position: "absolute", inset: 0 }} inert={!!inline?.saving}>
-        <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
+        <OnlyOfficeEditor key={office.id} ref={officeEditor} lockUntilClick={!!inline} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
       </div>
     </div>
   </section>;

@@ -276,14 +276,44 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         InternalDraftService.RequireAccess(actor, parent.EmployeeId);
         if (parent.ContractDocumentType != TemplateHierarchy.Contract)
             throw new ArgumentException("Chỉ gắn văn bản đi kèm vào một hợp đồng.");
-        if (!await db.ContractTemplates.AnyAsync(t => t.ContractTemplateId == content.TemplateId && t.IsActive && t.ParentTemplateId == parent.ContractTemplateId, ct))
-            throw new ArgumentException("Chọn một mẫu con của mẫu hợp đồng này.");
+        if (parent.ContractDocumentStatus is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed))
+            throw new ArgumentException("Chỉ tạo văn bản phụ thuộc cho hợp đồng đã ký.");
+        // Any template of a type that follows a contract (appendix, handover, acceptance, payment request…), not only the
+        // child templates of the contract's own template.
+        if (!await db.ContractTemplates.AnyAsync(t => t.ContractTemplateId == content.TemplateId && t.IsActive && t.ContractTemplateDocumentType != TemplateHierarchy.Contract
+                && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct))
+            throw new ArgumentException("Chọn một mẫu văn bản phụ thuộc (phụ lục, biên bản, đề nghị thanh toán…).");
         if (content.CustomerId != parent.CustomerId)
             throw new ArgumentException("Văn bản đi kèm phải cùng khách hàng với hợp đồng.");
     }
 
     public Task<long?> ParentDocument(long id, CancellationToken ct) => db.ContractDocumentRelations.AsNoTracking()
         .Where(r => r.ChildDocumentId == id && r.ContractDocumentRelationType == ChildRelation).Select(r => (long?)r.ParentDocumentId).FirstOrDefaultAsync(ct);
+
+    public async Task<DependentSource> DependentSource(long contractId, InternalUser actor, CancellationToken ct)
+    {
+        var contract = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == contractId && d.TenantId == null, ct)
+            ?? throw new InternalAppException(404, "Không tìm thấy hợp đồng.");
+        InternalDraftService.RequireAccess(actor, contract.EmployeeId);
+        if (contract.ContractDocumentType != TemplateHierarchy.Contract)
+            throw new ArgumentException("Chỉ tạo văn bản phụ thuộc từ một hợp đồng.");
+        if (contract.ContractDocumentStatus is not (ContractDocumentStatus.Signed or ContractDocumentStatus.Completed))
+            throw new ArgumentException("Chỉ tạo văn bản phụ thuộc cho hợp đồng đã ký.");
+        var draft = await Draft(contractId, ct) ?? throw new InternalAppException(404, "Không tìm thấy hợp đồng.");
+        var signed = await db.ContractVersions.AsNoTracking().Where(v => v.ContractVersionId == contract.ContractDocumentCurrentVersionId)
+            .Select(v => v.ContractVersionSigndate).SingleOrDefaultAsync(ct);
+        var types = await db.DocumentCategories.AsNoTracking().ToDictionaryAsync(c => c.DocumentCategoryId, c => c.DocumentCategoryName, ct);
+        var templates = await db.ContractTemplates.AsNoTracking()
+            .Where(t => t.IsActive && t.ContractTemplateDocumentType != TemplateHierarchy.Contract && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType)
+            .Select(t => new { t.ContractTemplateId, t.ContractTemplateName, t.ContractTemplateDocumentType, t.ParentTemplateId }).ToListAsync(ct);
+        var options = templates
+            .Select(t => new DependentTemplateOption(t.ContractTemplateId, t.ContractTemplateName, t.ContractTemplateDocumentType,
+                types.GetValueOrDefault(t.ContractTemplateDocumentType) ?? "Văn bản", t.ParentTemplateId == contract.ContractTemplateId))
+            .OrderByDescending(t => t.Suggested).ThenBy(t => t.DocumentType).ThenBy(t => t.Name, StringComparer.CurrentCulture).ToList();
+        // The register follows Vietnam's calendar: a contract signed at 23:30 on the 6th is signed on the 6th.
+        var signedOn = signed is DateTime at ? DateOnly.FromDateTime(at.AddHours(7)) : (DateOnly?)null;
+        return new(options, InternalWordTemplates.ParentValues(draft.Content, contract.ContractDocumentCode, signedOn));
+    }
     public async Task<DraftRelations> Related(long id, InternalUser actor, CancellationToken ct)
     {
         var document = await db.ContractDocuments.AsNoTracking().SingleOrDefaultAsync(d => d.ContractDocumentId == id && d.TenantId == null, ct)

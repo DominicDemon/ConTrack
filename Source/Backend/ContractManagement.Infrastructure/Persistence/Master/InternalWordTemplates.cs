@@ -574,7 +574,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         string Due(DraftMilestone milestone) => milestone.Anchor == "DATE"
             ? milestone.DueDate?.ToString("dd/MM/yyyy", culture) ?? "Chưa chọn ngày"
             : $"{milestone.OffsetDays} ngày lịch sau {(milestone.Anchor == "SIGNED" ? "ngày ký đủ" : "ngày bàn giao")}";
-        return new Dictionary<string, string>(template.ManualWordContent
+        var values = new Dictionary<string, string>(template.ManualWordContent
             ? content.Fields.Where(field => field.Key.StartsWith("CUSTOMER_", StringComparison.Ordinal))
             : content.Fields)
         {
@@ -597,6 +597,28 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
             ["PAYMENT_SCHEDULE"] = string.Join("; ", content.Milestones.Select(m =>
                 legacy ? $"{m.Title}: {Money(m.Amount)}"
                     : $"{m.Title}: {Money(m.Amount)} VND — {Due(m)}{(string.IsNullOrEmpty(m.Condition) ? "" : "; " + m.Condition)}"))
+        };
+        values[DependentDocuments.EffectiveDateText] = content.EffectiveDate is DateOnly on ? DependentDocuments.DateText(on) : "";
+        // A document that follows a signed contract prints that contract's number, date and value (copied when it was made).
+        foreach (var key in DependentDocuments.Keys)
+            if (content.ParentValues?.GetValueOrDefault(key) is string value) values[key] = value;
+        return values;
+    }
+
+    /// <summary>The values a document made after <paramref name="contract"/> prints from it: its number, name, signing date, total and items.</summary>
+    internal static Dictionary<string, string> ParentValues(DraftContent contract, string? code, DateOnly? signed)
+    {
+        var template = contract.TemplateSnapshot ?? throw new InternalAppException(409, "Hợp đồng thiếu bản chụp mẫu.");
+        var values = PrintValues(contract, template);
+        return new()
+        {
+            [DependentDocuments.ContractNumber] = string.IsNullOrWhiteSpace(code) ? contract.ContractNumber ?? "" : code,
+            [DependentDocuments.ContractName] = contract.Name,
+            [DependentDocuments.SignDate] = signed?.ToString("dd/MM/yyyy") ?? "",
+            [DependentDocuments.SignDateText] = signed is DateOnly on ? DependentDocuments.DateText(on) : "",
+            [DependentDocuments.TotalAmount] = values["TOTAL_AMOUNT"],
+            [DependentDocuments.TotalAmountWords] = values["TOTAL_AMOUNT_WORDS"],
+            [DependentDocuments.ItemList] = values["ITEM_LIST"],
         };
     }
     private static readonly Regex Placeholder = new(@"\{\{([A-Z][A-Z0-9_]*)\}\}", RegexOptions.Compiled);

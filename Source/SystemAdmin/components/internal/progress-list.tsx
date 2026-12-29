@@ -8,6 +8,7 @@ import { CalendarClock, CheckCircle2, FilePlus2, Files, Hourglass, Trash2, XCirc
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalApi, dateTime, type EmployeeOption } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
+import { DependentDocumentButton } from "./dependent-document-dialog";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
@@ -21,7 +22,7 @@ const finished = ["SIGNED", "CANCELLED", "REJECTED"];
 type ExpiringContract = { kind: "CONTRACT_DOCUMENT" | "CONTRACT"; id: string; code: string; name: string; expireDate: string; daysLeft: number; employeeName: string | null; renewable: boolean; renewalId: string | null; renewalCode: string | null };
 
 type Row = { id: string; code: string; name: string; customer: string; ownerId: string; owner: string; stage: string; department: string; enteredAt: string | null;
-  lastActor: string | null; status: number; canDelete: boolean; createdAt: string | null };
+  lastActor: string | null; status: number; canDelete: boolean; createdAt: string | null; documentType?: number };
 type Page = { items: Row[]; total: number; page: number; pageSize: number; counts: Record<string, number>; serverTime: string; sentCount: number };
 
 export default function ProgressList() {
@@ -149,6 +150,7 @@ export default function ProgressList() {
           <td className={s.muted}>{row.enteredAt ?? row.createdAt ? dateTime((row.enteredAt ?? row.createdAt)!) : "—"}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <Link className={ui.secondaryButton} href={`/workspace/contracts/drafts/${row.id}`}>Mở</Link>
+            {row.stage === "SIGNED" && (row.documentType ?? 1) === 1 && (user.canWrite || user.canCheck) && <DependentDocumentButton contractId={row.id} contractName={row.name}/>}
             {row.canDelete && <button className={ui.secondaryButton} disabled={acting} onClick={() => remove(row)} aria-label={`Xóa hẳn ${row.name}`}><Trash2 size={15}/>Xóa hẳn</button>}
           </div></td></tr>)}</tbody></table></div>}
       {!showExpiry && !!data && <ListPager page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} label="hợp đồng" disabled={busy}/>}

@@ -130,6 +130,10 @@ public sealed record SaveDraftRequest(DraftContent Content, string? RowVersion, 
     int? PrintedCopies = null, int? ExpectedReturnCopies = null);
 public sealed record RelatedDocument(long Id, string? Code, string Name, int DocumentType, int Status, long TemplateId, DateTime CreatedAt);
 public sealed record ChildTemplateOption(long Id, string Name, int DocumentType);
+/// <param name="Suggested">A child template of the contract's own template: listed first.</param>
+public sealed record DependentTemplateOption(long Id, string Name, int DocumentType, string TypeName, bool Suggested);
+/// <summary>What a document made after a signed contract can start from: the templates to choose and the contract's values (DependentDocuments.Keys).</summary>
+public sealed record DependentSource(List<DependentTemplateOption> Templates, Dictionary<string, string> ParentValues);
 /// <summary>A contract and the documents attached to it: its parent (for a child), its children, and the child templates of its template.</summary>
 public sealed record DraftRelations(RelatedDocument? Parent, List<RelatedDocument> Children, List<ChildTemplateOption> ChildTemplates);
 public sealed class InternalAppException(int status, string message, string? code = null) : Exception(message)
@@ -159,6 +163,8 @@ public interface IInternalRepository
     Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct);
     /// <summary>The contract a document is attached to, if any.</summary>
     Task<long?> ParentDocument(long id, CancellationToken ct) => Task.FromResult<long?>(null);
+    /// <summary>A signed contract's templates for the documents that follow it and the values they print from it.</summary>
+    Task<DependentSource> DependentSource(long contractId, InternalUser actor, CancellationToken ct) => throw new NotSupportedException();
 }
 
 public sealed class InternalDraftService(IInternalRepository repository)
@@ -212,6 +218,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
         var content = request.Content ?? throw new ArgumentException("Thiếu nội dung bản nháp.");
         if (content.Fields is null || content.Terms is null || content.Items is null)
             throw new ArgumentException("Dữ liệu trường, điều khoản hoặc hạng mục không hợp lệ.");
+        Dictionary<string, string>? parentValues = null;
         TemplateDefinition template;
         if (id.HasValue)
         {
@@ -221,6 +228,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
             if (old.Content.TemplateId != content.TemplateId || old.Content.CustomerId != content.CustomerId)
                 throw new ArgumentException("Không đổi mẫu hoặc khách hàng sau khi tạo nháp; hãy tạo nháp mới.");
             template = old.Content.TemplateSnapshot ?? throw new InternalAppException(409, "Nháp thiếu bản chụp mẫu.");
+            parentValues = old.Content.ParentValues;
             var canEditTerms = CanEditTerms(user, old.EmployeeId, old.Content);
             if (request.WordPreviewToken != null && !canEditTerms) throw new InternalAppException(403, "Bạn không có quyền sửa Word.");
             if ((!canEditTerms || template.WordStorageKey is not null) && System.Text.Json.JsonSerializer.Serialize(old.Content.Terms) != System.Text.Json.JsonSerializer.Serialize(content.Terms))
@@ -233,6 +241,8 @@ public sealed class InternalDraftService(IInternalRepository repository)
                 content.CustomerId != renewal.Content.CustomerId || content.CustomerBusinessId != renewal.Content.CustomerBusinessId ||
                 content.EffectiveDate == null || content.ExpireDate == null || content.ExpireDate <= renewal.Content.ExpireDate))
                 throw new ArgumentException("Kiểm tra khách hàng, mẫu và thời hạn mới của hợp đồng gia hạn.");
+            // The contract's values come from the contract, never from the page (and a document of an unsigned contract is refused there).
+            if (request.ParentDocumentId is long attachTo) parentValues = (await repository.DependentSource(attachTo, user, ct)).ParentValues;
             template = renewal?.Content.TemplateSnapshot ?? (await repository.Templates(ct)).SingleOrDefault(t => t.Id == content.TemplateId)
                 ?? throw new ArgumentException("Mẫu không tồn tại hoặc đã ngừng sử dụng.");
             var customer = await repository.Customer(content.CustomerId, ct) ?? throw new ArgumentException("Khách hàng không tồn tại.");
@@ -241,6 +251,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
             foreach (var pair in customer.Fields)
                 if (!content.Fields.ContainsKey(pair.Key)) content.Fields[pair.Key] = pair.Value;
         }
+        content.ParentValues = parentValues is null ? null : new(parentValues);
         template = DraftCompletionPolicy.UpgradeTemplate(template);
         // Keys the template does not have (company defaults an editor filled in, an older client) are dropped, not refused:
         // they are never printed, and refusing them blocked a plain re-save.
@@ -259,6 +270,7 @@ public sealed class InternalDraftService(IInternalRepository repository)
             if (milestones.Count == 0) content.ParentMilestoneKey = null;
             else if (!string.IsNullOrWhiteSpace(content.ParentMilestoneKey) && milestones.All(m => m.Key != content.ParentMilestoneKey))
                 throw new ArgumentException("Đợt thanh toán không thuộc hợp đồng này.");
+            DependentDocuments.SetMilestone(content, milestones);
         }
         DraftValidation.Prepare(content, template);
         if (content.CustomerBusinessId.HasValue && !(await repository.Businesses(content.CustomerId, ct)).Any(b => b.Id == content.CustomerBusinessId))

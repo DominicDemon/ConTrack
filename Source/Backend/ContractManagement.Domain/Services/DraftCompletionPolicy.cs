@@ -25,7 +25,8 @@ public static class DraftCompletionPolicy
         "CUSTOMER_CONTACT_PHONE" => field.Required && partyType != "BUSINESS",
         _ => field.Required
     };
-    public static readonly string[] ComputedKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "PAYMENT_SCHEDULE", "ITEM_LIST", "CONTRACT_NAME", "EFFECTIVE_DATE", "EXPIRE_DATE", "CONTRACT_NUMBER", "PAYMENT_METHOD"];
+    public static readonly string[] ComputedKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "PAYMENT_SCHEDULE", "ITEM_LIST", "CONTRACT_NAME", "EFFECTIVE_DATE", "EXPIRE_DATE", "CONTRACT_NUMBER", "PAYMENT_METHOD",
+        .. DependentDocuments.Keys, DependentDocuments.EffectiveDateText];
     public static TemplateDefinition UpgradeTemplate(TemplateDefinition template) => template with { Fields = template.Fields.Concat(PartyFields.Where(f => template.Fields.All(x => x.Key != f.Key))).ToList() };
     public static void ValidateTemplate(TemplateDefinition template)
     {

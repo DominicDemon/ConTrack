@@ -52,29 +52,22 @@ public sealed class ContractScanKeywordReader : IScanKeywordReader
         }
 
         var pagesToRead = Math.Min(pageCount, _options.KeywordMaxPages);
-        // Pages are rendered one by one (PDFium is not thread-safe), then read by several OCR
-        // processes at once: one Tesseract run uses about one core.
-        var pages = new List<ScanPageImage>(pagesToRead);
-        for (var index = 0; index < pagesToRead; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            pages.Add(kind == ScanFileKind.Pdf ? _rasterizer.RenderPage(file, index) : new ScanPageImage(file, null));
-        }
-
+        // Keep PDFium rendering serial and retain only one batch of page images at a time.
         var texts = new string?[pagesToRead];
-        using var slots = new SemaphoreSlim(_options.MaxParallelPages);
-        await Task.WhenAll(pages.Select(async (page, index) =>
+        var batchSize = Math.Max(1, _options.MaxParallelPages);
+        for (var start = 0; start < pagesToRead; start += batchSize)
         {
-            await slots.WaitAsync(cancellationToken);
-            try
+            var batch = new List<ScanPageImage>();
+            for (var i = start; i < pagesToRead && i - start < batchSize; i++)
             {
-                texts[index] = await _engine.RecognizeAsync(page.Content, page.Dpi, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                batch.Add(kind == ScanFileKind.Pdf ? _rasterizer.RenderPage(file, i) : new ScanPageImage(file, null));
             }
-            finally
-            {
-                slots.Release();
-            }
-        }));
+
+            var results = await Task.WhenAll(batch.Select(page =>
+                _engine.RecognizeAsync(page.Content, page.Dpi, cancellationToken)));
+            results.CopyTo(texts, start);
+        }
 
         // In page order, so a keyword keeps the first page it is on.
         var keywords = texts.SelectMany((text, index) => ContractScanKeywordExtractor.Extract(text, index + 1));

@@ -58,4 +58,7 @@
     <ProjectReference Include="..\ContractManagement.Application\ContractManagement.Application.csproj" />
     <ProjectReference Include="..\ContractManagement.Infrastructure\ContractManagement.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../SystemAdmin/tools/ScanBridge/PagePixels.cs" Link="Internal/PagePixels.cs" />
+  </ItemGroup>
 </Project>

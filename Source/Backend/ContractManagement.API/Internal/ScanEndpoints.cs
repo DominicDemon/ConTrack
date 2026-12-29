@@ -100,6 +100,8 @@ public static class ScanEndpoints
             return await next(invocation);
         });
 
+        routes.MapPost("/network-scanner", NetworkScanners.Handle)
+            .NeedAny(SigningPermissions.Upload, ScannedContractPermissions.Upload);
         routes.MapGet("/scan-access", (HttpContext context) => Results.Ok((ScanUser)context.Items[UserItem]!));
         // Any signed-in employee may export what they scanned with the app; nothing is stored.
         routes.MapSearchablePdf("/scans/searchable-pdf");

@@ -64,7 +64,14 @@ internal static class Program
             if ((int)info.Type != 1) continue;
             string id = Id((string)info.DeviceID);
             string name = (string)info.Properties["Name"].Value;
-            if (args is ["list"]) { devices.Add(new { id, name }); continue; }
+            if (args is ["list"])
+            {
+                string? port = null;
+                try { port = info.Properties["Port"].Value as string; } catch (COMException) { }
+                var wsd = port?.StartsWith("urn:uuid:", StringComparison.OrdinalIgnoreCase) == true;
+                devices.Add(new { id, name, wsd });
+                continue;
+            }
             if (args.Length != 6 || args[1] != id) continue;
             dynamic device = info.Connect();
             int caps = Get(device, Capabilities);

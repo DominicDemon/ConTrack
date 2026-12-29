@@ -1,5 +1,24 @@
 # Quét tài liệu trên web nhân viên
 
+## Dùng máy quét trong mạng của nhóm
+
+Máy chạy API tìm máy quét và nhận ảnh. Khi kiểm thử ở phòng khác, chạy API tại phòng đó. Máy tính ở nhà có thể tắt. Trình duyệt gọi cùng địa chỉ web qua `/api/internal/network-scanner`. Cần phiên nhân viên có quyền tải bản scan và CSRF token.
+
+1. Chuẩn bị cấu hình chạy ConTrack như bình thường (bao gồm database và .NET 10). Từ thư mục Source, mở PowerShell và chạy `.\scripts\Start-ScanApi.ps1`. Thêm `-SkipWindowsBridge` nếu chỉ dùng eSCL. Script dùng cổng 5005 trên loopback. Dừng API cũ nếu đang chiếm cổng này.
+2. Mở terminal thứ hai tại SystemAdmin đã cài dependencies. Đặt `$env:INTERNAL_API_ORIGIN='http://127.0.0.1:5005'`, sau đó chạy `npm run dev -- --hostname 127.0.0.1`.
+3. Mở http://localhost:3001/workspace/scanned-contracts trên máy đó. Chọn **Quét từ máy Scan**, chọn thiết bị và bấm **Kiểm tra kết nối**. Lệnh này không kéo giấy. Chỉ nhấn **Bắt đầu quét** khi sẵn sàng.
+4. Nếu không tìm thấy qua mDNS, chạy lại script với `-ScannerIp` kèm địa chỉ IPv4 riêng của máy quét. Máy chủ phải truy cập được máy quét. Wi-Fi khách có thể chặn các thiết bị liên lạc với nhau.
+
+## Cấu hình triển khai
+
+- API mặc định tắt chức năng. Đặt `NetworkScanners__Enabled=true` trên API trong mạng văn phòng tin cậy. Có thể tắt `NetworkScanners__Discover` và cấu hình `NetworkScanners__Addresses__0`, `NetworkScanners__Addresses__1` theo từng máy. Tìm tối đa 12 địa chỉ. Hỗ trợ mDNS IPv4 `_uscan._tcp.local`, HTTP cổng 80, đường dẫn `/eSCL/` và ảnh JPEG. Thiết bị chỉ hỗ trợ HTTPS hoặc đường dẫn khác sẽ cần cấu hình khác hoặc dùng Windows.
+- Trên Windows, `NetworkScanners__UseWindowsBridge=true` dùng ScanBridge đã build Release trong cây mã nguồn. Khi publish, đặt `NetworkScanners__WindowsBridge` tới file exe kèm các thư viện và .NET Desktop Runtime 10 trên máy API. Tài khoản chạy API phải thấy máy quét trong WIA, kể cả thiết bị WSD đã ghép nối có WIA. Có thể cần driver của nhà sản xuất tại máy chủ.
+- Khi dùng chung, triển khai web nhân viên qua HTTPS và proxy nội bộ tới API, cho phép truyền phản hồi theo dòng, không bật đệm toàn bộ phản hồi. Không công khai máy quét hoặc dịch vụ dev. Nếu quét bị gián đoạn, kiểm tra các trang đã nhận trước khi quét tiếp. Tránh chọn cùng máy qua hai giao thức khi có người đang quét.
+
+## Chế độ cũ chỉ dùng trên localhost
+
+Nếu tính năng trên API bị tắt, web localhost có thể dùng cầu nối cục bộ như sau.
+
 Cầu nối chạy theo từng yêu cầu trên chính máy Windows chạy SystemAdmin. Không mở thêm cổng. Cần Windows, .NET 10 Desktop Runtime, .NET 10 SDK để biên dịch và driver WIA của máy quét.
 
 ## Cài trên máy Windows khác

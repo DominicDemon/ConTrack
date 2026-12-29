@@ -5,6 +5,31 @@ namespace ContractManagement.Tests.Application.Internal.Scans;
 public sealed class ContractScanKeywordExtractorTests
 {
     // Layout of the contract template: Vietnamese label, then the English label with the value.
+    [Fact]
+    public void ReadsSplitCompanyAndLabelledNumbers()
+    {
+        var items = ContractScanKeywordExtractor.Extract("""
+            Số HĐ: DTC-20261202-13
+            Bên A:
+            Công ty TNHH Minh Anh | MST: 031 234 5678 - 001
+            Di động: (+84) (0) 912 345 678
+            Email: sales @ example. vn
+            """);
+        Assert.Equal(["DTC-20261202-13"], Values(items, ScanKeywordType.ContractCode));
+        Assert.Equal(["Công ty TNHH Minh Anh"], Values(items, ScanKeywordType.CustomerName));
+        Assert.Equal(["0312345678001"], Values(items, ScanKeywordType.TaxCode));
+        Assert.Equal(["0912345678"], Values(items, ScanKeywordType.PhoneNumber));
+        Assert.Equal(["sales@example.vn"], Values(items, ScanKeywordType.Email));
+    }
+
+    [Fact]
+    public void DoesNotUseAddressOrTruncatedTaxCode()
+    {
+        var items = ContractScanKeywordExtractor.Extract("Bên B:\nĐịa chỉ: Hà Nội\nMST: 031 234 5678 44");
+        Assert.Empty(Values(items, ScanKeywordType.CustomerName));
+        Assert.Empty(Values(items, ScanKeywordType.TaxCode));
+    }
+
     private const string CleanScan = """
         CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
         HỢP ĐỒNG CUNG CẤP PHẦN MỀM

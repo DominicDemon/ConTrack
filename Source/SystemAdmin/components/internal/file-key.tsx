@@ -118,7 +118,7 @@ export function FileKeyProvider({ children }: { children: ReactNode }) {
         if (!code || !(KEY_CODES as readonly string[]).includes(code)) throw error;
         remembered.current = null;
         around?.beforeAsk();
-        const key = await ask(code === "FileKeyWrong" ? "Key không đúng. Hãy nhập lại." : null);
+        const key = await ask(code === "FileKeyWrong" ? "Key không chính xác. Vui lòng nhập lại." : null);
         around?.afterAsk();
         try {
           return await call(key);

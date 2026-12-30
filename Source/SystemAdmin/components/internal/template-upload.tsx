@@ -715,7 +715,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
         <fieldset disabled={busy} className={styles.metadata} hidden={!!draft || fullScreen}>
           <label><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
           {!editTemplate && <Button type="button" variant="outline" disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
-          <label><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input value={name} maxLength={500} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm 2026" onChange={e => {setName(e.target.value); invalidate();}}/></label>
+          <label><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input value={name} maxLength={500} placeholder="Tên hợp đồng" onChange={e => {setName(e.target.value); invalidate();}}/></label>
           <label><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={styles.select} value={otherCategory ? "other" : documentType} onChange={e => {if (e.target.value === "other") setOtherCategory(true); else { setOtherCategory(false); setDocumentType(Number(e.target.value)); } invalidate();}}>
             {typeOptions(updatedCategories ?? categories, documentType).map(c => <option value={c.id} key={c.id} disabled={!!parent && c.id === 1}>{c.name}</option>)}
             <option value="other">Khác…</option>

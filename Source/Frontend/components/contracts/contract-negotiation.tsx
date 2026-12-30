@@ -614,7 +614,7 @@ export function ContractNegotiation({
               onChange={(event) => setChangeNote(event.target.value)}
               maxLength={2000}
               rows={5}
-              placeholder="Ví dụ: Điều chỉnh phạm vi và điều khoản thanh toán theo phản hồi khách hàng..."
+              placeholder="Nội dung thay đổi"
               disabled={isCreatingRound}
             />
             <p className="text-right text-xs text-muted-foreground">

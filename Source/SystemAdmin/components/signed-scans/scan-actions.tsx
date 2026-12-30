@@ -146,6 +146,7 @@ function ReviewContent({
   const { withFileKey } = useFileKey();
   const [file, setFile] = useState<{ url: string; type: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   // The latest close handler, without fetching the file again when the parent renders.
   const close = useRef(onClose);
   useEffect(() => {
@@ -155,23 +156,30 @@ function ReviewContent({
   useEffect(() => {
     let cancelled = false;
     let url: string | null = null;
-    withFileKey((key) => fetchFile(target, key)).then(
-      (blob) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setFile({ url, type: blob.type });
-      },
-      async (loadError: unknown) => {
-        if (cancelled) return;
-        if (loadError instanceof FileKeyCancelled) close.current();
-        else setError(await blobErrorMessage(loadError, "Không mở được tệp."));
-      },
-    );
+    // Skip a discarded effect before it can prompt for a key or request a second grant.
+    queueMicrotask(() => {
+      if (cancelled) return;
+      withFileKey((key) => fetchFile(target, key)).then(
+        (blob) => {
+          if (cancelled) return;
+          url = URL.createObjectURL(blob);
+          setFile({ url, type: blob.type });
+        },
+        async (loadError: unknown) => {
+          if (cancelled) return;
+          if (loadError instanceof FileKeyCancelled) close.current();
+          else {
+            const message = await blobErrorMessage(loadError, "Không mở được tệp.");
+            if (!cancelled) setError(message);
+          }
+        },
+      );
+    });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [target, withFileKey]);
+  }, [target, withFileKey, retry]);
 
   const isImage = file?.type.startsWith("image/");
   const isPdf = file?.type === "application/pdf";
@@ -182,7 +190,7 @@ function ReviewContent({
         <DialogTitle className="pr-8 [overflow-wrap:anywhere]">
           <Highlight text={target.title} query={query} />
         </DialogTitle>
-        <DialogDescription>Xem nhanh bản scan. Tệp chỉ mở bằng key của bạn và không được lưu lại trên máy.</DialogDescription>
+        <DialogDescription className="sr-only">Xem trước bản scan</DialogDescription>
       </DialogHeader>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="min-h-0 overflow-y-auto">
@@ -190,9 +198,10 @@ function ReviewContent({
         </div>
         <div className="flex min-h-[50vh] items-center justify-center overflow-hidden rounded-lg border bg-muted/30">
           {error ? (
-            <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-destructive">
-              <FileWarning className="size-8" aria-hidden="true" />
-              {error}
+            <div className="flex max-w-sm flex-col items-center gap-3 p-6 text-center text-sm">
+              <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+              <p role="alert">{error}</p>
+              <Button variant="outline" size="sm" onClick={() => { setError(null); setRetry(n => n + 1); }}>Thử lại</Button>
             </div>
           ) : !file ? (
             <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="Đang mở tệp" />
@@ -222,7 +231,7 @@ function ReviewContent({
               </a>
             </Button>
           )}
-          <Button onClick={() => onEmail(target)}>
+          <Button disabled={!file} onClick={() => onEmail(target)}>
             <Mail aria-hidden="true" />
             Gửi email
           </Button>
@@ -347,7 +356,7 @@ function EmailForm({
             value={note}
             disabled={sending}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="VD: Gửi anh/chị bản hợp đồng đã ký để đối chiếu."
+            placeholder="Lời nhắn cho người nhận"
           />
           <p className="text-right text-xs text-muted-foreground">
             {note.length}/{MAX_NOTE} ký tự

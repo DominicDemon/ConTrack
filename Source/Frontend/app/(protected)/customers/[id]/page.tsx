@@ -174,7 +174,7 @@ function InteractionFormModal({
               Chủ đề <span className="text-destructive">*</span>
             </Label>
             <Input
-              placeholder="VD: Báo giá phần mềm..."
+              placeholder="Chủ đề trao đổi"
               value={interactionSubject}
               onChange={(e) => setInteractionSubject(e.target.value)}
             />
@@ -718,7 +718,7 @@ function CustomerDetailPageContent() {
                       <Input
                         readOnly={!isEditingProfile}
                         className={`h-9 ${!isEditingProfile ? "bg-muted/40 border-transparent shadow-none cursor-default font-medium text-foreground focus-visible:ring-0" : ""}`}
-                        placeholder="VD: Trưởng phòng mua hàng"
+                        placeholder="Chức vụ"
                         value={formData.customerContactPersonTitle ?? ""}
                         onChange={(event) =>
                           setFormData({
@@ -738,7 +738,7 @@ function CustomerDetailPageContent() {
                           type="tel"
                           readOnly={!isEditingProfile}
                           className={`h-9 pl-9 ${!isEditingProfile ? "bg-muted/40 border-transparent shadow-none cursor-default font-medium text-foreground focus-visible:ring-0" : ""}`}
-                          placeholder="0912345678"
+                          placeholder="Số điện thoại"
                           value={formData.customerContactPersonPhone ?? ""}
                           onChange={(event) =>
                             setFormData({
@@ -785,7 +785,7 @@ function CustomerDetailPageContent() {
                       <Input
                         readOnly={!isEditingProfile}
                         className={`h-9 ${!isEditingProfile ? "bg-muted/40 border-transparent shadow-none cursor-default font-medium text-foreground focus-visible:ring-0" : ""}`}
-                        placeholder="VD: Giám đốc"
+                        placeholder="Chức vụ"
                         value={formData.customerRepresentativeTitle ?? ""}
                         onChange={(e) =>
                           setFormData({

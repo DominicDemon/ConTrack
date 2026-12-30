@@ -393,7 +393,7 @@ export function ServiceFormModal({
               </Label>
               <Input
                 id="serviceName"
-                placeholder="Nhập tên dịch vụ (ví dụ: Gói Hosting Pro, Bảo trì hệ thống)..."
+                placeholder="Tên dịch vụ"
                 value={serviceName}
                 onChange={(e) => setServiceName(e.target.value)}
                 disabled={viewOnly}
@@ -561,7 +561,7 @@ export function ServiceFormModal({
                 <Input
                   id="serviceRegion"
                   type="number"
-                  placeholder="Ví dụ: 1"
+                  placeholder="Mã khu vực"
                   value={serviceRegion}
                   onChange={(e) => setServiceRegion(e.target.value)}
                   disabled={viewOnly}
@@ -573,7 +573,7 @@ export function ServiceFormModal({
                 <Input
                   id="langId"
                   type="number"
-                  placeholder="Ví dụ: 1 (VN)"
+                  placeholder="1 = Tiếng Việt"
                   value={langId}
                   onChange={(e) => setLangId(e.target.value)}
                   disabled={viewOnly}
@@ -668,7 +668,7 @@ export function ServiceFormModal({
               <Label htmlFor="serviceContent">Nội dung chi tiết dịch vụ</Label>
               <Textarea
                 id="serviceContent"
-                placeholder="Nội dung mô tả đầy đủ thông số, điều khoản, phạm vi dịch vụ..."
+                placeholder="Thông số và phạm vi dịch vụ"
                 value={serviceContent}
                 onChange={(e) => setServiceContent(e.target.value)}
                 disabled={viewOnly}
@@ -710,7 +710,7 @@ export function ServiceFormModal({
               </Label>
               <Input
                 id="titleBrowser"
-                placeholder="Tiêu đề hiển thị trên thanh tab trình duyệt / Google..."
+                placeholder="Tiêu đề trang"
                 value={titleBrowser}
                 onChange={(e) => setTitleBrowser(e.target.value)}
                 disabled={viewOnly}

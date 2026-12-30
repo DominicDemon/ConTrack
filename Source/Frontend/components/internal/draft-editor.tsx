@@ -90,7 +90,7 @@ export default function DraftEditor({ id }: { id?: string }) {
       {!id && <TemplateUpload disabled={busy} onImported={t => { setTemplates(old => [t, ...old]); void selectWordTemplate(t); }}/>}
       {wordInfo && <p role="status" className={s.muted}>{wordInfo}</p>}
       <p className={s.muted}>{template.manualWordContent ? "Thông tin nhận diện từ Word được điền sẵn vào hồ sơ. Bản in giữ nội dung Word đã lưu; hãy đối chiếu trước khi gửi khách." : template.isImported ? "Mẫu tải lên chưa được phê duyệt. Sửa nội dung file tại phần Nội dung hợp đồng; thông tin khách hàng không tự thay vào văn bản." : "Mẫu minh họa, chưa được công ty phê duyệt. Nội dung trống cần được người soạn bổ sung."}</p>
-      <Field label="Tên hợp đồng *"><input required maxLength={1000} className={ui.field} placeholder="Ví dụ: Hợp đồng cung cấp phần mềm…" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
+      <Field label="Tên hợp đồng *"><input required maxLength={1000} className={ui.field} placeholder="Tên hợp đồng" value={content.name} onChange={e => change(c => ({ ...c, name: e.target.value }))}/></Field>
       <Field label="Số hợp đồng"><p>{content.contractNumber || record?.code || "Cấp khi lưu hợp đồng mới"}</p></Field>
       <Field label="Phương thức thanh toán"><select className={ui.field} value={content.paymentMethod ?? ""} onChange={e => change(c => ({ ...c, paymentMethod: (e.target.value || null) as DraftContent["paymentMethod"] }))}>
         <option value="">Chọn phương thức</option>

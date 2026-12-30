@@ -516,7 +516,7 @@ export function ProductFormModal({
                 <Input
                   id="productPrice"
                   type="number"
-                  placeholder="Ví dụ: 1500000"
+                  placeholder="Đơn giá"
                   value={productPrice}
                   onChange={(e) => setProductPrice(e.target.value)}
                   disabled={viewOnly}
@@ -629,7 +629,7 @@ export function ProductFormModal({
                 <Input
                   id="langId"
                   type="number"
-                  placeholder="Ví dụ: 1 (VN)"
+                  placeholder="1 = Tiếng Việt"
                   value={langId}
                   onChange={(e) => setLangId(e.target.value)}
                   disabled={viewOnly}
@@ -744,7 +744,7 @@ export function ProductFormModal({
               </Label>
               <Input
                 id="titleBrowser"
-                placeholder="Tiêu đề hiển thị trên thanh tab trình duyệt / Google..."
+                placeholder="Tiêu đề trang"
                 value={titleBrowser}
                 onChange={(e) => setTitleBrowser(e.target.value)}
                 disabled={viewOnly}

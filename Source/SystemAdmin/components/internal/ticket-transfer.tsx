@@ -93,7 +93,7 @@ export default function TicketTransfer({ ticket, staysVisible, onTransferred }: 
             <div className="space-y-2">
               <Label htmlFor="transfer-reason">Lý do chuyển * (khách hàng sẽ đọc được)</Label>
               <Textarea id="transfer-reason" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={500}
-                placeholder="Ví dụ: Lỗi xuất file thuộc phần kỹ thuật." className="min-h-24" />
+                placeholder="Lý do chuyển yêu cầu" className="min-h-24" />
             </div>
           </div>
           <DialogFooter>

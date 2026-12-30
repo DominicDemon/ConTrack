@@ -1105,7 +1105,7 @@ export function ContractAuditLog({
                       failureCode: event.target.value,
                     }))
                   }
-                  placeholder="Ví dụ: StaleRowVersion"
+                  placeholder="Mã lỗi"
                 />
               </div>
             </div>

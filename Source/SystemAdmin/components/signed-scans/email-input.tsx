@@ -109,7 +109,7 @@ export function EmailInput({
         onKeyDown={keyDown}
         onPaste={paste}
         onBlur={() => draft.trim() && add(draft)}
-        placeholder={value.length === 0 ? "ten@congty.vn, khach@gmail.com…" : ""}
+        placeholder={value.length === 0 ? "Email người nhận" : ""}
         className="min-w-[10rem] flex-1 bg-transparent px-1 py-0.5 outline-none placeholder:text-muted-foreground"
       />
     </div>

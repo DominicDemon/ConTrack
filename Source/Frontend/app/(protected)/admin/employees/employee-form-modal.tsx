@@ -268,7 +268,7 @@ export function EmployeeFormModal({
             </Label>
             <Input
               id="employeeFullName"
-              placeholder="Nguyễn Văn A"
+              placeholder="Họ và tên"
               value={employeeFullName}
               onChange={(e) => setEmployeeFullName(e.target.value)}
               maxLength={100}
@@ -444,7 +444,7 @@ export function EmployeeFormModal({
               <Input
                 id="employeeEmail"
                 type="email"
-                placeholder="nva@company.com"
+                placeholder="Địa chỉ email"
                 value={employeeEmail}
                 onChange={(e) => setEmployeeEmail(e.target.value)}
                 maxLength={100}

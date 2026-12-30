@@ -6,6 +6,8 @@ import type {
   DownloadedScanFile,
   ScanKeyword,
   ScanKeywordState,
+  BrowseQuery,
+  BrowseResult,
   ScanSearchQuery,
   ScanSearchResponse,
   SignedEvidenceApi,
@@ -122,6 +124,11 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
   /** How far a sending started by this user has got; emails go out in the background. */
   async emailProgress(jobId: string): Promise<ScanEmailJob> {
     const { data } = await scanApi.get<ScanEmailJob>(`/scan-emails/${jobId}`);
+    return data;
+  },
+
+  async browse(query: BrowseQuery, signal?: AbortSignal) {
+    const { data } = await scanApi.get<BrowseResult>("/signed-evidence/browse", { params: query, signal });
     return data;
   },
 

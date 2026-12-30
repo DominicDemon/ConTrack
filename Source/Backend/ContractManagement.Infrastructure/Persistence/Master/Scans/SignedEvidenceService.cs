@@ -656,9 +656,9 @@ public sealed class SignedEvidenceService(
     public async Task<IReadOnlyList<ScanSearchResultDto>> SearchResultsAsync(
         IReadOnlyCollection<ContractScanKeyword> found,
         int maxResults,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, List<long>? pageFiles = null)
     {
-        var fileIds = found.Select(keyword => keyword.FileStorageFileid).Distinct().ToList();
+        var fileIds = pageFiles ?? found.Select(keyword => keyword.FileStorageFileid).Distinct().ToList();
         var rows = (await EvidenceRows(fileIds: fileIds).ToListAsync(cancellationToken))
             .Where(row => row.Evidence.ContractSignedEvidenceStatus is (int)SignedEvidenceStatus.PendingReview
                 or (int)SignedEvidenceStatus.Accepted)
@@ -936,8 +936,8 @@ public sealed class SignedEvidenceService(
             .Where(row => row.ContractDocumentId == contract.DocumentId)
             .Select(row => row.UploadedByEmployeeid)
             .ToListAsync(cancellationToken));
-        readers.UnionWith(await protection.EmployeesWithPermissionAsync(SigningPermissions.Review, cancellationToken));
-        return readers;
+        var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
+        return scope.PaperReaders(readers);
     }
 
     private async Task<byte[]> OpenStoredAsync(EvidenceRow row, string? fileKey, CancellationToken cancellationToken)
@@ -1127,6 +1127,8 @@ public sealed class SignedEvidenceService(
     /// in charge of (CONTRACT_DOCUMENTS.employee_id) or uploaded a paper-signing evidence for.
     /// A contract outside the scope answers "not found", as if it did not exist.
     /// </summary>
+    internal IQueryable<long> VisibleDocumentIds() => Contracts().Select(row => row.DocumentId);
+
     private IQueryable<ContractRow> Contracts()
     {
         var seesAll = currentEmployee.HasPermission(SigningPermissions.Review);

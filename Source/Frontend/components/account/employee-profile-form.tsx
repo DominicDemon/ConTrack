@@ -350,7 +350,7 @@ export function EmployeeProfileForm({
                         setField("email", event.target.value)
                       }
                       maxLength={100}
-                      placeholder="example@company.com"
+                      placeholder="Địa chỉ email"
                     />
                   </Field>
 
@@ -396,7 +396,7 @@ export function EmployeeProfileForm({
                         }
                         maxLength={500}
                         rows={3}
-                        placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành phố..."
+                        placeholder="Số nhà, đường, phường/xã, tỉnh/thành"
                         className="resize-none"
                       />
                     </Field>

@@ -343,10 +343,12 @@ export function MyKeyPage() {
               </TabsContent>
               <TabsContent value="forgot" className="pt-4">
                 <p className="mb-4 text-sm text-muted-foreground">
-                  Quên key: xác nhận bằng mật khẩu đăng nhập và mã gửi qua email rồi đặt key mới; key cũ thôi dùng được.
-                  {mine.serverKeepsRecoveryKey
-                    ? " Các tệp cũ được mở lại cho key mới ngay."
-                    : " Các tệp cũ sẽ mở lại được khi quản trị dùng khóa dự phòng, hoặc khi đồng nghiệp mở tệp đó."}
+                  Đặt lại key bằng mật khẩu đăng nhập và mã xác nhận qua email. Key cũ sẽ hết hiệu lực.
+                  {mine.centralScans
+                    ? " Key mới mở được các bản scan do máy chủ quản lý nếu bạn vẫn có quyền xem."
+                    : mine.serverKeepsRecoveryKey
+                    ? " Hệ thống sẽ khôi phục các tệp còn quyền truy cập nếu có khóa dự phòng phù hợp."
+                    : " Nếu chưa mở được tệp cũ, hãy liên hệ quản trị viên."}
                 </p>
                 <VerifiedKeyForm key={round} mine={mine} replacing onDone={done} />
               </TabsContent>

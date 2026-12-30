@@ -415,7 +415,7 @@ export default function QuotationDocumentPage() {
       <label htmlFor="quotation-customer-message" className={`${s.label} mt-4 block`}>Lời nhắn kèm theo
         <textarea id="quotation-customer-message" className={ui.field} rows={3} maxLength={1000} value={message}
           aria-describedby="quotation-message-hint"
-          onChange={event => setMessage(event.target.value)} placeholder="Ví dụ: Nhờ anh/chị xem các hạng mục và phản hồi trước ngày…"/>
+          onChange={event => setMessage(event.target.value)} placeholder="Lời nhắn cho khách hàng"/>
       </label>
       <p id="quotation-message-hint" className={`${s.muted} mt-1`}>Tối đa 1.000 ký tự. Nội dung này được gửi trong email/thông báo review.</p>
       <label htmlFor="quotation-link-expiry" className={`${s.label} mt-4 block`}>Link review hết hạn lúc (giờ Việt Nam)

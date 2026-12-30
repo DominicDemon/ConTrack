@@ -31,7 +31,7 @@ export function CatalogUnitFields({
           required
           disabled={disabled}
           aria-invalid={!!errors?.unitName}
-          placeholder="Ví dụ: Giấy phép, Tháng, Gói"
+          placeholder="Đơn vị tính"
           onChange={(event) => onChange("unitName", event.target.value)}
         />
         {errors?.unitName && (
@@ -50,7 +50,7 @@ export function CatalogUnitFields({
           required
           disabled={disabled}
           aria-invalid={!!errors?.unitNameEn}
-          placeholder="Ví dụ: License, Month, Package"
+          placeholder="Đơn vị tính tiếng Anh"
           onChange={(event) => onChange("unitNameEn", event.target.value)}
         />
         {errors?.unitNameEn && (

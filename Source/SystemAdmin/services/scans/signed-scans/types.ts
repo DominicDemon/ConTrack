@@ -214,6 +214,27 @@ export interface AddScanKeywordInput {
 
 export type ScanSearchType = ScanKeywordType | "All";
 
+export type BrowseSource = "All" | "Online" | "Paper" | "Scan";
+export type BrowseStatus = "All" | ContractStatusKey | "Expired" | "Linked" | "Unlinked";
+export interface BrowseQuery extends ScanSearchQuery {
+  source: BrowseSource;
+  status: BrowseStatus;
+  sort: "Newest" | "Oldest" | "Name";
+  page: number;
+  pageSize: number;
+}
+export interface BrowseResult {
+  query: string;
+  page: number;
+  total: number;
+  rows: Array<{
+    expired: boolean;
+    contract?: OnlineContractSearchResult | null;
+    evidence?: ScanSearchResult | null;
+    scan?: ScannedSearchResult | null;
+  }>;
+}
+
 export interface ScanSearchQuery {
   q: string;
   type: ScanSearchType;
@@ -326,5 +347,6 @@ export interface SignedEvidenceApi {
   removeKeyword(evidenceId: string, keywordId: string): Promise<void>;
   emailFile(evidenceId: string, input: ScanEmailInput, fileKey?: string): Promise<ScanEmailJob>;
   emailProgress(jobId: string): Promise<ScanEmailJob>;
+  browse(query: BrowseQuery, signal?: AbortSignal): Promise<BrowseResult>;
   search(query: ScanSearchQuery): Promise<ScanSearchResponse>;
 }

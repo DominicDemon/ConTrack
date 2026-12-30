@@ -30,8 +30,8 @@ export function EmployeeFormDialog({ employee, departments, onClose, onSaved }: 
     <DialogHeader><DialogTitle>{creating ? "Tạo tài khoản nhân viên" : `Đổi phòng ban của ${employee.name}`}</DialogTitle>
       <DialogDescription>{creating ? "Hệ thống tạo mật khẩu tạm và hiện một lần sau khi lưu. Nhân viên phải đổi mật khẩu ở lần đăng nhập đầu tiên." : "Phòng ban và chức vụ mới có hiệu lực ngay ở thao tác kế tiếp của nhân viên."}</DialogDescription></DialogHeader>
     {creating && <div className="grid gap-4 sm:grid-cols-2">
-      <label className="grid gap-2 text-sm font-medium">Mã nhân viên *<Input required maxLength={30} value={code} disabled={busy} placeholder="VD: NV001" onChange={e => setCode(e.target.value.toUpperCase())}/></label>
-      <label className="grid gap-2 text-sm font-medium">Tên đăng nhập *<Input required maxLength={100} autoComplete="off" value={username} disabled={busy} placeholder="VD: nguyen.van.a" onChange={e => setUsername(e.target.value.toLowerCase())}/></label>
+      <label className="grid gap-2 text-sm font-medium">Mã nhân viên *<Input required maxLength={30} value={code} disabled={busy} placeholder="Mã nhân viên" onChange={e => setCode(e.target.value.toUpperCase())}/></label>
+      <label className="grid gap-2 text-sm font-medium">Tên đăng nhập *<Input required maxLength={100} autoComplete="off" value={username} disabled={busy} placeholder="Tên đăng nhập" onChange={e => setUsername(e.target.value.toLowerCase())}/></label>
       <label className="grid gap-2 text-sm font-medium sm:col-span-2">Họ tên *<Input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
       <label className="grid gap-2 text-sm font-medium">Email<Input type="email" maxLength={100} value={email} disabled={busy} onChange={e => setEmail(e.target.value)}/></label>
       <label className="grid gap-2 text-sm font-medium">Số điện thoại<Input type="tel" maxLength={20} value={phone} disabled={busy} onChange={e => setPhone(e.target.value)}/></label>

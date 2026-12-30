@@ -469,14 +469,14 @@ public sealed partial class ScannedContractService(
     public async Task<IReadOnlyList<ScannedSearchResultDto>> SearchResultsAsync(
         IReadOnlyCollection<ContractScanKeyword> found,
         int maxResults,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, List<long>? pageFiles = null)
     {
-        if (!currentEmployee.HasPermission(ScannedContractPermissions.View) || found.Count == 0)
+        if (!currentEmployee.HasPermission(ScannedContractPermissions.View) || (pageFiles is null && found.Count == 0))
         {
             return [];
         }
 
-        var fileIds = found.Select(keyword => keyword.FileStorageFileid).Distinct().ToList();
+        var fileIds = pageFiles ?? found.Select(keyword => keyword.FileStorageFileid).Distinct().ToList();
         var rows = (await (
                     from job in db.OcrJobs.AsNoTracking()
                     join batch in ScopedBatches() on job.OcrBatchId equals batch.OcrPatchId
@@ -502,8 +502,8 @@ public sealed partial class ScannedContractService(
         }
 
         var shownFiles = rows.Select(row => (long?)row.FileStorageFileid).ToList();
-        var contracts = (await db.Contracts.AsNoTracking()
-                .Where(contract => contract.SourceType == ScannedContractCodes.SourceScanned && shownFiles.Contains(contract.FileStorageFileid))
+        var contracts = (await ScopedContracts()
+                .Where(contract => shownFiles.Contains(contract.FileStorageFileid))
                 .Select(contract => new { contract.ContractId, contract.ContractCode, contract.ContractName, contract.PartnerId, contract.FileStorageFileid })
                 .ToListAsync(cancellationToken))
             .GroupBy(contract => contract.FileStorageFileid!.Value)
@@ -666,14 +666,14 @@ public sealed partial class ScannedContractService(
 
     private const string LooseCollation = "Latin1_General_100_CI_AI";
 
-    private IQueryable<OcrBatch> ScopedBatches()
+    internal IQueryable<OcrBatch> ScopedBatches()
     {
         var me = currentEmployee.EmployeeId;
         var seesAll = SeesAll;
         return db.OcrBatches.AsNoTracking().Where(batch => seesAll || batch.UploadedByEmployeeId == me);
     }
 
-    private IQueryable<Contract> ScopedContracts()
+    internal IQueryable<Contract> ScopedContracts()
     {
         var me = currentEmployee.EmployeeId;
         var seesAll = SeesAll;
@@ -763,18 +763,8 @@ public sealed partial class ScannedContractService(
     /// <summary>Who may open a scanned contract's file: who uploaded it, who created the contract, and every checker.</summary>
     private async Task<IReadOnlyCollection<long>> FileReadersAsync(long? uploaderId, long? contractOwnerId, CancellationToken cancellationToken)
     {
-        var readers = new HashSet<long>(await protection.EmployeesWithPermissionAsync(ScannedContractPermissions.Confirm, cancellationToken));
-        if (uploaderId is { } uploader)
-        {
-            readers.Add(uploader);
-        }
-
-        if (contractOwnerId is { } owner)
-        {
-            readers.Add(owner);
-        }
-
-        return readers;
+        var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
+        return scope.ScanReaders(uploaderId, contractOwnerId);
     }
 
     /// <param name="jobScope">When given, only these jobs of each batch are shown (the list's filter).</param>

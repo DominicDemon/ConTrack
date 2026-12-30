@@ -524,7 +524,7 @@ export function ContractSignature({
                     id="manual-verification-phone"
                     type="tel"
                     autoComplete="tel"
-                    placeholder="Ví dụ: 0901234567"
+                    placeholder="Số điện thoại"
                     value={manualPhoneNumber}
                     onChange={(event) =>
                       setManualPhoneNumber(event.target.value)

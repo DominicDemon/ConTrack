@@ -140,6 +140,8 @@ public static class ScanEndpoints
             .Need(SigningPermissions.View, SigningPermissions.Upload)
             .AcceptsUpload(MaxSingleUploadBytes);
 
+        routes.MapGet("/signed-evidence/browse", async ([AsParameters] ContractSearchQuery query, ScanSearchService service, CancellationToken ct) =>
+            Results.Ok(await service.BrowseAsync(query, ct))).NeedAny(SigningPermissions.View, ScannedContractPermissions.View);
         routes.MapGet("/signed-evidence/search", async (string? q, string? type, string? from, string? to, ScanSearchService service, CancellationToken ct) =>
             Results.Ok(await service.SearchAsync(q, type, from, to, ct))).NeedAny(SigningPermissions.View, ScannedContractPermissions.View);
 

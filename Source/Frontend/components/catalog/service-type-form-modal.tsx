@@ -138,7 +138,7 @@ export function ServiceTypeFormModal({
             </Label>
             <Input
               id="serviceTypeName"
-              placeholder="Ví dụ: Tư vấn, Triển khai, Hosting..."
+              placeholder="Tên loại dịch vụ"
               value={serviceTypeName}
               onChange={(e) => setServiceTypeName(e.target.value)}
               disabled={viewOnly}
@@ -157,7 +157,7 @@ export function ServiceTypeFormModal({
             <Input
               id="langId"
               type="number"
-              placeholder="Ví dụ: 1 (VN)"
+              placeholder="1 = Tiếng Việt"
               value={langId}
               onChange={(e) => setLangId(e.target.value)}
               disabled={viewOnly}

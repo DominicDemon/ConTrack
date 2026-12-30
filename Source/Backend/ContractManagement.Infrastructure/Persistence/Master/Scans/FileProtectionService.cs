@@ -79,7 +79,8 @@ public sealed class FileProtectionService(
     IOptions<FileEncryptionOptions> options,
     IRecoveryPublicKey recovery,
     FileKeyAttemptTracker attempts,
-    ILogger<FileProtectionService> logger)
+    ILogger<FileProtectionService> logger,
+    ScanKeyRing? scanKeys = null)
 {
     public const string ActiveStatus = "ACTIVE";
     public const string RevokedStatus = "REVOKED";
@@ -88,7 +89,8 @@ public sealed class FileProtectionService(
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public bool Enabled => options.Value.Enabled;
+    public bool Enabled => options.Value.Enabled || CentralScans;
+    public bool CentralScans => scanKeys is not null;
 
     /// <summary>The server keeps the recovery private key, so old files come back without an administrator giving it.</summary>
     public bool ServerKeepsRecoveryKey => !string.IsNullOrWhiteSpace(options.Value.RecoveryPrivateKeyPath)
@@ -174,9 +176,7 @@ public sealed class FileProtectionService(
     /// <summary>The employees who hold a key or may set one (they can see scans).</summary>
     public async Task<IReadOnlyList<EmployeeKeyStatusDto>> ListKeysAsync(CancellationToken cancellationToken)
     {
-        var mayHold = (await EmployeesWithPermissionAsync(SigningPermissions.View, cancellationToken))
-            .Concat(await EmployeesWithPermissionAsync(ScannedContractPermissions.View, cancellationToken))
-            .ToHashSet();
+        var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
         var rows = await (
                 from employee in db.Employees.AsNoTracking()
                 join key in db.EmployeeEncryptionKeys.Where(key => key.EmployeeEncryptionKeyStatus == ActiveStatus)
@@ -186,14 +186,14 @@ public sealed class FileProtectionService(
                 orderby employee.EmployeeDisplayName
                 select new { employee.EmployeeId, employee.EmployeeUsername, employee.EmployeeDisplayName, key })
             .ToListAsync(cancellationToken);
-        var lost = await LostFilesAsync(null, cancellationToken);
+        var lost = await LostFilesAsync(null, await CandidateFilesAsync(null, scope, cancellationToken), cancellationToken);
         return rows
-            .Where(row => row.key != null || mayHold.Contains(row.EmployeeId))
+            .Where(row => row.key != null || scope.CanHoldKey(row.EmployeeId))
             .Select(row => new EmployeeKeyStatusDto(
                 row.EmployeeId,
                 row.EmployeeUsername,
                 row.EmployeeDisplayName,
-                mayHold.Contains(row.EmployeeId),
+                scope.CanHoldKey(row.EmployeeId),
                 row.key != null,
                 row.key is null ? null : DateTime.SpecifyKind(row.key.IssuedAt, DateTimeKind.Utc),
                 row.key is null ? 0 : lost.GetValueOrDefault(row.EmployeeId)?.Count ?? 0))
@@ -241,8 +241,9 @@ public sealed class FileProtectionService(
             .SingleOrDefaultAsync(key => key.EmployeeId == employeeId && key.EmployeeEncryptionKeyStatus == ActiveStatus, cancellationToken)
             ?? throw new InternalAppException(409, "Nhân viên này chưa tạo key.");
 
-        var candidates = (await CandidateFilesAsync(employeeId, cancellationToken)).Count;
-        var lostFiles = (await LostFilesAsync(employeeId, cancellationToken)).GetValueOrDefault(employeeId) ?? [];
+        var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
+        var candidates = await CandidateFilesAsync(employeeId, scope, cancellationToken);
+        var lostFiles = (await LostFilesAsync(employeeId, candidates, cancellationToken)).GetValueOrDefault(employeeId) ?? [];
         var recoveryRows = await db.FileEncryptionKeys.AsNoTracking()
             .Where(row => row.EmployeeEncryptionKeyId == null
                 && row.FileEncryptionKeyRecoverykeyid == recovery.KeyId
@@ -254,20 +255,26 @@ public sealed class FileProtectionService(
         foreach (var row in recoveryRows)
         {
             var fileKey = FileCrypto.Unwrap(row.FileEncryptionKeyWrappedkey, recoveryKey);
-            db.FileEncryptionKeys.Add(new FileEncryptionKey
+            try
             {
-                FileStorageFileid = row.FileStorageFileid,
-                EmployeeEncryptionKeyId = employeeKey.EmployeeEncryptionKeyId,
-                FileEncryptionKeyWrappedkey = FileCrypto.Wrap(fileKey, employeeKey.EmployeeEncryptionKeyPublickey),
-                GrantedByEmployeeId = currentEmployee.EmployeeId,
-                GrantedAt = now,
-            });
-            CryptographicOperations.ZeroMemory(fileKey);
+                db.FileEncryptionKeys.Add(new FileEncryptionKey
+                {
+                    FileStorageFileid = row.FileStorageFileid,
+                    EmployeeEncryptionKeyId = employeeKey.EmployeeEncryptionKeyId,
+                    FileEncryptionKeyWrappedkey = FileCrypto.Wrap(fileKey, employeeKey.EmployeeEncryptionKeyPublickey),
+                    GrantedByEmployeeId = currentEmployee.EmployeeId,
+                    GrantedAt = now,
+                });
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(fileKey);
+            }
             db.AuditLogs.Add(Audit("EncryptedFileGrantedWithRecoveryKey", FileEntity, row.FileStorageFileid, new { employeeId }));
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return new RecoveredFilesDto(employeeId, recoveryRows.Count, candidates - lostFiles.Count, lostFiles.Count - recoveryRows.Count);
+        return new RecoveredFilesDto(employeeId, recoveryRows.Count, candidates.Count - lostFiles.Count, lostFiles.Count - recoveryRows.Count);
     }
 
     /// <summary>
@@ -275,9 +282,9 @@ public sealed class FileProtectionService(
     /// an older (revoked) key of theirs opened, and the encrypted files they uploaded themselves (e.g. before they had
     /// any key). <paramref name="employeeId"/> null means every employee.
     /// </summary>
-    private async Task<Dictionary<long, List<long>>> LostFilesAsync(long? employeeId, CancellationToken cancellationToken)
+    private async Task<Dictionary<long, List<long>>> LostFilesAsync(long? employeeId,
+        List<(long EmployeeId, long FileId)> candidates, CancellationToken cancellationToken)
     {
-        var candidates = await CandidateFilesAsync(employeeId, cancellationToken);
         var currentGrants = (await (
                     from held in db.FileEncryptionKeys.AsNoTracking()
                     join current in db.EmployeeEncryptionKeys on held.EmployeeEncryptionKeyId equals current.EmployeeEncryptionKeyId
@@ -296,7 +303,7 @@ public sealed class FileProtectionService(
     /// The files each employee may get back for their current key: those an older key of theirs opened and the
     /// encrypted files they uploaded. <paramref name="employeeId"/> null means every employee.
     /// </summary>
-    private async Task<List<(long EmployeeId, long FileId)>> CandidateFilesAsync(long? employeeId, CancellationToken cancellationToken)
+    private async Task<List<(long EmployeeId, long FileId)>> CandidateFilesAsync(long? employeeId, FileReaderScope scope, CancellationToken cancellationToken)
     {
         var oldGrants = await (
                 from held in db.FileEncryptionKeys.AsNoTracking()
@@ -305,7 +312,7 @@ public sealed class FileProtectionService(
                 select new { old.EmployeeId, held.FileStorageFileid })
             .Distinct()
             .ToListAsync(cancellationToken);
-        // The uploader may always open their own scan; kept with the recovery key, so it can be given to their key.
+        // Include uploads made before the employee created a key, subject to the same current scope.
         var ownUploads = await (
                 from file in db.FileStorages.AsNoTracking()
                 join kept in db.FileEncryptionKeys.AsNoTracking() on file.FileStorageFileid equals kept.FileStorageFileid
@@ -315,11 +322,19 @@ public sealed class FileProtectionService(
                 select new { EmployeeId = file.FileStorageUploadedbyemployeeid!.Value, file.FileStorageFileid })
             .Distinct()
             .ToListAsync(cancellationToken);
-        return oldGrants
+        var candidates = oldGrants
             .Select(grant => (grant.EmployeeId, grant.FileStorageFileid))
             .Concat(ownUploads.Select(upload => (upload.EmployeeId, upload.FileStorageFileid)))
             .Distinct()
             .ToList();
+        if (scanKeys is not null && candidates.Count > 0)
+        {
+            var ids = candidates.Select(c => c.FileStorageFileid).Distinct().ToList();
+            var managed = (await db.Set<ScanServerKey>().AsNoTracking().Where(k => ids.Contains(k.FileId))
+                .Select(k => k.FileId).ToListAsync(cancellationToken)).ToHashSet();
+            candidates.RemoveAll(c => managed.Contains(c.FileStorageFileid));
+        }
+        return await scope.FilterAsync(db, candidates, cancellationToken);
     }
 
     public async Task<bool> HasActiveKeyAsync(long employeeId, CancellationToken cancellationToken) =>
@@ -331,9 +346,9 @@ public sealed class FileProtectionService(
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>The bytes to store: encrypted when encryption is on. The file key is null when it is off.</summary>
-    public (byte[] Stored, byte[]? FileKey) Protect(byte[] content)
+    public (byte[] Stored, byte[]? FileKey) Protect(byte[] content, bool privateVault = false)
     {
-        if (!Enabled)
+        if (!(privateVault ? options.Value.Enabled : Enabled))
         {
             return (content, null);
         }
@@ -345,17 +360,21 @@ public sealed class FileProtectionService(
     }
 
     /// <summary>
-    /// Wraps the file key for the recovery key and for every given employee who holds a key. Adds the rows to the
-    /// context; the caller saves them with the file's other rows. Employees without a key yet are granted later.
+    /// Always keep the offline recovery wrapper. For employee scans use a server wrapper when configured,
+    /// otherwise use legacy employee grants. The caller saves these records with the upload.
     /// </summary>
     public async Task GrantAsync(long fileId, byte[]? fileKey, IEnumerable<long> employeeIds, CancellationToken cancellationToken)
-        => await GrantCoreAsync(fileId, fileKey, employeeIds, currentEmployee.EmployeeId, cancellationToken);
+        => await GrantCoreAsync(fileId, fileKey, employeeIds, currentEmployee.EmployeeId, true, cancellationToken);
 
-    /// <summary>Grants employee readers without attributing their key grants to an employee request.</summary>
+    /// <summary>Shared contract scans uploaded from the customer portal.</summary>
+    public Task GrantForCustomerContractAsync(long fileId, byte[]? fileKey, IEnumerable<long> employeeIds, CancellationToken cancellationToken)
+        => GrantCoreAsync(fileId, fileKey, employeeIds, null, true, cancellationToken);
+
+    /// <summary>Customer private vault. Never enroll a vault file in the employee server key ring.</summary>
     public Task GrantForCustomerUploadAsync(long fileId, byte[]? fileKey, IEnumerable<long> employeeIds, CancellationToken cancellationToken)
-        => GrantCoreAsync(fileId, fileKey, employeeIds, null, cancellationToken);
+        => GrantCoreAsync(fileId, fileKey, employeeIds, null, false, cancellationToken);
 
-    private async Task GrantCoreAsync(long fileId, byte[]? fileKey, IEnumerable<long> employeeIds, long? grantorEmployeeId, CancellationToken cancellationToken)
+    private async Task GrantCoreAsync(long fileId, byte[]? fileKey, IEnumerable<long> employeeIds, long? grantorEmployeeId, bool employeeScan, CancellationToken cancellationToken)
     {
         if (fileKey is null)
         {
@@ -374,6 +393,12 @@ public sealed class FileProtectionService(
                 FileEncryptionKeyRecoverykeyid = recovery.KeyId,
                 GrantedAt = now,
             });
+        }
+
+        if (employeeScan && scanKeys is not null)
+        {
+            db.Set<ScanServerKey>().Add(scanKeys.Protect(fileId, fileKey));
+            return;
         }
 
         var wanted = employeeIds.Distinct().ToList();
@@ -401,9 +426,8 @@ public sealed class FileProtectionService(
     }
 
     /// <summary>
-    /// The plain bytes of a stored file for the signed-in employee. A file stored before encryption is returned as
-    /// it is. An encrypted one needs the employee's 12-character key; once open, it is also granted to the
-    /// <paramref name="eligible"/> employees who got a key since it was stored. Every opening is logged.
+    /// Check current business scope, then authenticate the employee. Only enroll legacy encrypted files
+    /// after a successful open. Previously unencrypted files are left in their original format.
     /// </summary>
     public async Task<byte[]> OpenAsync(
         long fileId,
@@ -412,15 +436,19 @@ public sealed class FileProtectionService(
         IReadOnlyCollection<long> eligible,
         CancellationToken cancellationToken)
     {
-        if (!FileCrypto.IsEncrypted(stored))
+        var me = currentEmployee.EmployeeId;
+        if (!eligible.Contains(me))
+            throw new InternalAppException(403, "Bạn không có quyền xem tài liệu này.", "FileAccessDenied");
+
+        var encrypted = FileCrypto.IsEncrypted(stored);
+        if (!encrypted && !CentralScans)
         {
             return stored;
         }
 
-        var me = currentEmployee.EmployeeId;
         if (string.IsNullOrWhiteSpace(userKey))
         {
-            throw new InternalAppException(400, "Tệp đã được mã hóa. Hãy nhập key của bạn.", FileKeyCodes.KeyRequired);
+            throw new InternalAppException(400, "Nhập key cá nhân để mở tệp.", FileKeyCodes.KeyRequired);
         }
 
         if (attempts.RemainingLock(me) is { } remaining)
@@ -443,115 +471,80 @@ public sealed class FileProtectionService(
         }
 
         attempts.Reset(me);
-        var wrapped = await db.FileEncryptionKeys.AsNoTracking()
-            .Where(row => row.FileStorageFileid == fileId && row.EmployeeEncryptionKeyId == key.EmployeeEncryptionKeyId)
-            .Select(row => row.FileEncryptionKeyWrappedkey)
-            .SingleOrDefaultAsync(cancellationToken);
-        var fileKey = wrapped is not null
-            ? FileCrypto.Unwrap(wrapped, privateKey)
-            : await GrantWithServerKeyAsync(fileId, key, eligible, cancellationToken)
-              ?? throw new InternalAppException(403, "Key của bạn chưa được cấp quyền mở tệp này. Tệp sẽ được cấp khi một người đang mở được tệp mở nó, hoặc quản trị cấp bằng khóa dự phòng.", FileKeyCodes.NotGranted);
-        byte[] plain;
+        if (!encrypted)
+        {
+            db.AuditLogs.Add(Audit("LegacyScanOpened", FileEntity, fileId, null));
+            await db.SaveChangesAsync(cancellationToken);
+            return stored;
+        }
+        // Only use the server ring after both current scope and the personal key were verified.
+        var managed = scanKeys is null ? null : await db.Set<ScanServerKey>().AsNoTracking()
+            .SingleOrDefaultAsync(k => k.FileId == fileId, cancellationToken);
+        byte[] fileKey;
+        var recovered = false;
+        if (managed is not null)
+        {
+            fileKey = scanKeys!.Open(managed);
+        }
+        else
+        {
+            var wrapped = await db.FileEncryptionKeys.AsNoTracking()
+                .Where(row => row.FileStorageFileid == fileId && row.EmployeeEncryptionKeyId == key.EmployeeEncryptionKeyId)
+                .Select(row => row.FileEncryptionKeyWrappedkey)
+                .SingleOrDefaultAsync(cancellationToken);
+            fileKey = wrapped is not null
+                ? FileCrypto.Unwrap(wrapped, privateKey)
+                : await RecoverFileKeyAsync(fileId, cancellationToken)
+                  ?? throw new InternalAppException(403, CentralScans
+                      ? "Bản scan cũ cần được người tải mở lại một lần. Sau đó, hãy thử lại."
+                      : "Không mở được tệp. Vui lòng liên hệ quản trị viên.", FileKeyCodes.NotGranted);
+            recovered = wrapped is null;
+        }
         try
         {
-            plain = FileCrypto.DecryptFile(stored, fileKey);
+            var plain = FileCrypto.DecryptFile(stored, fileKey);
+            if (recovered)
+                db.AuditLogs.Add(Audit("EncryptedFileGrantedWithRecoveryKey", FileEntity, fileId, new { employeeId = me }));
+            if (managed is null)
+            {
+                // Enroll an old file only after authenticated decryption. Preserve every existing wrapper.
+                await GrantAsync(fileId, fileKey, eligible, cancellationToken);
+                if (scanKeys is not null)
+                    db.AuditLogs.Add(Audit("ScanServerKeyEnrolled", FileEntity, fileId, null));
+            }
+            await CustomerScans.GrantToCustomersAsync(db, fileId, fileKey, cancellationToken);
+            db.AuditLogs.Add(Audit("EncryptedFileOpened", FileEntity, fileId, null));
+            await db.SaveChangesAsync(cancellationToken);
+            return plain;
         }
         catch (AuthenticationTagMismatchException)
         {
-            throw new InternalAppException(409, "Tệp đã bị thay đổi sau khi lưu (không khớp mã kiểm tra). Hãy báo quản trị.");
+            throw new InternalAppException(409, "Tệp không khớp với bản đã lưu. Vui lòng báo quản trị viên.");
         }
-
-        await GrantAsync(fileId, fileKey, eligible, cancellationToken);
-        // The customers the scan belongs to who set a key get it too (017), so they can open it on the portal.
-        await CustomerScans.GrantToCustomersAsync(db, fileId, fileKey, cancellationToken);
-        db.AuditLogs.Add(Audit("EncryptedFileOpened", FileEntity, fileId, null));
-        await db.SaveChangesAsync(cancellationToken);
-        CryptographicOperations.ZeroMemory(fileKey);
-        return plain;
+        finally
+        {
+            CryptographicOperations.ZeroMemory(fileKey);
+        }
     }
 
-    /// <summary>
-    /// The file key for an employee who may open the file (<paramref name="eligible"/>) but whose current key was never
-    /// given it: e.g. the scan was stored before they had a key, or they joined later. Only when the server keeps the
-    /// recovery private key; the grant is saved and logged at once. Null when it cannot be done this way.
-    /// </summary>
-    private async Task<byte[]?> GrantWithServerKeyAsync(
-        long fileId,
-        EmployeeEncryptionKey key,
-        IReadOnlyCollection<long> eligible,
-        CancellationToken cancellationToken)
+    private async Task<byte[]?> RecoverFileKeyAsync(long fileId, CancellationToken cancellationToken)
     {
-        if (!eligible.Contains(key.EmployeeId))
+        try
         {
+            using var recoveryKey = recovery.CreatePrivateKey();
+            if (recoveryKey is null) return null;
+            var wrapped = await db.FileEncryptionKeys.AsNoTracking()
+                .Where(row => row.FileStorageFileid == fileId && row.EmployeeEncryptionKeyId == null
+                    && row.FileEncryptionKeyRecoverykeyid == recovery.KeyId)
+                .Select(row => row.FileEncryptionKeyWrappedkey)
+                .FirstOrDefaultAsync(cancellationToken);
+            return wrapped is null ? null : FileCrypto.Unwrap(wrapped, recoveryKey);
+        }
+        catch (Exception e) when (e is CryptographicException or InternalAppException { Status: 503 })
+        {
+            logger.LogWarning("Recovery unavailable for scan {FileId}: {Reason}", fileId, e.GetType().Name);
             return null;
         }
-
-        using var recoveryKey = recovery.CreatePrivateKey();
-        if (recoveryKey is null)
-        {
-            return null;
-        }
-
-        var recoveryWrapped = await db.FileEncryptionKeys.AsNoTracking()
-            .Where(row => row.FileStorageFileid == fileId
-                && row.EmployeeEncryptionKeyId == null
-                && row.FileEncryptionKeyRecoverykeyid == recovery.KeyId)
-            .Select(row => row.FileEncryptionKeyWrappedkey)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (recoveryWrapped is null)
-        {
-            return null;
-        }
-
-        var fileKey = FileCrypto.Unwrap(recoveryWrapped, recoveryKey);
-        db.FileEncryptionKeys.Add(new FileEncryptionKey
-        {
-            FileStorageFileid = fileId,
-            EmployeeEncryptionKeyId = key.EmployeeEncryptionKeyId,
-            FileEncryptionKeyWrappedkey = FileCrypto.Wrap(fileKey, key.EmployeeEncryptionKeyPublickey),
-            GrantedByEmployeeId = key.EmployeeId,
-            GrantedAt = DateTime.UtcNow,
-        });
-        db.AuditLogs.Add(Audit("EncryptedFileGrantedWithRecoveryKey", FileEntity, fileId, new { employeeId = key.EmployeeId }));
-        // Saved now so the grants to the other readers below do not add this employee twice.
-        await db.SaveChangesAsync(cancellationToken);
-        return fileKey;
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Who holds a permission
-    // ---------------------------------------------------------------------------------------------
-
-    /// <summary>Active employees who hold the permission, after the permissions it depends on are added.</summary>
-    public async Task<IReadOnlyList<long>> EmployeesWithPermissionAsync(string permissionCode, CancellationToken cancellationToken)
-    {
-        var target = await db.SystemPermissions.AsNoTracking()
-            .Where(permission => permission.SystemPermissionCode == permissionCode)
-            .Select(permission => (long?)permission.SystemPermissionId)
-            .SingleOrDefaultAsync(cancellationToken);
-        if (target is null)
-        {
-            return [];
-        }
-
-        var grants = await (
-                from role in db.EmployeeRoles.AsNoTracking()
-                join systemRole in db.SystemRoles on role.SystemRoleId equals systemRole.SystemRoleId
-                join rolePermission in db.SystemRolePermissions on role.SystemRoleId equals rolePermission.SystemRoleId
-                join employee in db.Employees on role.EmployeeId equals employee.EmployeeId
-                where systemRole.SystemRoleStatus == ActiveStatus && employee.EmployeeStatus == ActiveStatus
-                select new { role.EmployeeId, rolePermission.SystemPermissionId })
-            .ToListAsync(cancellationToken);
-        var dependencies = (await db.SystemPermissionDependencies.AsNoTracking()
-                .Select(dependency => new { dependency.SystemPermissionId, dependency.DependsOnSystemPermissionId })
-                .ToListAsync(cancellationToken))
-            .Select(dependency => (dependency.SystemPermissionId, dependency.DependsOnSystemPermissionId))
-            .ToList();
-        return grants
-            .GroupBy(grant => grant.EmployeeId)
-            .Where(group => PermissionClosure.Expand(group.Select(grant => grant.SystemPermissionId), dependencies).Contains(target.Value))
-            .Select(group => group.Key)
-            .ToList();
     }
 
     private AuditLog Audit(string action, string entity, long entityId, object? newData) => new()

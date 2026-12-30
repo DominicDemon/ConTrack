@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Entities.Master;
+using ContractManagement.Infrastructure.Persistence.Master.Scans;
 using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.Infrastructure.Persistence.Master;
@@ -33,6 +34,16 @@ public partial class MasterDbContext
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ScanServerKey>(entity =>
+        {
+            entity.ToTable("SCAN_SERVER_KEY");
+            entity.HasKey(k => k.FileId);
+            entity.Property(k => k.FileId).HasColumnName("file_storage_fileid").ValueGeneratedNever();
+            entity.Property(k => k.ProtectedKey).HasColumnName("protected_key");
+            entity.Property(k => k.CreatedAt).HasColumnName("created_at");
+            entity.HasOne<FileStorage>().WithOne().HasForeignKey<ScanServerKey>(k => k.FileId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<ScanLabel>(entity =>
         {
             entity.ToTable("SCAN_LABEL");

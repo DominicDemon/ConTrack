@@ -220,7 +220,7 @@ export function CategoryFormModal({
             </Label>
             <Input
               id="categoryName"
-              placeholder="Ví dụ: Phần mềm, Phần cứng, Dịch vụ..."
+              placeholder="Tên danh mục"
               value={categoryName}
               onChange={(e) => setCategoryName(e.target.value)}
               disabled={viewOnly}
@@ -251,7 +251,7 @@ export function CategoryFormModal({
               <Input
                 id="categoryOrder"
                 type="number"
-                placeholder="Ví dụ: 1"
+                placeholder="Thứ tự hiển thị"
                 value={categoryOrder}
                 onChange={(e) => setCategoryOrder(e.target.value)}
                 disabled={viewOnly}
@@ -314,7 +314,7 @@ export function CategoryFormModal({
               <Input
                 id="langId"
                 type="number"
-                placeholder="Ví dụ: 1"
+                placeholder="Mã ngôn ngữ"
                 value={langId}
                 onChange={(e) => setLangId(e.target.value)}
                 disabled={viewOnly}
@@ -329,7 +329,7 @@ export function CategoryFormModal({
               <Label htmlFor="image">Hình ảnh / Icon URL</Label>
               <Input
                 id="image"
-                placeholder="Ví dụ: /icons/category.png"
+                placeholder="Đường dẫn biểu tượng"
                 value={image}
                 onChange={(e) => setImage(e.target.value)}
                 disabled={viewOnly}

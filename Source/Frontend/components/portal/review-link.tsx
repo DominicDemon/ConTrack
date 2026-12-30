@@ -39,7 +39,7 @@ export default function ReviewLink({ token }: { token: string }) {
         : !status ? <p className={s.muted}>Đang kiểm tra link…</p>
         : <><h2>Xác nhận số điện thoại</h2>
           <form onSubmit={submit}>{error && <p role="alert" className={ui.error}>{error}</p>}{notice && <p role="status" className={ui.notice}>{notice}</p>}
-            <label className={s.label}>Số điện thoại đã đăng ký với công ty<input required={!fromStaff} disabled={otpSent && !fromStaff} inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ví dụ: 0901234567"/></label>
+            <label className={s.label}>Số điện thoại đã đăng ký với công ty<input required={!fromStaff} disabled={otpSent && !fromStaff} inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Số điện thoại"/></label>
             {otpSent && <label className={s.label}>Mã 6 số gửi tới email đã đăng ký<input required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} className={ui.field} value={otp} onChange={e => setOtp(e.target.value)} placeholder="6 chữ số"/></label>}
             <button className={ui.primaryButton} disabled={busy} type="submit">{busy ? "Đang xử lý…" : otpSent ? "Xác nhận" : "Gửi mã qua email"}<ArrowRight size={17}/></button>
             {otpSent ? <button type="button" className={ui.secondaryButton} disabled={busy || !phone.trim()} onClick={() => void requestOtp()}>Gửi lại mã</button>

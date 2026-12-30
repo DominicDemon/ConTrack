@@ -15,7 +15,7 @@ export default function WordContentEditor({ value, disabled, onChange, onDelete 
   return <fieldset disabled={disabled} className="my-4 rounded border border-blue-200 p-3">
     <legend>{contentLabels[value.kind]}</legend>
     {value.kind !== "paragraph" && <label>{value.kind === "image" ? "Chú thích ảnh (không bắt buộc)" : "Tiêu đề"}
-      <Input aria-label={value.kind === "image" ? "Chú thích ảnh" : "Tiêu đề mục mới"} placeholder={value.kind === "clause" ? "Ví dụ: Điều 7: Trách nhiệm của Bên B" : ""}
+      <Input aria-label={value.kind === "image" ? "Chú thích ảnh" : "Tiêu đề mục mới"} placeholder={value.kind === "clause" ? "Tiêu đề điều khoản" : ""}
         value={value.title} maxLength={500} onChange={e => onChange({...value,title:e.target.value})}/></label>}
     {value.kind === "image" ? <>
       <div className="my-2 flex flex-wrap items-center gap-3">

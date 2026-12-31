@@ -187,7 +187,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
               </select>
             </label>
             <label className={q.fieldGroup}>Nội dung góp ý
-              <Textarea maxLength={4000} value={comment} onChange={event => setComment(event.target.value)} placeholder="Ví dụ: Đề nghị điều chỉnh đơn giá hạng mục 2…" />
+              <Textarea maxLength={4000} value={comment} onChange={event => setComment(event.target.value)} placeholder="Nội dung đề nghị chỉnh sửa" />
             </label>
             <button type="submit" className={q.addComment} disabled={busy || !comment.trim()}><MessageSquare size={16}/>{busy ? "Đang lưu góp ý…" : "Thêm góp ý"}</button>
           </form>}
@@ -270,7 +270,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
         {!review.comments.length && <p className={s.muted} style={{ marginTop: 8 }}>Chưa có góp ý.</p>}
         {open && <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
           <label className={s.label}>Mục<select className={ui.field} value={term} onChange={e => setTerm(e.target.value)}>{targets.filter(t => !("fixed" in t && t.fixed)).map(t => <option key={t.value} value={t.value}>{t.title}</option>)}</select></label>
-          <label className={s.label}>Góp ý / nội dung cần sửa<Textarea maxLength={4000} value={comment} onChange={e => setComment(e.target.value)} placeholder="Ví dụ: Đề nghị sửa đơn giá hạng mục 2 thành…"/></label>
+          <label className={s.label}>Góp ý / nội dung cần sửa<Textarea maxLength={4000} value={comment} onChange={e => setComment(e.target.value)} placeholder="Nội dung đề nghị chỉnh sửa"/></label>
           <button className={ui.secondaryButton} disabled={busy || !comment.trim()} onClick={() => void sendComment()}>Thêm góp ý</button></div>}
       </section>}
     </div>}

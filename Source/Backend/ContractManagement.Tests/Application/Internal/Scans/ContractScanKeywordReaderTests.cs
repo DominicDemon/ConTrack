@@ -52,6 +52,16 @@ public sealed class ContractScanKeywordReaderTests
     }
 
     [Fact]
+    public async Task DuplexBatch_IndexesTheLastSide()
+    {
+        var engine = new FakeEngine(Enumerable.Repeat(Filler, 99).Append(SecondPage).ToArray());
+        var reader = new ContractScanKeywordReader(engine, new FakeRasterizer(100), Options.Create(new ScanOcrOptions()));
+        var result = await reader.ReadAsync(Pdf);
+        Assert.Equal(100, result.PagesRead);
+        Assert.NotEmpty(result.Keywords);
+    }
+
+    [Fact]
     public async Task Pdf_ReadsAtMostKeywordMaxPages()
     {
         var engine = new FakeEngine(Filler, Filler, SecondPage);

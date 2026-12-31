@@ -372,7 +372,7 @@ export function ContractSigningPanel({
                   value={supersedeReason}
                   maxLength={1000}
                   disabled={isSubmitting}
-                  placeholder="Ví dụ: bản trước bị thiếu trang có chữ ký..."
+                  placeholder="Lý do thay bản ký"
                   onChange={(event) => setSupersedeReason(event.target.value)}
                 />
               </div>

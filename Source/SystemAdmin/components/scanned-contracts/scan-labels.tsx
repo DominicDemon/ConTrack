@@ -113,7 +113,7 @@ function NewLabelForm({ onCreated }: { onCreated: (label: ScanLabel) => void }) 
         <Input
           value={name}
           maxLength={MAX_NAME}
-          placeholder="Ví dụ: Thuê kho, Lưu trữ 2014"
+          placeholder="Tên nhãn"
           aria-label="Tên nhãn mới"
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {

@@ -29,9 +29,9 @@ type Edit = { id: string; title: string; note: string; category: string; expires
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const TRASH_DAYS = 30;
-const examples: Record<string, string> = {
-  ContractCode: "HDTVP-2026-0099", TaxCode: "0101234567", PhoneNumber: "0912345678",
-  CustomerName: "Nguyễn Văn A", Email: "nguyenvana@gmail.com",
+const keywordHints: Record<string, string> = {
+  ContractCode: "Số hợp đồng", TaxCode: "10 hoặc 13 chữ số", PhoneNumber: "Số điện thoại",
+  CustomerName: "Tên cá nhân hoặc tổ chức", Email: "Địa chỉ email",
 };
 const KEYWORD: Record<string, string> = { ContractCode: "Số HĐ", TaxCode: "MST", PhoneNumber: "SĐT", CustomerName: "Tên", Email: "Email" };
 /**
@@ -257,12 +257,12 @@ export default function CustomerVaultPage() {
       {files.length > 0 && <div className={s.muted} style={{ fontSize: 13 }}>
         Sẽ lưu {documents} tài liệu: {pdfs.map(f => f.name).join(", ")}{pdfs.length && images.length ? "; " : ""}{images.length ? `${images.length} ảnh ghép thành 1 PDF` : ""}
         {" "}<button type="button" className={s.iconButton} onClick={() => setFiles([])} aria-label="Bỏ chọn"><X size={14}/></button></div>}
-      <label className={s.label}>Tên tài liệu{documents > 1 ? " (để trống: lấy theo tên tệp)" : ""}<input className={ui.field} maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Ví dụ: Hợp đồng thuê văn phòng 2026"/></label>
+      <label className={s.label}>Tên tài liệu{documents > 1 ? " (để trống: lấy theo tên tệp)" : ""}<input className={ui.field} maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Tên tài liệu"/></label>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <label className={s.label} style={{ flex: "1 1 220px" }}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={category} onChange={e => setCategory(e.target.value)} placeholder="Chọn hoặc gõ tên mới"/></label>
         <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn (nếu có)<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={expires} onChange={e => setExpires(maskDay(e.target.value))}/></label>
       </div>
-      <label className={s.label}>Ghi chú / từ khóa (không bắt buộc)<input className={ui.field} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="Ví dụ: đối tác ABC, gia hạn tháng 12"/></label>
+      <label className={s.label}>Ghi chú / từ khóa (không bắt buộc)<input className={ui.field} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="Ghi chú"/></label>
       <div><button type="button" className={ui.primaryButton} disabled={busy !== null || !files.length} onClick={upload}>{busy?.startsWith("upload") ? `Đang lưu ${busy.slice(7)}…` : "Lưu vào kho"}</button></div>
     </section>}
     <datalist id="vault-folders">{folderOptions}</datalist>
@@ -343,7 +343,7 @@ export default function CustomerVaultPage() {
         <div style={{ display: "flex", gap: 4, marginTop: 6, flexWrap: "wrap", fontWeight: 400 }}>
           <select className={ui.field} style={{ width: 90 }} aria-label="Loại thông tin" value={adding?.id === editingItem.id ? adding.type : "ContractCode"}
             onChange={e => setAdding({ id: editingItem.id, type: e.target.value, value: adding?.id === editingItem.id ? adding.value : "" })}>{Object.entries(KEYWORD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          <input className={ui.field} style={{ flex: "1 1 160px" }} maxLength={120} aria-label="Giá trị" placeholder={"VD: " + examples[adding?.id === editingItem.id ? adding.type : "ContractCode"]}
+          <input className={ui.field} style={{ flex: "1 1 160px" }} maxLength={120} aria-label="Giá trị" placeholder={keywordHints[adding?.id === editingItem.id ? adding.type : "ContractCode"]}
             value={adding?.id === editingItem.id ? adding.value : ""}
             onChange={e => setAdding({ id: editingItem.id, type: adding?.id === editingItem.id ? adding.type : "ContractCode", value: e.target.value })}
             onKeyDown={e => { if (e.key === "Enter") addKeyword(); }}/>
@@ -354,7 +354,7 @@ export default function CustomerVaultPage() {
 
     {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, padding: 20, display: "grid", gap: 10 }} aria-label="Gửi email">
       <h2 style={{ fontSize: 16 }}>Gửi “{mailing.title}” qua email</h2>
-      <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="ketoan@congty.vn, doitac@abc.vn"/></label>
+      <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="Các email cách nhau bằng dấu phẩy"/></label>
       <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={2000} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>
       <p className={s.muted} style={{ fontSize: 13 }}>Tệp gửi đi không còn được mã hóa. Thư trả lời sẽ về email của bạn. Mỗi giờ gửi tối đa 20 địa chỉ.</p>
       <div style={{ display: "flex", gap: 8 }}><button type="button" className={ui.primaryButton} disabled={busy !== null || !mailTo.trim()} onClick={send}>{busy === mailing.id ? "Đang gửi…" : "Gửi"}</button><button type="button" className={ui.secondaryButton} onClick={() => setMailing(null)}>Hủy</button></div>

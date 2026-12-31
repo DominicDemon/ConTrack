@@ -24,11 +24,11 @@ import type { AddScanKeywordInput, ScanKeywordType } from "@/services/scans/sign
 import { KEYWORD_TYPE_LABELS, KEYWORD_TYPES } from "./format";
 
 const PLACEHOLDERS: Record<ScanKeywordType, string> = {
-  ContractCode: "VD: HD-20261026-000001",
-  TaxCode: "VD: 0312345678",
-  PhoneNumber: "VD: 0901 234 567",
-  CustomerName: "VD: Công ty TNHH Thương mại ABC",
-  Email: "VD: lienhe@congty.vn",
+  ContractCode: "Số hợp đồng",
+  TaxCode: "10 hoặc 13 chữ số",
+  PhoneNumber: "Số điện thoại",
+  CustomerName: "Tên cá nhân hoặc tổ chức",
+  Email: "Địa chỉ email",
 };
 
 interface AddKeywordDialogProps {

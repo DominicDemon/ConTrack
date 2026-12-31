@@ -34,7 +34,7 @@ public sealed class ScanOcrOptions
     public int? ThresholdingMethod { get; set; }
 
     /// <summary>Pages read when taking search keywords from a scan.</summary>
-    public int KeywordMaxPages { get; set; } = 30;
+    public int KeywordMaxPages { get; set; } = 100;
 
     /// <summary>Largest scan accepted, matching the upload limit for signed evidence.</summary>
     public long MaxFileBytes { get; set; } = 20 * 1024 * 1024;

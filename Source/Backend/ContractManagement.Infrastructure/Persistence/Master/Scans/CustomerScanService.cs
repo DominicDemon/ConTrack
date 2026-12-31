@@ -266,7 +266,9 @@ public sealed class CustomerScanService(
             };
             db.FileStorages.Add(file);
             await db.SaveChangesAsync(cancellationToken);
-            await protection.GrantForCustomerUploadAsync(file.FileStorageFileid, fileKey, [document.EmployeeId], cancellationToken);
+            var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
+            var owners = scope.PaperReaders(new HashSet<long> { document.EmployeeId }).Where(id => id == document.EmployeeId);
+            await protection.GrantForCustomerContractAsync(file.FileStorageFileid, fileKey, owners, cancellationToken);
             if (fileKey is not null) await CustomerScans.GrantToCustomerAsync(db, file.FileStorageFileid, customerId, fileKey, cancellationToken);
             db.ContractDocumentFiles.Add(new ContractDocumentFile
             {

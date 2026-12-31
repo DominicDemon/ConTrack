@@ -142,7 +142,7 @@ export function PaperCopiesCard({
                         required
                         maxLength={200}
                         aria-label={`Tên chứng từ ${index + 1}`}
-                        placeholder="Ví dụ: Hóa đơn VAT"
+                        placeholder="Tên chứng từ"
                         className="col-span-3 sm:col-span-1"
                         value={item.name}
                         onChange={(event) => setItem(index, { ...item, name: event.target.value })}

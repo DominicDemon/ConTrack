@@ -304,7 +304,7 @@ export function CustomerFormModal({
               <Label htmlFor="customerTaxCode">Mã số thuế</Label>
               <Input
                 id="customerTaxCode"
-                placeholder="Ví dụ: 0101234567"
+                placeholder="10 hoặc 13 chữ số"
                 value={customerTaxCode}
                 onChange={(e) => setCustomerTaxCode(e.target.value)}
                 disabled={viewOnly}
@@ -333,7 +333,7 @@ export function CustomerFormModal({
               <Label htmlFor="customerBankName">Tên ngân hàng</Label>
               <Input
                 id="customerBankName"
-                placeholder="Ví dụ: Ngân hàng TMCP Ngoại thương Việt Nam"
+                placeholder="Tên ngân hàng"
                 value={customerBankName}
                 onChange={(event) => setCustomerBankName(event.target.value)}
                 disabled={viewOnly}
@@ -353,7 +353,7 @@ export function CustomerFormModal({
                 <Input
                   id="customerMobile"
                   className="pl-9"
-                  placeholder="0912345678"
+                  placeholder="Số điện thoại"
                   value={customerMobile}
                   onChange={(e) => setCustomerMobile(e.target.value)}
                   disabled={viewOnly}
@@ -371,7 +371,7 @@ export function CustomerFormModal({
               <Label htmlFor="customerPhone">SĐT cố định</Label>
               <Input
                 id="customerPhone"
-                placeholder="0243123456"
+                placeholder="Điện thoại bàn"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 disabled={viewOnly}
@@ -382,7 +382,7 @@ export function CustomerFormModal({
               <Label htmlFor="customerFaxNumber">Fax</Label>
               <Input
                 id="customerFaxNumber"
-                placeholder="0243123457"
+                placeholder="Số fax"
                 value={customerFaxNumber}
                 onChange={(event) => setCustomerFaxNumber(event.target.value)}
                 disabled={viewOnly}
@@ -401,7 +401,7 @@ export function CustomerFormModal({
                 id="customerEmail"
                 type="email"
                 className="pl-9"
-                placeholder="email@company.com"
+                placeholder="Địa chỉ email"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 disabled={viewOnly}
@@ -444,7 +444,7 @@ export function CustomerFormModal({
                 <Label htmlFor="customerContactPersonTitle">Chức danh</Label>
                 <Input
                   id="customerContactPersonTitle"
-                  placeholder="Ví dụ: Trưởng phòng mua hàng"
+                  placeholder="Chức vụ"
                   value={customerContactPersonTitle}
                   onChange={(event) =>
                     setCustomerContactPersonTitle(event.target.value)
@@ -463,7 +463,7 @@ export function CustomerFormModal({
                     id="customerContactPersonPhone"
                     type="tel"
                     className="pl-9"
-                    placeholder="0912345678"
+                    placeholder="Số điện thoại"
                     value={customerContactPersonPhone}
                     onChange={(event) =>
                       setCustomerContactPersonPhone(event.target.value)
@@ -501,7 +501,7 @@ export function CustomerFormModal({
                 <Label htmlFor="customerRepresentativeTitle">Chức danh</Label>
                 <Input
                   id="customerRepresentativeTitle"
-                  placeholder="Ví dụ: Giám đốc"
+                  placeholder="Chức vụ"
                   value={customerRepresentativeTitle}
                   onChange={(event) =>
                     setCustomerRepresentativeTitle(event.target.value)

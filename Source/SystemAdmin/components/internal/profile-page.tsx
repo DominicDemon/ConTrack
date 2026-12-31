@@ -106,7 +106,7 @@ function EmailForm({ profile, onSaved }: { profile: Profile; onSaved: (profile: 
       <div className="space-y-2">
         <Label htmlFor={emailId}>{profile.email ? "Email mới" : "Email"}</Label>
         <Input id={emailId} type="email" autoComplete="email" maxLength={100} value={newEmail} disabled={busy || sentTo !== null}
-          onChange={(event) => setNewEmail(event.target.value)} placeholder="ten@congty.vn" />
+          onChange={(event) => setNewEmail(event.target.value)} placeholder="Địa chỉ email" />
       </div>
       <div className="space-y-2">
         <Label htmlFor={passwordId}>Mật khẩu đăng nhập</Label>

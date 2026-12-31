@@ -27,6 +27,7 @@ export interface MyFileKey {
   setAt: string | null;
   encryptionEnabled: boolean;
   serverKeepsRecoveryKey: boolean;
+  centralScans?: boolean;
   /** Masked address the confirmation code goes to; null when the account has no valid email. */
   email: string | null;
 }

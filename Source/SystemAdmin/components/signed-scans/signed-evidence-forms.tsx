@@ -212,7 +212,7 @@ export function SupersedeEvidenceForm({
           value={reason}
           maxLength={MAX_REASON_LENGTH}
           disabled={submitting}
-          placeholder="Ví dụ: bản trước bị mờ trang có chữ ký..."
+          placeholder="Lý do thay bản ký"
           aria-invalid={errors.reason ? true : undefined}
           onChange={(event) => {
             setReason(event.target.value);
@@ -362,7 +362,7 @@ export function AcceptEvidenceDialog({
             value={note}
             maxLength={MAX_REASON_LENGTH}
             disabled={saving}
-            placeholder="Ví dụ: đã đối chiếu với bản gốc, OCR đọc sai số điện thoại..."
+            placeholder="Ghi chú đối chiếu"
             onChange={(event) => {
               setNote(event.target.value);
               setError(undefined);
@@ -433,7 +433,7 @@ export function RejectEvidenceDialog({
             value={reason}
             maxLength={MAX_REASON_LENGTH}
             disabled={saving}
-            placeholder="Ví dụ: thiếu dấu của bên A, thiếu trang 3..."
+            placeholder="Lý do từ chối"
             onChange={(event) => {
               setReason(event.target.value);
               setError(undefined);

@@ -21,7 +21,8 @@ public sealed record MyFileKeyDto(
     DateTime? SetAt,
     bool EncryptionEnabled,
     bool ServerKeepsRecoveryKey,
-    string? Email);
+    string? Email,
+    bool CentralScans = false);
 
 /// <summary><see cref="RecoveredFiles"/>: older files the new key opens at once; null when they come back later.</summary>
 public sealed record SetFileKeyResultDto(DateTime SetAt, bool Replaced, int? RecoveredFiles);
@@ -63,7 +64,7 @@ public sealed class FileKeyOwnerService(
             key is null ? null : DateTime.SpecifyKind(key.IssuedAt, DateTimeKind.Utc),
             protection.Enabled,
             protection.ServerKeepsRecoveryKey,
-            Mask(me.EmployeeEmail));
+            Mask(me.EmployeeEmail), protection.CentralScans);
     }
 
     /// <summary>Checks the login password, then emails a 6-digit code for creating or setting a new key.</summary>

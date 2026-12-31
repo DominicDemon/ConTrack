@@ -7,26 +7,47 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from "@/components/ui/switch";
 import { scannerPagesToPdf } from "./images-to-pdf";
 
-type Device = { id: string; name: string };
+type Mode = { source: string; dpis: string[]; colors: string[] };
+type Device = { id: string; name: string; modes?: Mode[] };
 type Picture = { blob: Blob; url: string };
 /** turns: quarter turns clockwise. back: the second side of a sheet fed two-sided. */
 type Page = { key: number; original: Picture; cleaned: Picture | null; clean: boolean; turns: number; blank: boolean; back: boolean };
 type Reply = { feederReady?: boolean | null; devices?: Device[]; error?: string };
 type ScanLineMessage = { page?: { original: string; cleaned: string | null; blank: boolean }; done?: boolean; pages?: unknown; warning?: string | null; error?: string };
 
-const request = (action: string, settings = {}) => fetch("/api/local-scanner", {
+type RequestSettings = { id?: string; source?: string; dpi?: string; color?: string };
+const localRequest = (action: string, settings: RequestSettings) => fetch("/api/local-scanner", {
   method: "POST", headers: { "Content-Type": "application/json", "X-ConTrack-Scanner": "1" },
   body: JSON.stringify({ action, ...settings }),
 });
-async function callScanner(action: string, settings = {}): Promise<Reply> {
+async function request(action: string, settings: RequestSettings) {
+  const local = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  if (local && settings.id && !settings.id.includes(":")) return localRequest(action, settings);
+  const csrf = await fetch("/api/internal/auth/csrf", { cache: "no-store" });
+  if (!csrf.ok) throw new Error("Phiên làm việc đã hết hạn. Hãy đăng nhập lại.");
+  const { token } = await csrf.json();
+  const response = await fetch("/api/internal/network-scanner", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
+    body: JSON.stringify({ action, ...settings }),
+  });
+  // Legacy installations can still list devices on localhost. Never replay a scan.
+  if (action === "list" && local && response.status === 404) return localRequest(action, settings);
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw new Error(failure?.message || "Không kết nối được dịch vụ quét mạng.");
+  }
+  return response;
+}
+
+async function callScanner(action: string, settings: RequestSettings = {}): Promise<Reply> {
   const response = await request(action, settings);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Không truy cập được máy quét.");
+  if (!response.ok || result.error) throw new Error(result.error || "Không truy cập được máy quét.");
   return result;
 }
 
 /** Reads the scan line by line; every page is handed over as soon as the scanner has it. */
-async function readScan(settings: object, onMessage: (message: ScanLineMessage) => void) {
+async function readScan(settings: RequestSettings, onMessage: (message: ScanLineMessage) => void) {
   const response = await request("scan", settings);
   if (!response.ok || !response.body) throw new Error((await response.json().catch(() => null))?.error || "Không truy cập được máy quét.");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -101,10 +122,20 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
   // The list follows the page shown, also while pages are still coming in.
   const shownThumb = useRef<HTMLButtonElement>(null);
   const currentKey = current?.key;
-  useEffect(() => shownThumb.current?.scrollIntoView({ block: "nearest" }), [currentKey, index]);
+  useEffect(() => {
+    shownThumb.current?.scrollIntoView({ block: "nearest" });
+  }, [currentKey, index]);
 
-  const change = (next: Partial<Settings>) => {
+  const device = devices.find(d => d.id === id);
+  const mode = device?.modes?.find(m => m.source === settings.source);
+  const change = (next: Partial<Settings>, target = device) => {
     const all = { ...settings, ...next };
+    const profile = target?.modes?.find(m => m.source === all.source) ?? target?.modes?.[0];
+    if (profile) {
+      all.source = profile.source;
+      if (!profile.dpis.includes(all.dpi)) all.dpi = profile.dpis.includes("300") ? "300" : profile.dpis[0];
+      if (!profile.colors.includes(all.color)) all.color = profile.colors[0];
+    }
     setSettings(all); setNotice(""); setIssue("");
     try { localStorage.setItem(REMEMBERED, JSON.stringify(all)); } catch { /* Not remembered. */ }
   };
@@ -115,11 +146,14 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
   }
 
   const list = () => run("list", async () => {
-    setDevices([]);
+    setDevices([]); setId("");
     const found = (await callScanner("list")).devices ?? [];
     setDevices(found);
-    setId((found.find(d => d.id === id) ?? found.find(d => d.name.includes("4103") && d.name.includes("(NET)")) ?? found.find(d => d.name.includes("4103")) ?? found[0])?.id ?? "");
-    if (!found.length) setIssue("Chưa tìm thấy máy quét WIA. Kiểm tra nguồn, mạng và driver.");
+    const selected = found.find(d => d.id === id) ?? found.find(d => d.id.startsWith("escl:"))
+      ?? found.find(d => d.name.includes("(NET)")) ?? found[0];
+    if (!selected) { setIssue("Chưa tìm thấy máy quét. Kiểm tra kết nối của máy chủ và máy quét."); return; }
+    setId(selected.id);
+    change(remembered(), selected);
   });
 
   const check = () => run("check", async () => {
@@ -155,7 +189,7 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
 
   async function stop() {
     setBusy("stop");
-    await callScanner("stop").catch(() => {});
+    await callScanner("stop", { id }).catch(() => setIssue("Không gửi được lệnh dừng. Kiểm tra máy quét."));
   }
 
   const finish = () => run("pdf", async () => {
@@ -205,7 +239,7 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
           <fieldset disabled={!!busy} className="grid min-w-0 gap-4">
             <div className="flex items-end gap-2">
               <label className="min-w-0 flex-1">Máy quét
-                <select className={field} value={id} onChange={e => { setId(e.target.value); setNotice(""); setIssue(""); }}>
+                <select className={field} value={id} onChange={e => { setId(e.target.value); change({}, devices.find(d => d.id === e.target.value)); }}>
                   {!devices.length && <option value="">{busy === "list" ? "Đang tìm…" : "Chưa có thiết bị"}</option>}
                   {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
@@ -213,14 +247,18 @@ export function DeviceScanner({ disabled, onFile }: { disabled?: boolean; onFile
               <Button variant="outline" size="icon" className="size-10" type="button" aria-label="Tìm lại máy quét" title="Tìm lại máy quét" onClick={() => void list()}><RefreshCw/></Button>
             </div>
             <label>Nguồn giấy<select className={field} value={settings.source} onChange={e => change({ source: e.target.value })}>
-              <option value="adf">Khay ADF · Một mặt</option><option value="duplex">Khay ADF · Hai mặt</option><option value="glass">Mặt kính</option>
+              {[["adf","Khay ADF · Một mặt"],["duplex","Khay ADF · Hai mặt"],["glass","Mặt kính"]]
+                .filter(([key]) => !device?.modes || device.modes.some(m => m.source === key))
+                .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select></label>
             <div className="grid grid-cols-2 gap-3">
               <label>Độ phân giải<select className={field} value={settings.dpi} onChange={e => change({ dpi: e.target.value })}>
-                {["200", "300", "600"].map(n => <option key={n} value={n}>{n} DPI</option>)}
+                {(mode?.dpis ?? ["200", "300", "600"]).map(n => <option key={n} value={n}>{n} DPI</option>)}
               </select></label>
               <label>Chế độ màu<select className={field} value={settings.color} onChange={e => change({ color: e.target.value })}>
-                <option value="color">Có màu</option><option value="gray">Thang xám</option><option value="mono">Đen trắng</option>
+                {[["color","Có màu"],["gray","Thang xám"],["mono","Đen trắng"]]
+                  .filter(([key]) => !mode || mode.colors.includes(key))
+                  .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select></label>
             </div>
             <label className="flex cursor-pointer items-start justify-between gap-3">

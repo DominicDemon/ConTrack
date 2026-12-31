@@ -412,7 +412,7 @@ function SecurityAuditContent() {
                       actorEmployeeId: event.target.value.replace(/\D/g, ""),
                     }))
                   }
-                  placeholder="Ví dụ: 12"
+                  placeholder="ID nhân viên"
                 />
               </div>
             </div>

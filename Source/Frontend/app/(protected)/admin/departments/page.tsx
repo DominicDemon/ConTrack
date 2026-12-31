@@ -473,7 +473,7 @@ function DepartmentListPageContent() {
                   maxLength={20}
                   required
                   disabled={isCreating}
-                  placeholder="Ví dụ: SALES"
+                  placeholder="Mã phòng ban"
                 />
               </div>
               <div className="space-y-2">
@@ -487,7 +487,7 @@ function DepartmentListPageContent() {
                   maxLength={200}
                   required
                   disabled={isCreating}
-                  placeholder="Ví dụ: Phòng Kinh doanh"
+                  placeholder="Tên phòng ban"
                 />
               </div>
               {createError && (

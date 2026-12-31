@@ -70,7 +70,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved, createUrl = "/c
       <strong className="text-sm sm:col-span-2">Người liên hệ</strong>
       <label className={field}>Họ tên người liên hệ *<Input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
       <label className={field}>Chức vụ<Input maxLength={200} value={contactTitle} disabled={busy} onChange={e => setContactTitle(e.target.value)}/></label>
-      <label className={field}>Số điện thoại (đăng nhập) *<Input required type="tel" maxLength={20} value={phone} disabled={busy} placeholder="VD: 0912345678" onChange={e => setPhone(e.target.value)}/></label>
+      <label className={field}>Số điện thoại (đăng nhập) *<Input required type="tel" maxLength={20} value={phone} disabled={busy} placeholder="Số điện thoại" onChange={e => setPhone(e.target.value)}/></label>
       <label className={field}>Email<Input type="email" maxLength={255} value={email} disabled={busy} onChange={e => setEmail(e.target.value)}/></label>
       {business && <label className={`${field} sm:col-span-2`}>Địa chỉ<Input maxLength={1000} value={address} disabled={busy} onChange={e => setAddress(e.target.value)}/></label>}
       {!business && <>
@@ -210,7 +210,7 @@ export function ProductFormDialog({ product, categories, onClose, onSaved }: { p
       <label className={field}>Mã sản phẩm<Input maxLength={20} value={code} disabled={busy} onChange={e => setCode(e.target.value.toUpperCase())}/></label>
       <label className={field}>Danh mục<select className={ui.field} value={categoryId} disabled={busy} onChange={e => setCategoryId(e.target.value)}><option value="">Không phân loại</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label className={`${field} sm:col-span-2`}>Tên sản phẩm *<Input required maxLength={500} value={name} disabled={busy} onChange={e => setName(e.target.value)}/></label>
-      <label className={field}>Đơn vị tính<Input maxLength={100} value={unit} disabled={busy} placeholder="VD: Gói, Tháng" onChange={e => setUnit(e.target.value)}/></label>
+      <label className={field}>Đơn vị tính<Input maxLength={100} value={unit} disabled={busy} placeholder="Đơn vị tính" onChange={e => setUnit(e.target.value)}/></label>
       <label className={field}>Giá đề xuất (VND)<Input type="text" inputMode="decimal" autoComplete="off" value={price} disabled={busy} onChange={e => setPrice(cleanNumberText(e.target.value, { decimals: 2 }))}/></label>
       <label className={`${field} sm:col-span-2`}>Mô tả ngắn<textarea className={ui.field} rows={3} maxLength={2000} value={description} disabled={busy} onChange={e => setDescription(e.target.value)}/></label>
     </div>
@@ -275,8 +275,8 @@ export function DocumentCategoryDialog({ category, onClose, onSaved }: { categor
     submit={category ? "Lưu thay đổi" : "Thêm loại văn bản"} onClose={onClose}
     onSubmit={() => void save(() => internalApi<DocumentCategory>(category ? `/document-categories/${category.id}` : "/document-categories", category ? "PUT" : "POST",
       { name, active, numberCode: code, ...rule }))}>
-    <label className={field}>Tên loại văn bản *<Input required maxLength={200} value={name} disabled={busy} placeholder="Ví dụ: Biên bản nghiệm thu" onChange={e => setName(e.target.value)}/></label>
-    <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Ví dụ: HĐKT"
+    <label className={field}>Tên loại văn bản *<Input required maxLength={200} value={name} disabled={busy} placeholder="Tên loại văn bản" onChange={e => setName(e.target.value)}/></label>
+    <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Mã loại văn bản"
       aria-invalid={!!numberCode && !codeValid} onChange={e => setNumberCode(e.target.value.toUpperCase())}/>
       <span className="text-xs font-normal text-muted-foreground">Tối đa 10 chữ cái A–Z, Đ hoặc chữ số. Số văn bản sẽ có dạng DTC-{code || "NT"}-ngày-số thứ tự.</span></label>
     <fieldset className={field} disabled={busy}><legend>Ngày trên văn bản</legend>

@@ -68,7 +68,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
   }
   const side = owner === "0" ? "Bên B" : "Bên A";
   const formatOptions = <>
-    {owner === "0" ? <small className={s.muted}>Mã loại lấy theo loại văn bản (HĐKT, PLHĐ, BBBG…), sửa ở bảng bên dưới.</small> : <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Ví dụ: KD" value={draft.typeCode}
+    {owner === "0" ? <small className={s.muted}>Mã loại lấy theo loại văn bản (HĐKT, PLHĐ, BBBG…), sửa ở bảng bên dưới.</small> : <label className={s.label}>Mã loại hợp đồng<input className={ui.field} placeholder="Mã loại hợp đồng" value={draft.typeCode}
       aria-invalid={!!draft.typeCode && !typeCodePattern.test(typeCode)}
       onChange={e => setDraft({...draft,typeCode:e.target.value.toUpperCase()})}/>
       <small className={s.muted}>Tối đa 10 chữ cái A–Z hoặc chữ số.</small></label>}
@@ -88,7 +88,7 @@ export default function NumberRule({ owner, customerId, manage, selected, choose
       if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); if (!busy) void save(); }
     }}>
       {quickSetup && <strong>Cấu hình số hợp đồng Bên A</strong>}
-      <label className={s.label}>{quickSetup ? "Mã viết tắt của khách hàng" : "Mã công ty viết tắt"}<input className={ui.field} placeholder="Ví dụ: FPT" value={draft.companyCode}
+      <label className={s.label}>{quickSetup ? "Mã viết tắt của khách hàng" : "Mã công ty viết tắt"}<input className={ui.field} placeholder="Mã viết tắt" value={draft.companyCode}
         aria-invalid={!!draft.companyCode && !companyCodePattern.test(companyCode)}
         onChange={e => setDraft({...draft,companyCode:e.target.value.toUpperCase()})}/>
         <small className={s.muted}>Tối đa 16 ký tự gồm chữ cái A–Z, chữ số và khoảng trắng, không dấu.</small></label>

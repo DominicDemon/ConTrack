@@ -563,7 +563,7 @@ function LegalProfilePageContent() {
                         required
                         value={form.legalEntityName}
                         onChange={(v) => updateField("legalEntityName", v)}
-                        placeholder="Ví dụ: CÔNG TY CỔ PHẦN CÔNG NGHỆ DTC"
+                        placeholder="Tên doanh nghiệp"
                         maxLength={500}
                         error={errors.legalEntityName}
                         helperText="Tên chính thức bằng chữ IN HOA theo Giấy chứng nhận Đăng ký kinh doanh"
@@ -577,7 +577,7 @@ function LegalProfilePageContent() {
                           required
                           value={form.taxCode}
                           onChange={(v) => updateField("taxCode", v)}
-                          placeholder="Ví dụ: 0101234567"
+                          placeholder="10 hoặc 13 chữ số"
                           maxLength={50}
                           error={errors.taxCode}
                           icon={<Receipt className="size-4" />}
@@ -615,7 +615,7 @@ function LegalProfilePageContent() {
                           }
                           maxLength={2000}
                           rows={3}
-                          placeholder="Số nhà, tên đường/phố, Phường/Xã, Quận/Huyện, Tỉnh/Thành phố..."
+                          placeholder="Số nhà, đường, phường/xã, tỉnh/thành"
                           className={cn(
                             "resize-y text-sm",
                             errors.address &&
@@ -635,7 +635,7 @@ function LegalProfilePageContent() {
                           label="Điện thoại công ty / Hotline"
                           value={form.phoneNumber ?? ""}
                           onChange={(v) => updateField("phoneNumber", v)}
-                          placeholder="Ví dụ: 024 3795 8888"
+                          placeholder="Số điện thoại"
                           maxLength={30}
                           icon={<Phone className="size-4" />}
                         />
@@ -644,7 +644,7 @@ function LegalProfilePageContent() {
                           label="Số Fax"
                           value={form.faxNumber ?? ""}
                           onChange={(v) => updateField("faxNumber", v)}
-                          placeholder="Ví dụ: 024 3795 8889"
+                          placeholder="Số fax"
                           maxLength={30}
                           icon={<Printer className="size-4" />}
                         />
@@ -693,7 +693,7 @@ function LegalProfilePageContent() {
                         required
                         value={form.representativeName}
                         onChange={(v) => updateField("representativeName", v)}
-                        placeholder="Ví dụ: Nguyễn Văn A"
+                        placeholder="Họ và tên"
                         maxLength={200}
                         error={errors.representativeName}
                         icon={<User className="size-4" />}
@@ -705,7 +705,7 @@ function LegalProfilePageContent() {
                         required
                         value={form.representativeTitle}
                         onChange={(v) => updateField("representativeTitle", v)}
-                        placeholder="Ví dụ: Tổng Giám đốc / Giám đốc"
+                        placeholder="Chức vụ"
                         maxLength={200}
                         error={errors.representativeTitle}
                         icon={<Briefcase className="size-4" />}
@@ -755,7 +755,7 @@ function LegalProfilePageContent() {
                           label="Tên ngân hàng & Chi nhánh"
                           value={form.bankName ?? ""}
                           onChange={(v) => updateField("bankName", v)}
-                          placeholder="Ví dụ: TMCP Ngoại thương Việt Nam (Vietcombank) - CN Hà Nội"
+                          placeholder="Tên ngân hàng và chi nhánh"
                           maxLength={500}
                           icon={<Landmark className="size-4" />}
                         />
@@ -765,7 +765,7 @@ function LegalProfilePageContent() {
                           label="Số tài khoản thụ hưởng"
                           value={form.bankAccountNumber ?? ""}
                           onChange={(v) => updateField("bankAccountNumber", v)}
-                          placeholder="Ví dụ: 0011001234567"
+                          placeholder="Số tài khoản"
                           maxLength={100}
                           icon={<CreditCard className="size-4" />}
                           copyable

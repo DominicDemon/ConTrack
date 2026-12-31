@@ -24,7 +24,7 @@ export default function CustomerLogin() {
     </section>
     <section className={s.loginForm}><h2>Đăng nhập</h2>
       <form onSubmit={submit}>{error && <p role="alert" className={ui.error}>{error}</p>}
-        <label className={s.label}>Số điện thoại<input required inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ví dụ: 0901234567"/></label>
+        <label className={s.label}>Số điện thoại<input required inputMode="tel" autoComplete="tel" maxLength={20} className={ui.field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Số điện thoại"/></label>
         <label className={s.label}>Mật khẩu<div style={{ display: "flex", gap: 8 }}><input required autoComplete="current-password" maxLength={200} type={show ? "text" : "password"} className={ui.field} value={password} onChange={e => setPassword(e.target.value)} placeholder="Nhập mật khẩu"/><button type="button" className={s.iconButton} aria-label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"} onClick={() => setShow(!show)}>{show ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div></label>
         <button className={ui.primaryButton} disabled={busy} type="submit">{busy ? "Đang đăng nhập…" : "Đăng nhập"}<ArrowRight size={17}/></button>
       </form><p className={s.muted} style={{ marginTop: 28 }}>Đăng nhập lần đầu thì dùng mật khẩu tạm trong email cấp tài khoản.</p>

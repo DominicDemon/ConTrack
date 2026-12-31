@@ -31,7 +31,7 @@ public static class ContractScanKeywordExtractor
     // "Số:" / "No.", also when OCR reads the label as "S6:" or "S0:". Not "Tài khoản số:", which is
     // followed by a bank account number.
     private static readonly Regex LabelledCode = new(
-        @"(?<!KHOAN\s*)\b(?:S[O06]|NO)\b\s*[:.]\s*([A-Z0-9][A-Z0-9\-/._]{3,})", RegexOptions.Compiled);
+        @"(?<!KHOAN\s*)\b(?:(?:S[O06]|MA)\s*(?:HD|HOP\s*DONG)\b[\s:.\-]{1,8}|CONTRACT\s*NO\b[\s:.]{1,8}|(?:S[O06]|NO)\b\s*[:.]\s*)([A-Z0-9][A-Z0-9\-/._]{3,})", RegexOptions.Compiled);
 
     // The code the system itself prints (HD-yyyyMMdd-000001), found even without its label.
     private static readonly Regex SystemCode = new(
@@ -48,12 +48,12 @@ public static class ContractScanKeywordExtractor
 
     private static readonly Regex LabelledTaxCode = new(
         @"(?:MA\s*SO\s*THUE|\bMST\b|TAX\s*(?:CODE|NUMBER|ID|NO)\b|VAT\s*(?:CODE|NO)\b)"
-        + @"[\s:.\-]{0,8}(?<!\d)(\d{13}|\d{10}(?:\s?-\s?\d{3})?)(?!\d)",
+        + @"[\s:.\-]{0,8}(?<!\d)(\d(?:[ \t.]{0,2}\d){9}(?:[ \t]{0,2}-?[ \t]{0,2}\d{3})?)(?![ \t.\-]*\d)",
         RegexOptions.Compiled);
 
     // Fax is never listed: "FAX" is not one of the labels.
     private static readonly Regex LabelledPhone = new(
-        @"(?:DIEN\s*THOAI|\bSDT\b|\bDT\b|\bTEL\b|PHONE|MOBILE|HOTLINE)"
+        @"(?:DIEN\s*THOAI|DI\s*DONG|\bS[ \t]*D[ \t]*T\b|\bDT\b|\bTEL\b|PHONE|MOBILE|HOTLINE)"
         + @"[\s:.\-()]{0,8}(?<run>[+\d][\d \-.()+/,;]{8,40})",
         RegexOptions.Compiled);
 
@@ -171,7 +171,7 @@ public static class ContractScanKeywordExtractor
                 var digits = Digits(plain);
                 if (digits.StartsWith("84", StringComparison.Ordinal) && digits.Length > PhoneLength)
                 {
-                    digits = "0" + digits[2..];
+                    digits = digits[2] == '0' ? digits[2..] : "0" + digits[2..];
                 }
 
                 // Typed by hand, a number that is too long is a mistake rather than trailing text.
@@ -188,8 +188,10 @@ public static class ContractScanKeywordExtractor
     /// </summary>
     private static void AddPartyNames(List<ScanKeyword> keywords, string pageText, int page)
     {
-        foreach (var line in pageText.Split('\n'))
+        var lines = pageText.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
         {
+            var line = lines[i];
             var colon = line.IndexOfAny(LabelSeparators);
             if (colon <= 0)
             {
@@ -202,7 +204,14 @@ public static class ContractScanKeywordExtractor
                 continue;
             }
 
-            var name = NormaliseName(line[(colon + 1)..]);
+            var value = line[(colon + 1)..].Trim();
+            if (value.Length == 0 && i + 1 < lines.Length &&
+                Regex.IsMatch(VietnameseText.StripDiacritics(lines[i + 1]), @"^\s*(CONG\s+TY|DOANH\s+NGHIEP|CTY)\b", RegexOptions.IgnoreCase))
+                value = lines[i + 1].Trim();
+
+            var name = NormaliseName(Regex.Split(value,
+                @"(?:^|[\s,;|]+)(?:MST|M[ÃA]\s+S[ỐO]\s+THU[ẾE]|S[ĐD]T|[ĐD]I[ỆE]N\s+THO[ẠA]I|E-?MAIL|[ĐD][ỊI]A\s+CH[ỈI])\s*[:：]",
+                RegexOptions.IgnoreCase)[0]);
             if (name is not null)
             {
                 keywords.Add(new ScanKeyword(ScanKeywordType.CustomerName, name, page));
@@ -221,7 +230,9 @@ public static class ContractScanKeywordExtractor
 
     private static void AddEmails(List<ScanKeyword> keywords, string pageText, int page)
     {
-        foreach (Match match in EmailAddress.Matches(pageText))
+        var joined = Regex.Replace(pageText, @"[ \t]*@[ \t]*", "@");
+        joined = Regex.Replace(joined, @"(@[\w\-]+(?:\.[\w\-]+)*)[ \t]*\.[ \t]+(?=[a-zA-Z]{2,}\b)", "$1.");
+        foreach (Match match in EmailAddress.Matches(joined))
         {
             keywords.Add(new ScanKeyword(ScanKeywordType.Email, match.Value.ToLowerInvariant(), page));
         }
@@ -337,7 +348,7 @@ public static class ContractScanKeywordExtractor
         var digits = Digits(part);
         if (digits.StartsWith("84", StringComparison.Ordinal) && digits.Length > PhoneLength)
         {
-            digits = "0" + digits[2..];
+            digits = digits[2] == '0' ? digits[2..] : "0" + digits[2..];
         }
 
         if (digits.Length < PhoneLength || digits[0] != '0' || digits[1] == '0')

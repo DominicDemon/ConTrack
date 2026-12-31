@@ -385,7 +385,7 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <div className="space-y-2">
               <Label htmlFor={ids.value}>Giá trị hợp đồng</Label>
-              <Input id={ids.value} inputMode="decimal" value={form.contractValue} onChange={(e) => set("contractValue", e.target.value)} placeholder="VD: 1500000000" disabled={submitting} />
+              <Input id={ids.value} inputMode="decimal" value={form.contractValue} onChange={(e) => set("contractValue", e.target.value)} placeholder="Giá trị hợp đồng" disabled={submitting} />
               {hint("contractValue")}
             </div>
             <div className="space-y-2">

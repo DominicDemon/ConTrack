@@ -913,7 +913,7 @@ export default function AdminSupportTicketDetailPage() {
                               disabled={isTicketResolved}
                               value={assignNote}
                               onChange={(e) => setAssignNote(e.target.value)}
-                              placeholder="Nhập hướng dẫn xử lý hoặc ghi chú bàn giao từ người trước cho nhân sự mới..."
+                              placeholder="Ghi chú bàn giao"
                               className="min-h-[125px] resize-y bg-card text-sm"
                               maxLength={500}
                             />
@@ -1099,7 +1099,7 @@ export default function AdminSupportTicketDetailPage() {
                             disabled={isTicketResolved}
                             value={headResolution}
                             onChange={(e) => setHeadResolution(e.target.value)}
-                            placeholder="Nhập phương án / kết quả giải quyết chính thức để thông báo cho khách hàng và đóng yêu cầu hỗ trợ..."
+                            placeholder="Kết quả xử lý gửi khách hàng"
                             className="min-h-[150px] resize-y bg-card text-sm leading-relaxed"
                             maxLength={2000}
                           />

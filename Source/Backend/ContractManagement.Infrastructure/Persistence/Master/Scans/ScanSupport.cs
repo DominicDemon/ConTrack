@@ -237,6 +237,9 @@ public static class ScanRegistration
         services.Configure<FileEncryptionOptions>(configuration.GetSection(FileEncryptionOptions.SectionName));
         services.AddSingleton<IRecoveryPublicKey, PemRecoveryPublicKey>();
         services.AddSingleton<FileKeyAttemptTracker>();
+        var keyRingPath = configuration["FileEncryption:ScanKeyRingPath"];
+        if (!string.IsNullOrWhiteSpace(keyRingPath))
+            services.AddSingleton(ScanKeyRing.ForWindows(keyRingPath));
         services.AddScoped<FileProtectionService>();
         services.AddSingleton<FileKeyCodeStore>();
         services.AddScoped<FileKeyOwnerService>();

@@ -436,7 +436,7 @@ export default function CreateSupportTicketPage() {
                     maxLength={200}
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Ví dụ: Không xuất được file PDF hợp đồng sau khi ký số..."
+                    placeholder="Tóm tắt vấn đề"
                     className="h-10"
                   />
                 </div>
@@ -462,7 +462,7 @@ export default function CreateSupportTicketPage() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     onPaste={handlePasteImages}
-                    placeholder="Mô tả chi tiết câu hỏi hoặc các bước dẫn đến lỗi, mã hợp đồng liên quan... (Bạn cũng có thể nhấn Ctrl+V để dán trực tiếp ảnh chụp màn hình)"
+                    placeholder="Mô tả vấn đề. Dán ảnh bằng Ctrl+V"
                     className="min-h-[200px] resize-y text-sm leading-relaxed"
                   />
                 </div>

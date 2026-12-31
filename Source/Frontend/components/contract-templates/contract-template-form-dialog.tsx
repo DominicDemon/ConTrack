@@ -184,7 +184,7 @@ export function ContractTemplateFormDialog({
               value={templateCode}
               onValueChange={setTemplateCode}
               disabled={isEdit}
-              placeholder="VD: SOFTWARE-SUPPLY-VI"
+              placeholder="Mã mẫu"
               maxLength={50}
               aria-describedby="template-code-help"
             />

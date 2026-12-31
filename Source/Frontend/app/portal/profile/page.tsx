@@ -48,7 +48,7 @@ function EmailForm({ current, onSaved }: { current: string | null; onSaved: (pro
 
   return <form onSubmit={confirm} style={{ display: "grid", gap: 14 }}>
     {error && <p role="alert" className={ui.error}>{error}</p>}
-    <label className={s.label}>{current ? "Email mới" : "Email"}<input type="email" autoComplete="email" maxLength={100} className={ui.field} value={email} disabled={busy || sentTo !== null} onChange={e => setEmail(e.target.value)} placeholder="ten@congty.vn"/>
+    <label className={s.label}>{current ? "Email mới" : "Email"}<input type="email" autoComplete="email" maxLength={100} className={ui.field} value={email} disabled={busy || sentTo !== null} onChange={e => setEmail(e.target.value)} placeholder="Địa chỉ email"/>
       <small className={s.muted} style={{ fontWeight: 400 }}>Link xem hợp đồng sẽ gửi tới email này.</small></label>
     <label className={s.label}>Mật khẩu của bạn<input type="password" autoComplete="current-password" maxLength={200} className={ui.field} value={password} disabled={busy || sentTo !== null} onChange={e => setPassword(e.target.value)}/></label>
     {sentTo === null

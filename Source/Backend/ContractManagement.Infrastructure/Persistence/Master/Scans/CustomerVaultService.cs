@@ -156,7 +156,7 @@ public sealed class CustomerVaultService(
         var safeName = Path.GetFileName(fileName);
         var cleanTitle = Clean(title, 300) ?? Path.GetFileNameWithoutExtension(safeName);
         var expires = ParseExpiry(expiresOn);
-        var (stored, fileKey) = protection.Protect(content);
+        var (stored, fileKey) = protection.Protect(content, privateVault: true);
         var storageKey = $"customer-vault/{customerId}/{DateTime.UtcNow:yyyyMM}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, stored, cancellationToken);
         if (similarity != null) await similarity.IndexAsync(storageKey, profile);

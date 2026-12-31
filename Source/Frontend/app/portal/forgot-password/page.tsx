@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, FileText, KeyRound, MailCheck } from "lucide-react";
+import { ArrowLeft, KeyRound, MailCheck } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
@@ -41,7 +41,7 @@ function CustomerForgotPassword() {
 
   return <div className={s.login}>
     <section className={s.loginIntro}>
-      <div className={s.brand}><span className={s.brandMark}><FileText size={23}/></span>{APP_NAME}</div>
+      <div className={s.brand}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</div>
       <div><span className={s.eyebrow}>Cổng khách hàng</span><h1>{welcome ? <>Đặt mật khẩu<br/>cho tài khoản.</> : <>Đặt lại<br/>mật khẩu.</>}</h1><p>Mã xác nhận được gửi tới email của tài khoản, là email bạn nhận link hợp đồng.</p></div>
       <p className={s.muted}>Tài khoản chưa có email thì liên hệ nhân viên phụ trách hợp đồng để được cấp mật khẩu tạm.</p>
     </section>

@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, Menu, FileText, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, Menu, LogOut, UserRound } from "lucide-react";
 import { CUSTOMER_TICKETS_PATH, isTicketDirector, screensFor, type NavItem } from "./internal-nav";
 import { isPaperSigning, signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
@@ -184,7 +184,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
           <div className={`${s.shell} ${s.salesShell} ${menuShown ? "" : s.menuHidden}`}>
             <aside id="workspace-sidebar" inert={!menuShown} className={`${s.sidebar} ${s.salesSidebar} ${menuShown ? "" : s.hiddenSidebar}`}>
               <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`}>
-                <span className={s.brandMark}><FileText size={18} aria-hidden="true" /></span>
+                <span className={s.brandMark} aria-hidden="true"/>
                 {APP_NAME}
               </Link>
               <nav>
@@ -259,7 +259,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                 <div className={s.menuBrand}>
                   <button type="button" className={s.iconButton} aria-label={menuShown ? "Ẩn menu" : "Mở menu"} title={menuShown ? "Ẩn menu" : "Mở menu"} aria-expanded={menuShown} aria-controls="workspace-sidebar" onClick={toggleMenu}><Menu size={20} aria-hidden="true"/></button>
                   {(narrow || menuHidden) && <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`} onClick={() => setMenuOpen(false)}>
-                    <span className={s.brandMark}><FileText size={20} aria-hidden="true" /></span>
+                    <span className={s.brandMark} aria-hidden="true"/>
                     {APP_NAME}
                   </Link>}
                 </div>

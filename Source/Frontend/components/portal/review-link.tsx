@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, FileText } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
@@ -30,7 +30,7 @@ export default function ReviewLink({ token }: { token: string }) {
   if (reviewId) return <ReviewView id={reviewId} onAuthLost={lost}/>;
   return <div className={s.login}>
     <section className={s.loginIntro}>
-      <div className={s.brand}><span className={s.brandMark}><FileText size={23}/></span>{APP_NAME}</div>
+      <div className={s.brand}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</div>
       <div><span className={s.eyebrow}>Cổng khách hàng</span><h1>Xem và phản hồi<br/>hồ sơ của bạn.</h1><p>Đọc đúng phiên bản nhân viên đã gửi, góp ý và phản hồi trực tiếp trên hồ sơ.</p></div>
       {status && <p className={s.muted}>Link có hiệu lực đến {dateTime(status.expiresAt)}.</p>}
     </section>

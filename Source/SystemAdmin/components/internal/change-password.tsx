@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { FileText, KeyRound, Eye, EyeOff, LogOut } from "lucide-react";
+import { KeyRound, Eye, EyeOff, LogOut } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, type InternalUser } from "@/services/internal-api";
 import { internalStyles as ui } from "./internal-theme";
@@ -17,7 +17,7 @@ export default function ChangePassword({ user, onChanged, onLogout }: { user: In
   const type = show ? "text" : "password";
   return <div className={s.login}>
     <section className={s.loginIntro}>
-      <div className={s.brand}><span className={s.brandMark}><FileText size={23}/></span>{APP_NAME}</div>
+      <div className={s.brand}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</div>
       <div><span className={s.eyebrow}>Bảo mật tài khoản</span><h1>Đặt mật khẩu<br/>của riêng bạn.</h1><p>Tài khoản {user.username} đang dùng mật khẩu tạm do quản trị viên cấp. Đổi mật khẩu để bắt đầu làm việc.</p></div>
       <p className={s.muted}>Không ai khác, kể cả quản trị viên, biết mật khẩu mới của bạn.</p>
     </section>

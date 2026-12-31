@@ -2,7 +2,7 @@
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowRight, Eye, EyeOff, Check } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Check } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, type InternalUser } from "@/services/internal-api";
 import { InternalTheme, internalStyles as ui } from "./internal-theme";
@@ -25,7 +25,7 @@ export default function InternalLogin() {
   return <InternalTheme><div className={s.login}>
     <div style={{ position: "absolute", top: 16, right: 20 }}><ThemeToggle /></div>
     <section className={s.loginIntro}>
-      <div className={s.brand}><span className={s.brandMark}><FileText size={23}/></span>{APP_NAME}</div>
+      <div className={s.brand}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</div>
       <div><span className={s.eyebrow}>Không gian làm việc nội bộ</span><h1>Từ bản nháp đầu tiên,<br/>đến một thỏa thuận rõ ràng.</h1><p>Soạn hợp đồng theo mẫu, kiểm tra nội dung và cùng hoàn thiện từng điều khoản trong một không gian thống nhất.</p>
         <div style={{ display: "grid", gap: 16, marginTop: 32 }}>{["Thông tin tập trung, dễ tìm lại", "Soạn và xem trước trên cùng màn hình", "Phân quyền theo trách nhiệm"].map(text => <div key={text} style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 14 }}><Check size={18} color="var(--primary)"/>{text}</div>)}</div>
       </div><p className={s.muted}>Hệ thống quản lý hợp đồng dành cho nhân viên công ty.</p>

@@ -3,7 +3,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FileScan, FileText, Files, KeyRound, LifeBuoy, LogOut, UserRound } from "lucide-react";
+import { FileScan, Files, KeyRound, LifeBuoy, LogOut, UserRound } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import s from "@/components/internal/workspace.module.css";
 import { customerApi, type CustomerSession } from "@/services/customer-api";
@@ -26,8 +26,8 @@ export default function PortalHeader({ name: given, loadName = false, onLogout, 
   const nav = (href: string) => path.startsWith(href) ? s.navActive : s.navLink;
   async function logout() { try { await customerApi("/auth/logout", "POST"); } finally { if (onLogout) onLogout(); else router.replace("/portal/login"); } }
   return <header className={`${s.header} ${s.portalHeader}`}>
-    {!fullAccess ? <span className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark}><FileText size={18}/></span>{APP_NAME}</span>
-      : <><Link href="/portal/contracts" className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark}><FileText size={18}/></span>{APP_NAME}</Link>
+    {!fullAccess ? <span className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</span>
+      : <><Link href="/portal/contracts" className={s.brand} style={{ fontSize: 15 }}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</Link>
         <nav className={s.portalNav} aria-label="Cổng khách hàng"><Link href="/portal/contracts" className={nav("/portal/contracts")} aria-current={path.startsWith("/portal/contracts") ? "page" : undefined}><Files size={17}/>Hợp đồng của tôi</Link>
           <Link href="/portal/support" className={nav("/portal/support")} aria-current={path.startsWith("/portal/support") ? "page" : undefined}><LifeBuoy size={17}/>Hỗ trợ</Link>
           <Link href="/portal/scans" className={path.startsWith("/portal/scans") || path.startsWith("/portal/vault") ? s.navActive : s.navLink} aria-current={path.startsWith("/portal/scans") || path.startsWith("/portal/vault") ? "page" : undefined}><FileScan size={17}/>Tài liệu của tôi</Link></nav></>}

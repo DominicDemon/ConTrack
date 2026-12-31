@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText, ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
@@ -18,7 +18,7 @@ export default function CustomerLogin() {
     catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   return <div className={s.login}>
     <section className={s.loginIntro}>
-      <div className={s.brand}><span className={s.brandMark}><FileText size={23}/></span>{APP_NAME}</div>
+      <div className={s.brand}><span className={s.brandMark} aria-hidden="true"/>{APP_NAME}</div>
       <div><span className={s.eyebrow}>Cổng khách hàng</span><h1>Xem và phản hồi<br/>hợp đồng của bạn.</h1><p>Đọc đúng phiên bản nhân viên đã gửi, góp ý theo từng điều khoản rồi chọn đồng ý, yêu cầu sửa hoặc từ chối.</p></div>
       <p className={s.muted}>Sau khi bạn đồng ý hợp đồng lần đầu, thông tin đăng nhập được gửi qua email.</p>
     </section>

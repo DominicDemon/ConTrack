@@ -10,3 +10,7 @@ Rules:
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+## Code map
+
+`BAN-DO-CODE.md` maps every screen and button to its API, backend method, validation and tables. Read it first to find code. When a change touches something it names (a renamed or moved file or function, a button that calls another API, a new screen, API or table, a changed rule), update it in the same commit and run `node scripts/check-code-map.mjs --write`.

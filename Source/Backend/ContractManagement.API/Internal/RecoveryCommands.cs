@@ -9,13 +9,13 @@ namespace ContractManagement.API.Internal;
 
 /// <summary>
 /// Administrator commands for the company recovery key, run on a trusted machine, not by the web API:
-///   ApplicationMode=Internal: dotnet run --project ContractManagement.API -- generate-recovery-key &lt;folder&gt;
+///   dotnet run --project ContractManagement.API -- generate-recovery-key &lt;folder&gt;
 ///     makes recovery-public.pem (set FileEncryption:RecoveryPublicKeyPath to it) and recovery-private.pem
 ///     (keep it off the API server: a safe, a USB key in a locked drawer, or the company key vault).
-///   ApplicationMode=Internal: dotnet run --project ContractManagement.API -- recovery-grant &lt;recovery-private.pem&gt; &lt;employeeId&gt; [fileId]
+///   dotnet run --project ContractManagement.API -- recovery-grant &lt;recovery-private.pem&gt; &lt;employeeId&gt; [fileId]
 ///     lets the employee's current key open every file (or one file) kept with the recovery key, e.g. after the
 ///     employee lost their key and was issued a new one. Each grant is written to AUDIT_LOG.
-///   ApplicationMode=Internal: dotnet run --project ContractManagement.API -- encrypt-contract-files
+///   dotnet run --project ContractManagement.API -- encrypt-contract-files
 ///     encrypts the contract PDFs, draft Word copies and templates stored before encryption at rest (ContractFileCipher).
 /// </summary>
 public static class RecoveryCommands

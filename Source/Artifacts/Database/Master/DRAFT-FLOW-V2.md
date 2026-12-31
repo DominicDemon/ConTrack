@@ -1,7 +1,7 @@
 # Luồng nháp và khách xem — snapshot v2
 
 Web nhân viên: SystemAdmin, cổng 3001. Portal khách: Frontend, cổng 3000.
-API chạy ApplicationMode=Internal, sử dụng MasterDatabase. Không chạy script tạo lại DB.
+API sử dụng MasterDatabase. Không chạy script tạo lại DB.
 
 ## Dữ liệu và tương thích
 

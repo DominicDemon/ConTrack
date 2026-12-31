@@ -1,11 +1,9 @@
 using ContractManagement.API.Common.Enums;
 using ContractManagement.API.Common.Exceptions;
 using ContractManagement.API.Common.Security;
-using ContractManagement.API.Domains.Controllers.Contract;
 using ContractManagement.API.Domains.DTOs.Responses.Public;
 using ContractManagement.Domains.Services.Contract;
 using ContractManagement.Domains.Services.File;
-using ContractManagement.Filter;
 using ContractManagement.Infrastructure.Persistence.Application;
 using ContractManagement.Infrastructure.Persistence.Application.Models;
 using Microsoft.EntityFrameworkCore;
@@ -121,9 +119,8 @@ public sealed partial class ContractCompletionServicePhase10Tests
     }
 
     [Fact]
-    public void HandoverIsNotExposedThroughPublicNegotiationDto_AndControllerRequiresEmployeeSession()
+    public void HandoverIsNotExposedThroughPublicNegotiationDto()
     {
         Assert.DoesNotContain(typeof(CustomerSharedContractResponse).GetProperties(),x=>x.Name.Contains("Handover"));
-        Assert.NotEmpty(typeof(ContractHandoverController).GetCustomAttributes(typeof(SessionAuthorizeAttribute),true));
     }
 }

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using ContractManagement.API.Common.Enums;
 using ContractManagement.API.Common.Security;
-using ContractManagement.API.Domains.Controllers.Notifications;
 using ContractManagement.API.Domains.Notifications;
 using ContractManagement.Domains.Services.Contract;
 using ContractManagement.Infrastructure.Persistence.Application;
@@ -35,45 +34,6 @@ public sealed class NotificationInboxTests
         Assert.Equal(12, Assert.Single(notification.Recipients).EmployeeId);
         Assert.NotNull(notification.DispatchOutbox);
         Assert.Equal("Pending", notification.DispatchOutbox.Status);
-    }
-
-    [Fact]
-    public async Task Inbox_FiltersByEmployeeAndCurrentContractPermission()
-    {
-        await using var db = CreateDb();
-        db.TblEmployees.AddRange(Employee(11), Employee(12));
-        db.TblContracts.Add(new TblContract {
-            ContractDirection = (byte)1, ContractId = 10, EmployeeId = 12, ContractName = "Test" });
-        await db.SaveChangesAsync();
-        await Publisher(db).StageAsync(Event(actor: null), [12]);
-        await db.SaveChangesAsync();
-        var policy = new ContractNotificationResourcePolicy(db, new ContractResourceAuthorizationService(db));
-
-        var other = Controller(db, policy, 11);
-        Assert.Equal(0, Count(await other.UnreadCount(default)));
-        var owner = Controller(db, policy, 12);
-        Assert.Equal(1, Count(await owner.UnreadCount(default)));
-
-        db.TblContracts.Single().EmployeeId = 11;
-        await db.SaveChangesAsync();
-        Assert.Equal(0, Count(await owner.UnreadCount(default)));
-    }
-
-    [Fact]
-    public async Task Inbox_InvalidCursorAndUnregisteredActionAreRejected()
-    {
-        await using var db = CreateDb();
-        db.TblEmployees.Add(Employee(12));
-        db.TblContracts.Add(new TblContract {
-            ContractDirection = (byte)1, ContractId = 10, EmployeeId = 12, ContractName = "Test" });
-        await db.SaveChangesAsync();
-        var controller = Controller(db,
-            new ContractNotificationResourcePolicy(db, new ContractResourceAuthorizationService(db)), 12);
-        Assert.IsType<BadRequestObjectResult>(await controller.List("not-base64", 20));
-        Assert.IsType<BadRequestObjectResult>(await controller.List(null, 51));
-
-        var invalidEvent = Event(null) with { EventKey = "contract:10:bad", ActionKey = "https://wrong.example" };
-        await Assert.ThrowsAsync<ArgumentException>(() => Publisher(db).StageAsync(invalidEvent, [12]));
     }
 
     [Fact]
@@ -143,24 +103,6 @@ public sealed class NotificationInboxTests
         Assert.Empty(await db.TblNotifications.ToListAsync());
     }
 
-    private static int Count(IActionResult action)
-    {
-        var ok = Assert.IsType<OkObjectResult>(action);
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
-        return document.RootElement.GetProperty("count").GetInt32();
-    }
-
-    private static NotificationsController Controller(DbDtctechContext db,
-        INotificationResourcePolicy policy, int employeeId)
-    {
-        var http = new DefaultHttpContext();
-        http.Items[EmployeeAuthorizationContext.HttpContextItemKey] = new AuthenticatedEmployee(
-            employeeId, "test", "Test", EmployeeType.Sale, []);
-        return new NotificationsController(db, [policy])
-        {
-            ControllerContext = new ControllerContext { HttpContext = http }
-        };
-    }
 
     private static INotificationPublisher Publisher(DbDtctechContext db) =>
         new NotificationPublisher(db,

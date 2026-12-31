@@ -123,8 +123,18 @@ public static class ScanEndpoints
     private static void MapSignedEvidence(RouteGroupBuilder routes)
     {
         routes
-            .MapGet("/contract-documents", async (SignedEvidenceService service, CancellationToken ct) =>
-                Results.Ok(await service.ListContractsAsync(ct))
+            .MapGet(
+                "/contract-documents",
+                async (
+                    string? search,
+                    string? step,
+                    string? partyType,
+                    int? page,
+                    string? sort,
+                    bool? desc,
+                    SignedEvidenceService service,
+                    CancellationToken ct
+                ) => Results.Ok(await service.PageContractsAsync(new(search, step, partyType, page ?? 1, sort, desc == true), ct))
             )
             .Need(SigningPermissions.View);
 

@@ -101,7 +101,14 @@ export default function PortalHeader({
             className={s.muted}
             title="Thông tin tài khoản"
             aria-label="Thông tin tài khoản"
-            style={{ display: "flex", alignItems: "center", gap: 6 }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              minWidth: 36,
+              minHeight: 36,
+            }}
           >
             <UserRound size={18} />
             <span className={s.portalName}>{name}</span>

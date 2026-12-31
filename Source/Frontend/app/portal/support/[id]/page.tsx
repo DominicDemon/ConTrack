@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
+import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRightLeft, CheckCircle2, Loader2 } from "lucide-react";
@@ -47,12 +48,8 @@ export default function CustomerSupportTicketDetailPage({ params }: { params: Pr
 
   useEffect(() => onNotificationRefresh(() => void loadDetail(true)), [loadDetail]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      void loadDetail(true);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [loadDetail]);
+  const refreshDetail = useCallback(() => void loadDetail(true), [loadDetail]);
+  useVisiblePolling(refreshDetail, 2500);
 
   if (loading || !ticket)
     return (

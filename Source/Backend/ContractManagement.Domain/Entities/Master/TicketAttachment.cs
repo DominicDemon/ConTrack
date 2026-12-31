@@ -1,13 +1,13 @@
 namespace ContractManagement.Domain.Entities.Master;
 
-/// <summary>TICKET_ATTACHMENTS: the picture sent with a ticket message. Large images are only named here; their bytes are in the ticket store file.</summary>
+/// <summary>TICKET_ATTACHMENTS: one picture sent with a ticket message.</summary>
 public class TicketAttachment
 {
     public long TicketAttachmentId { get; set; }
 
     public long? TicketMessageId { get; set; }
 
-    /// <summary>The link, or the file name when the image itself is too long for the column.</summary>
+    /// <summary>Its key in the file store ("support-images/…"). Rows of older tickets have only the file name here; those bytes are in the ticket store file.</summary>
     public string? FileName1 { get; set; }
 
     public string? FileName2 { get; set; }

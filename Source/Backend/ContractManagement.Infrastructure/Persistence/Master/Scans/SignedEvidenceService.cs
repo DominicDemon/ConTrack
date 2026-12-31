@@ -1,11 +1,13 @@
 using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal.Scans;
 using Microsoft.EntityFrameworkCore;
+using PaperCopyPolicy = ContractManagement.Domain.Internal.PaperCopyPolicy;
 
 namespace ContractManagement.Infrastructure.Persistence.Master.Scans;
 
@@ -94,25 +96,17 @@ public sealed class SignedEvidenceService(
     /// already have one, whatever its state. Drafts, contracts still negotiated and contracts signed online are left out:
     /// there is nothing to upload for them. Any contract can still be opened from its own page.
     /// </summary>
-    public async Task<IReadOnlyList<ContractListItemDto>> ListContractsAsync(CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<ContractListItemDto>> ListContractsAsync(CancellationToken cancellationToken)
     {
         // A business signs on paper (the party type is read from the content snapshot, as the other contract screens
         // filter it). A person signs by OTP, then files the printed copy with the red seal: once both parties signed,
         // the contract waits here too until Hành chính accepts that copy.
-        var business = ContractManagement.Domain.Internal.InternalDraftPolicy.PartyTypeMarker(
-            ContractManagement.Domain.Internal.InternalDraftPolicy.Business
-        )!;
+        var business = db.SnapshotsOfParty(ContractManagement.Domain.Internal.InternalDraftPolicy.Business);
         var contracts = await Contracts()
             .Where(row =>
                 (
                     row.Status == (int)ContractDocumentStatus.PendingSignature
-                    && db.ContractDynamicValues.Any(value =>
-                        value.ContractDocumentId == row.DocumentId
-                        && value.ContractVersionId == row.CurrentVersionId
-                        && value.FieldKey == InternalRepository.SnapshotKey
-                        && value.FieldValue != null
-                        && value.FieldValue.Contains(business)
-                    )
+                    && business.Any(value => value.ContractDocumentId == row.DocumentId && value.ContractVersionId == row.CurrentVersionId)
                 )
                 || (
                     row.Status == (int)ContractDocumentStatus.Signed
@@ -133,21 +127,32 @@ public sealed class SignedEvidenceService(
                 ).Any()
             )
             .OrderByDescending(row => row.DocumentId)
-            .Take(200)
             .ToListAsync(cancellationToken);
         var ids = contracts.Select(row => row.DocumentId).ToList();
         var versionIds = contracts.Select(row => row.CurrentVersionId).OfType<long>().ToList();
         var versions = await db
             .ContractVersions.AsNoTracking()
             .Where(version => versionIds.Contains(version.ContractVersionId))
+            .Select(version => new
+            {
+                version.ContractVersionId,
+                version.ContractVersionTotalamount,
+                version.ContractVersionVersionNo,
+            })
             .ToDictionaryAsync(version => version.ContractVersionId, cancellationToken);
-        var online = await SignedOnlineVersionsAsync(versionIds, cancellationToken);
-        var fullyOnline = new HashSet<long>();
-        foreach (var versionId in online)
-        {
-            if (await SignedFullyOnlineAsync(versionId, cancellationToken))
-                fullyOnline.Add(versionId);
-        }
+        var signatures = await db
+            .ContractElectronicSignatures.AsNoTracking()
+            .Where(signature => versionIds.Contains(signature.ContractVersionId))
+            .GroupBy(signature => signature.ContractVersionId)
+            .Select(group => new
+            {
+                Version = group.Key,
+                Total = group.Count(),
+                Signed = group.Count(signature => signature.ContractElectronicStatus == (int)ElectronicSignatureStatus.Signed),
+            })
+            .ToListAsync(cancellationToken);
+        var online = signatures.Where(row => row.Signed > 0).Select(row => row.Version).ToHashSet();
+        var fullyOnline = signatures.Where(row => row.Signed > 0 && row.Signed == row.Total).Select(row => row.Version).ToHashSet();
         var latest = (await EvidenceRows(documentIds: ids).ToListAsync(cancellationToken))
             .Where(row => row.Evidence.ContractSignedEvidenceStatus != (int)SignedEvidenceStatus.Superseded)
             .GroupBy(row => row.DocumentId)
@@ -160,22 +165,14 @@ public sealed class SignedEvidenceService(
                     ).ToString()
             );
 
+        var currentVersions = contracts.ToDictionary(row => row.DocumentId, row => row.CurrentVersionId);
         var businessIds = (
-            await db
-                .ContractDynamicValues.AsNoTracking()
-                .Where(value =>
-                    ids.Contains(value.ContractDocumentId)
-                    && versionIds.Contains(value.ContractVersionId)
-                    && value.FieldKey == InternalRepository.SnapshotKey
-                    && value.FieldValue != null
-                    && value.FieldValue.Contains(business)
-                )
+            await business
+                .Where(value => ids.Contains(value.ContractDocumentId) && versionIds.Contains(value.ContractVersionId))
                 .Select(value => new { value.ContractDocumentId, value.ContractVersionId })
                 .ToListAsync(cancellationToken)
         )
-            .Where(value =>
-                contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId)
-            )
+            .Where(value => currentVersions[value.ContractDocumentId] == value.ContractVersionId)
             .Select(value => value.ContractDocumentId)
             .ToHashSet();
 
@@ -208,6 +205,54 @@ public sealed class SignedEvidenceService(
                 };
             })
             .ToList();
+    }
+
+    /// <summary>One page of the paper-signing queue, with how many contracts each of its filters holds.</summary>
+    public async Task<ListPage<ContractListItemDto>> PageContractsAsync(PaperContractQuery query, CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var all = (await ListContractsAsync(cancellationToken))
+            .Where(item => string.IsNullOrEmpty(query.PartyType) || item.PartyType == query.PartyType)
+            .ToList();
+        bool Awaited(ContractListItemDto item) =>
+            item.PaperCopies is { Sent: > 0 } copies && PaperCopyPolicy.Outstanding(copies.ExpectedReturn, copies.Returned, copies.Items);
+        bool Overdue(ContractListItemDto item) =>
+            item.PaperCopies is { } copies
+            && PaperCopyPolicy.DaysLeft(
+                copies.Sent,
+                copies.SentDate,
+                copies.ReturnDays,
+                copies.ExpectedReturn,
+                copies.Returned,
+                copies.Items,
+                today
+            ) < 0;
+        var filters = new Dictionary<string, Func<ContractListItemDto, bool>>
+        {
+            ["todo"] = item => item.Step is "review" or "resend" or "upload",
+            ["review"] = item => item.Step == "review",
+            ["upload"] = item => item.Step is "upload" or "resend",
+            ["accepted"] = item => item.Step == "accepted",
+            ["copies"] = Awaited,
+            ["overdue"] = Overdue,
+            ["all"] = _ => true,
+        };
+        var chosen = filters.GetValueOrDefault(query.Step ?? "all") ?? throw new ArgumentException("Bộ lọc không hợp lệ.");
+        var found = ListPaging.Search<ContractListItemDto>(query.Search, item => [item.DocumentCode, item.DocumentName, item.CustomerName]);
+        var (items, total, page) = ListPaging.Cut(
+            all.Where(item => chosen(item) && found(item)),
+            query,
+            query.Sort switch
+            {
+                "code" => item => item.DocumentCode,
+                "name" => item => item.DocumentName,
+                "customer" => item => item.CustomerName,
+                "amount" => item => item.TotalAmount,
+                // Work first: copies to check, then to send again, then contracts waiting for a copy.
+                _ => item => Array.IndexOf(ContractListItemDto.Steps, item.Step),
+            }
+        );
+        return new(items, total, page, ListPaging.PageSize, filters.ToDictionary(f => f.Key, f => all.Count(f.Value)));
     }
 
     public async Task<IReadOnlyList<ContractListItemDto>> ListContractsForCustomerAsync(

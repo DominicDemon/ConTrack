@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
@@ -954,7 +955,14 @@ public sealed class InternalRepository(
             .Select(e => new EmployeeOption(e.EmployeeId, e.EmployeeDisplayName))
             .ToListAsync(ct);
 
-    public async Task<List<DraftSummary>> Drafts(long? owner, string? search, int? status, CancellationToken ct, string? partyType = null)
+    public async Task<List<DraftSummary>> Drafts(
+        long? owner,
+        string? search,
+        int? status,
+        CancellationToken ct,
+        string? partyType = null,
+        int? documentType = null
+    )
     {
         var party = InternalDraftPolicy.PartyTypeMarker(partyType);
         var query =
@@ -964,6 +972,7 @@ public sealed class InternalRepository(
             join v in db.ContractDynamicValues on d.ContractDocumentId equals v.ContractDocumentId
             where
                 d.ContractDocumentType != QuotationDocumentService.DocumentType
+                && (!documentType.HasValue || d.ContractDocumentType == documentType)
                 && (!status.HasValue || d.ContractDocumentStatus == status)
                 && d.TenantId == null
                 && v.FieldKey == SnapshotKey
@@ -1019,50 +1028,131 @@ public sealed class InternalRepository(
             .ToList();
     }
 
-    /// <summary>Documents whose current version's snapshot is of the given party type (all when party is null).</summary>
-    private IQueryable<ContractDocument> OfParty(string? party) =>
-        party == null
-            ? db.ContractDocuments.AsNoTracking()
-            : db
-                .ContractDocuments.AsNoTracking()
-                .Where(d =>
-                    db.ContractDynamicValues.Any(v =>
-                        v.ContractDocumentId == d.ContractDocumentId
-                        && v.ContractVersionId == d.ContractDocumentCurrentVersionId
-                        && v.FieldKey == SnapshotKey
-                        && v.FieldValue.Contains(party)
-                    )
-                );
+    /// <summary>Documents whose current version's snapshot is of the given party type (all when party is empty).</summary>
+    private IQueryable<ContractDocument> OfParty(string? partyType)
+    {
+        var documents = db.ContractDocuments.AsNoTracking();
+        if (string.IsNullOrWhiteSpace(partyType))
+            return documents;
+        var snapshots = db.SnapshotsOfParty(partyType);
+        return documents.Where(d =>
+            snapshots.Any(v => v.ContractDocumentId == d.ContractDocumentId && v.ContractVersionId == d.ContractDocumentCurrentVersionId)
+        );
+    }
 
-    public async Task<List<SigningMonitorEntry>> SigningMonitor(string? search, int? status, CancellationToken ct, string? partyType = null)
+    /// <summary>One page of the contracts being signed. Every match is read in short form to count, filter and sort; the rest only for the page.</summary>
+    public async Task<ListPage<SigningMonitorEntry>> SigningMonitor(SigningMonitorQuery query, CancellationToken ct)
+    {
+        var signing = (
+            await db
+                .ContractElectronicSignatures.AsNoTracking()
+                .GroupBy(s => new { s.ContractDocumentId, s.ContractVersionId })
+                .Select(g => new
+                {
+                    g.Key,
+                    Count = g.Count(),
+                    Signed = g.Count(s => s.ContractElectronicStatus == 1),
+                    Last = g.Max(s => s.ContractElectronicSignedat),
+                })
+                .ToListAsync(ct)
+        ).ToDictionary(x => (x.Key.ContractDocumentId, (long?)x.Key.ContractVersionId));
+        var found = (
+            await (
+                from d in OfParty(query.PartyType)
+                join e in db.Employees.AsNoTracking() on d.EmployeeId equals e.EmployeeId
+                join c in db.Customers.AsNoTracking() on d.CustomerId equals (long?)c.CustomerId
+                where d.TenantId == null && d.ContractDocumentType != QuotationDocumentService.DocumentType
+                orderby d.UpdatedDate ?? d.CreatedDate descending
+                select new
+                {
+                    Id = d.ContractDocumentId,
+                    Code = d.ContractDocumentCode,
+                    Name = d.ContractDocumentName,
+                    Customer = c.CustomerDisplayName,
+                    Status = d.ContractDocumentStatus,
+                    Version = d.ContractDocumentCurrentVersionId,
+                    Updated = d.UpdatedDate ?? d.CreatedDate,
+                }
+            ).ToListAsync(ct)
+        ).ConvertAll(d =>
+        {
+            var s = signing.GetValueOrDefault((d.Id, d.Version));
+            return new
+            {
+                d.Id,
+                d.Code,
+                d.Name,
+                d.Customer,
+                d.Status,
+                Count = s?.Count ?? 0,
+                Signed = s?.Signed ?? 0,
+                Updated = s?.Last ?? d.Updated,
+            };
+        });
+        // Should have signature data and has none, unless the contract is signed on paper.
+        var noData = found.Where(x => x.Status is 3 or 4 or 5 && x.Count == 0).Select(x => x.Id).ToList();
+        var untracked = noData.Except(await SignedOnPaper(noData, ct)).ToHashSet();
+        var counts = new Dictionary<string, int>
+        {
+            ["all"] = found.Count,
+            ["waiting"] = found.Count(x => x.Status == 3),
+            ["signed"] = found.Count(x => x.Signed > 0),
+            ["untracked"] = untracked.Count,
+        };
+        var matches = found.Where(ListPaging.Search(found, query.Search, x => [x.Code, x.Name, x.Customer]));
+        var (keys, total, page) = ListPaging.Cut(
+            matches.Where(x =>
+                query.Step switch
+                {
+                    "waiting" => x.Status == 3,
+                    "signed" => x.Signed > 0,
+                    "untracked" => untracked.Contains(x.Id),
+                    _ => true,
+                }
+            ),
+            query,
+            query.Sort switch
+            {
+                "name" => x => x.Name,
+                "customer" => x => x.Customer,
+                "progress" => x => x.Count == 0 ? -1d : (double)x.Signed / x.Count,
+                "status" => x => x.Status,
+                "updated" => x => x.Updated,
+                _ => null,
+            }
+        );
+        var order = keys.ConvertAll(x => x.Id);
+        var rows = await SigningEntries(order, ct);
+        return new(rows.OrderBy(r => order.IndexOf(r.Id)).ToList(), total, page, ListPaging.PageSize, counts);
+    }
+
+    /// <summary>Of these contracts, the ones a business signs on paper (their current version's snapshot says so).</summary>
+    private async Task<HashSet<long>> SignedOnPaper(IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+            return [];
+        return (
+            await OfParty(InternalDraftPolicy.Business)
+                .Where(d => ids.Contains(d.ContractDocumentId))
+                .Select(d => d.ContractDocumentId)
+                .ToListAsync(ct)
+        ).ToHashSet();
+    }
+
+    private async Task<List<SigningMonitorEntry>> SigningEntries(List<long> page, CancellationToken ct)
     {
         var docs = await (
-            from d in OfParty(InternalDraftPolicy.PartyTypeMarker(partyType))
+            from d in db.ContractDocuments.AsNoTracking()
             join e in db.Employees.AsNoTracking() on d.EmployeeId equals e.EmployeeId
             join c in db.Customers.AsNoTracking() on d.CustomerId equals (long?)c.CustomerId
-            where
-                d.TenantId == null
-                && d.ContractDocumentType != QuotationDocumentService.DocumentType
-                && (!status.HasValue || d.ContractDocumentStatus == status)
-                && (
-                    search == null
-                    || d.ContractDocumentName.Contains(search)
-                    || (
-                        d.ContractDocumentCode != null
-                        && d.ContractDocumentCode.Replace("Đ", "D").Replace("đ", "d").Contains(ContractCodeText.Plain(search))
-                    )
-                    || c.CustomerDisplayName.Contains(search)
-                )
-            orderby d.UpdatedDate ?? d.CreatedDate descending
+            where page.Contains(d.ContractDocumentId)
             select new
             {
                 d,
                 e.EmployeeDisplayName,
                 c.CustomerDisplayName,
             }
-        )
-            .Take(200)
-            .ToListAsync(ct);
+        ).ToListAsync(ct);
         var ids = docs.Select(x => x.d.ContractDocumentId).ToArray();
         var versionIds = docs.Where(x => x.d.ContractDocumentCurrentVersionId.HasValue)
             .Select(x => x.d.ContractDocumentCurrentVersionId!.Value)
@@ -1102,22 +1192,7 @@ public sealed class InternalRepository(
                 Status = g.OrderByDescending(x => x.ContractReviewRequestId).Select(x => x.ContractReviewRequestStatus).FirstOrDefault(),
             })
             .ToDictionaryAsync(x => x.Id, ct);
-        var business = InternalDraftPolicy.PartyTypeMarker(InternalDraftPolicy.Business)!;
-        var paper = (
-            await db
-                .ContractDynamicValues.AsNoTracking()
-                .Where(v =>
-                    ids.Contains(v.ContractDocumentId)
-                    && versionIds.Contains(v.ContractVersionId)
-                    && v.FieldKey == SnapshotKey
-                    && v.FieldValue.Contains(business)
-                )
-                .Select(v => new { v.ContractDocumentId, v.ContractVersionId })
-                .ToListAsync(ct)
-        )
-            .Where(v => currentVersions.GetValueOrDefault(v.ContractDocumentId) == v.ContractVersionId)
-            .Select(v => v.ContractDocumentId)
-            .ToHashSet();
+        var paper = await SignedOnPaper(ids, ct);
         return docs.Select(x =>
             {
                 ContractVersion? version = null;

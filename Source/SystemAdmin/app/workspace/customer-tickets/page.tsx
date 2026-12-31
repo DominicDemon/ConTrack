@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Headset } from "lucide-react";
 
@@ -16,27 +16,7 @@ function CustomerTickets() {
   const router = useRouter();
   const allowed = isTicketDirector(useInternalUser().permissions);
   const section = useSearchParams().get("tab");
-  const [tickets, setTickets] = useState<TicketDto[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const [deleting, setDeleting] = useState<TicketDto | null>(null);
-
-  const load = useCallback(async () => {
-    if (!allowed) return;
-    setBusy(true);
-    try {
-      setTickets(await directorTicketApi.getAll());
-      setError("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tải được danh sách yêu cầu.");
-    } finally {
-      setBusy(false);
-    }
-  }, [allowed]);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the list once, like the other lists
-    void load();
-  }, [load]);
+  const [deleting, setDeleting] = useState<{ ticket: TicketDto; refresh: () => void } | null>(null);
 
   // Opened from "Phân công xử lý" or "Xử lý & Báo khách hàng" in the menu: the chosen ticket goes straight there.
   const task = section === "assign" || section === "resolve" ? section : null;
@@ -65,17 +45,14 @@ function CustomerTickets() {
       </div>
       <TicketList
         everyDepartment
-        tickets={tickets}
-        busy={busy}
-        error={error}
-        onRefresh={() => void load()}
-        onDelete={setDeleting}
+        load={directorTicketApi.page}
+        onDelete={(ticket, refresh) => setDeleting({ ticket, refresh })}
         onOpen={(id) => router.push(task ? ticketTaskHref(id, task) : `${CUSTOMER_TICKETS_PATH}/${id}`)}
       />
       <DeleteTicketDialog
-        ticket={deleting}
+        ticket={deleting?.ticket ?? null}
         onClose={() => setDeleting(null)}
-        onDeleted={(gone) => setTickets((all) => all.filter((t) => t.ticketSupportId !== gone.ticketSupportId))}
+        onDeleted={() => deleting?.refresh()}
       />
     </div>
   );

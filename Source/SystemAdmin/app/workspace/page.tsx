@@ -13,7 +13,7 @@ import {
   Stamp,
 } from "lucide-react";
 import { dateTime, internalApi } from "@/services/internal-api";
-import { directorTicketApi, ticketApi, TicketStatus, type TicketDto } from "@/services/internal-ticket-api";
+import { directorTicketApi, ticketApi, TicketStatus } from "@/services/internal-ticket-api";
 import { stages } from "@/components/internal/progress-list";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
@@ -39,7 +39,7 @@ type Work = {
   recent: RecentContract[];
   expiring: number | null;
   companySigning: number | null;
-  tickets: TicketDto[] | null;
+  tickets: Record<string, number> | null;
 };
 
 const BLUE = "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400";
@@ -72,7 +72,7 @@ export default function WorkspaceHome() {
         : null,
       contracts ? internalApi<unknown[]>("/contracts/expiring") : null,
       signs ? internalApi<unknown[]>("/company-signing/queue") : null,
-      tickets ? (director ? directorTicketApi.getAll() : ticketApi.getAll()) : null,
+      tickets ? (director ? directorTicketApi.page() : ticketApi.page()) : null,
     ]).then(([progress, expiring, queue, list]) => {
       if (!active) return;
       if (progress.status === "rejected") setError((progress.reason as Error).message);
@@ -81,7 +81,7 @@ export default function WorkspaceHome() {
         recent: progress.status === "fulfilled" && progress.value ? progress.value.items : [],
         expiring: expiring.status === "fulfilled" && expiring.value ? expiring.value.length : null,
         companySigning: queue.status === "fulfilled" && queue.value ? queue.value.length : null,
-        tickets: list.status === "fulfilled" ? list.value : null,
+        tickets: list.status === "fulfilled" && list.value ? list.value.counts : null,
       });
     });
     return () => {
@@ -104,7 +104,7 @@ export default function WorkspaceHome() {
     href: "/workspace/contracts/expiring",
   };
   const open = (...of: TicketStatus[]) =>
-    work?.tickets ? work.tickets.filter((t) => of.includes(t.ticketStatus)).length : "—";
+    work?.tickets ? of.reduce((sum, status) => sum + (work.tickets?.[status] ?? 0), 0) : "—";
   const waitingTickets: SummaryCardItem = {
     title: "Yêu cầu hỗ trợ chưa xong",
     value: open(TicketStatus.Open, TicketStatus.InProgress, TicketStatus.PendingHeadApproval),

@@ -537,6 +537,11 @@ public static class CustomerPortalEndpoints
                 ? Results.Ok(t)
                 : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ.")
         );
+        api.MapGet(
+            "/support/tickets/{id:int}/images/{imageId:long}",
+            async (int id, long imageId, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+                await InternalHost.TicketImage(await s.GetByIdForCustomerAsync(id, 0, "", TicketId(Current(c).Id), ct), imageId, c, s, ct)
+        );
         api.MapPost(
             "/support/tickets",
             async (CreateSupportTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>

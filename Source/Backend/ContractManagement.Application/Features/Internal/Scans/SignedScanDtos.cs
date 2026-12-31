@@ -1,3 +1,4 @@
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Domain.Internal.Scans;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
@@ -18,6 +19,17 @@ public sealed record ScanKeywordStateDto(
     IReadOnlyList<StoredScanKeywordDto> Items
 );
 
+/// <param name="Step">todo, review, upload, accepted, copies (sent and not all back), overdue or all.</param>
+/// <param name="PartyType">PERSON or BUSINESS; null for both.</param>
+public sealed record PaperContractQuery(
+    string? Search = null,
+    string? Step = null,
+    string? PartyType = null,
+    int Page = 1,
+    string? Sort = null,
+    bool Desc = false
+) : ListQuery(Search, Page, Sort, Desc);
+
 /// <summary>A row of the contract list.</summary>
 public sealed record ContractListItemDto(
     long DocumentId,
@@ -32,6 +44,19 @@ public sealed record ContractListItemDto(
     PaperCopiesDto? PaperCopies = null
 )
 {
+    public static readonly string[] Steps = ["review", "resend", "upload", "accepted", "other"];
+
+    /// <summary>Where the contract stands in paper signing: its copy waits to be checked, to be sent again, to be sent, or is accepted.</summary>
+    public string Step =>
+        PaperEvidenceStatus switch
+        {
+            "PendingReview" => "review",
+            "Accepted" => "accepted",
+            "Rejected" => "resend",
+            // Signed by OTP, a person's contract still owes its copy with the red seal.
+            _ => ContractStatus == "PendingSignature" || (SignedOnline && ContractStatus == "Signed") ? "upload" : "other",
+        };
+
     /// <summary>BUSINESS (signs on paper) or PERSON (signs by OTP; listed once its stamped copy is filed).</summary>
     public string PartyType { get; init; } = ContractManagement.Domain.Internal.InternalDraftPolicy.Business;
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
+using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
 using ContractManagement.Infrastructure.Persistence.Master;
@@ -32,6 +33,7 @@ public sealed partial class SupportTicketService : ISupportTicketService
     private readonly IEmailTransport _emailTransport;
     private readonly IConfiguration _configuration;
     private readonly ILogger<SupportTicketService> _logger;
+    private readonly IFileStore _files;
     private readonly string _storeFilePath;
 
     public SupportTicketService(
@@ -39,12 +41,14 @@ public sealed partial class SupportTicketService : ISupportTicketService
         IEmailTransport emailTransport,
         IOptions<PrivateFileStorageOptions> storageOptions,
         IConfiguration configuration,
+        IFileStore files,
         ILogger<SupportTicketService> logger
     )
     {
         _scopeFactory = scopeFactory;
         _emailTransport = emailTransport;
         _configuration = configuration;
+        _files = files;
         _logger = logger;
 
         var rootPath = storageOptions.Value.RootPath;

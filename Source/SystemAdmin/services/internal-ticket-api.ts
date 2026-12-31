@@ -1,3 +1,4 @@
+import type { ServerPage } from "@/components/internal/server-list";
 import { internalApi } from "./internal-api";
 import type {
   DepartmentStaffDto,
@@ -11,23 +12,18 @@ import type {
 // Unlike main's version there is no mock fallback: a failed request is shown to the user instead of sample data.
 export * from "./ticket-api";
 
-const query = (params?: Record<string, string | undefined>) => {
-  const search = new URLSearchParams(
-    Object.entries(params ?? {}).filter((entry): entry is [string, string] => !!entry[1]),
-  );
-  return search.size ? `?${search}` : "";
-};
+/** Without messages and images: the detail has them. `counts`: tickets of each status, whatever the filters. */
+export type TicketPage = ServerPage<TicketDto> & { departments: string[] };
 
-/** Ban Giám Đốc (ticket.oversee): every ticket customers sent, read only, and deleting one. The list has no messages or images. */
+/** Ban Giám Đốc (ticket.oversee): every ticket customers sent, read only, and deleting one. */
 export const directorTicketApi = {
-  getAll: () => internalApi<TicketDto[]>("/director/tickets"),
+  page: (query = "page=1") => internalApi<TicketPage>(`/director/tickets?${query}`),
   getById: (id: number) => internalApi<TicketDto>(`/director/tickets/${id}`),
   remove: (id: number) => internalApi<void>(`/director/tickets/${id}/delete`, "POST"),
 };
 
 export const ticketApi = {
-  getAll: (params?: { status?: string; priority?: string; department?: string; keyword?: string }) =>
-    internalApi<TicketDto[]>(`/tickets${query(params)}`),
+  page: (query = "page=1") => internalApi<TicketPage>(`/tickets?${query}`),
   getById: (id: number) => internalApi<TicketDto>(`/tickets/${id}`),
   updateStatus: async (id: number, payload: UpdateTicketStatusRequestDto) => {
     await internalApi<TicketDto>(`/tickets/${id}/status`, "PATCH", payload);

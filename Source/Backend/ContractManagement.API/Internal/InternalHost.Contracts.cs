@@ -198,6 +198,7 @@ public static partial class InternalHost
                 string? ownerId,
                 int? status,
                 string? partyType,
+                int? documentType,
                 HttpContext c,
                 IInternalRepository r,
                 CancellationToken ct
@@ -213,7 +214,9 @@ public static partial class InternalHost
                         throw new ArgumentException("Nhân viên không hợp lệ.");
                     owner = parsed;
                 }
-                return Results.Ok(await r.Drafts(owner, search, status, ct, partyType));
+                return Results.Ok(
+                    await r.Drafts(owner, string.IsNullOrWhiteSpace(search) ? null : search.Trim(), status, ct, partyType, documentType)
+                );
             }
         );
         secured.MapGet("/contract-drafts/{id:long}", async (long id, HttpContext c, InternalDraftService s, CancellationToken ct) =>

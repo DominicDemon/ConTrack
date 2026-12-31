@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:image/image.dart' as img;
 
+import '../../config/app_config.dart';
 import '../../models/support/ticket_dto.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../services/scans/internal_api_client.dart';
@@ -52,7 +52,7 @@ String _message(Object e) => e is CustomerScanException
     ? e.message
     : 'Không kết nối được máy chủ.';
 
-/// An attached image: a data URL as sent from the portal or the app, or a link on the server.
+/// An attached image: its address on the server; a data URL when just chosen on the phone, or sent long ago.
 ImageProvider? _imageOf(String url) {
   if (url.startsWith('data:')) {
     try {
@@ -61,11 +61,14 @@ ImageProvider? _imageOf(String url) {
       return null;
     }
   }
-  if (url.startsWith('http')) return NetworkImage(url);
-  final api = Uri.tryParse(dotenv.maybeGet('API_BASE_URL') ?? '');
-  return api == null || !api.hasAuthority
-      ? null
-      : NetworkImage(api.replace(path: url, query: null).toString());
+  // A picture of a ticket is opened with the session of whoever reads it, like the ticket itself.
+  if (!url.startsWith('/api/')) return null;
+  return NetworkImage(
+    '${AppConfig.internalApiBaseUrl}$url',
+    headers: url.startsWith('/api/customer/')
+        ? CustomerScanApi.instance.imageHeaders
+        : InternalApiClient.instance.imageHeaders,
+  );
 }
 
 /// Shrinks a photo as the portal does (at most 1600 px, JPEG) before it goes into the request.

@@ -47,7 +47,7 @@ export function GeneralSection({
   typeFilter,
   setTypeFilter,
   pickingParent,
-  contracts,
+  parentPicker,
   attachTo,
   canManageTemplates,
   wordInfo,
@@ -74,7 +74,12 @@ export function GeneralSection({
   setTypeFilter: (type: string) => void;
   /** A new document that is not a contract yet has to choose the signed contract it belongs to. */
   pickingParent: boolean;
-  contracts: DraftSummary[] | null;
+  parentPicker: {
+    contracts: DraftSummary[] | null;
+    error: string;
+    search: string;
+    setSearch: (text: string) => void;
+  };
   attachTo: (contractId: string, templateId: string) => void;
   canManageTemplates: boolean;
   wordInfo: string;
@@ -177,21 +182,35 @@ export function GeneralSection({
             const parentTemplateId = template.parentTemplateId ? String(template.parentTemplateId) : "";
             // Contracts made from this template's own contract template come first.
             const own = (c: DraftSummary) => (String(c.templateId) === parentTemplateId ? 0 : 1);
+            const { contracts, error, search, setSearch } = parentPicker;
             const options = [...(contracts ?? [])].sort((a, b) => own(a) - own(b));
             return (
               <Field label="Thuộc hợp đồng">
+                <input
+                  type="search"
+                  aria-label="Tìm hợp đồng đã ký"
+                  className={ui.field}
+                  placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
                 <select
+                  aria-label="Hợp đồng đã ký"
                   className={ui.field}
                   value=""
                   disabled={!contracts || options.length === 0}
                   onChange={(e) => attachTo(e.target.value, String(template.id))}
                 >
                   <option value="">
-                    {!contracts
-                      ? "Đang tải hợp đồng…"
-                      : options.length
-                        ? "Chọn hợp đồng để lấy khách hàng…"
-                        : "Chưa có hợp đồng đã ký"}
+                    {error
+                      ? "Không tải được danh sách hợp đồng"
+                      : !contracts
+                        ? "Đang tải hợp đồng…"
+                        : options.length
+                          ? "Chọn hợp đồng để lấy khách hàng…"
+                          : search
+                            ? "Không tìm thấy hợp đồng đã ký phù hợp"
+                            : "Chưa có hợp đồng đã ký"}
                   </option>
                   {options.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -199,6 +218,11 @@ export function GeneralSection({
                     </option>
                   ))}
                 </select>
+                {error && (
+                  <span role="alert" className="text-sm font-normal text-destructive">
+                    {error}
+                  </span>
+                )}
                 <span className={s.muted} style={{ fontWeight: 400 }}>
                   Chọn hợp đồng đã ký để lấy khách hàng và thông tin hai bên, khỏi phải nhập lại.
                 </span>

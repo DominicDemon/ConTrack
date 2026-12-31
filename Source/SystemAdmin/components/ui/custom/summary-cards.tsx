@@ -68,7 +68,7 @@ export function SummaryCards({ items, isLoading, count = 3 }: SummaryCardsProps)
                 {item.icon}
               </div>
               <div className="min-w-0 flex-1 break-words">
-                <p className="text-[13px] leading-snug text-muted-foreground font-medium md:text-sm md:truncate">
+                <p className="text-[13px] leading-snug text-muted-foreground font-medium md:text-sm md:line-clamp-2">
                   {item.title}
                 </p>
                 <h3 className={cn("text-2xl font-bold text-foreground truncate", item.valueClassName)}>{item.value}</h3>

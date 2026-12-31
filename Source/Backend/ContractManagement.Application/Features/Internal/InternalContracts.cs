@@ -1,3 +1,4 @@
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Domain.Internal;
 
 namespace ContractManagement.Application.Features.Internal;
@@ -202,6 +203,17 @@ public sealed record DraftSummary(
     int DocumentType = 1
 );
 
+/// <param name="Step">waiting (for a signature), signed (at least one) or untracked (should have signature data and has none).</param>
+/// <param name="PartyType">PERSON or BUSINESS (the contract's party in its current version); null for both.</param>
+public sealed record SigningMonitorQuery(
+    string? Search = null,
+    string? Step = null,
+    string? PartyType = null,
+    int Page = 1,
+    string? Sort = null,
+    bool Desc = false
+) : ListQuery(Search, Page, Sort, Desc);
+
 public sealed record SigningMonitorEntry(
     long Id,
     string Code,
@@ -401,8 +413,16 @@ public interface IInternalRepository
     Task<List<EmployeeOption>> Employees(CancellationToken ct);
 
     /// <param name="partyType">PERSON or BUSINESS (the contract's party in its current version); null for both.</param>
-    Task<List<DraftSummary>> Drafts(long? owner, string? search, int? status, CancellationToken ct, string? partyType = null);
-    Task<List<SigningMonitorEntry>> SigningMonitor(string? search, int? status, CancellationToken ct, string? partyType = null);
+    /// <param name="documentType">Only this type of document (1: contract); null for every type.</param>
+    Task<List<DraftSummary>> Drafts(
+        long? owner,
+        string? search,
+        int? status,
+        CancellationToken ct,
+        string? partyType = null,
+        int? documentType = null
+    );
+    Task<ListPage<SigningMonitorEntry>> SigningMonitor(SigningMonitorQuery query, CancellationToken ct);
     Task<SigningMonitorDetail?> SigningMonitorDetail(long id, CancellationToken ct);
     Task<DraftRecord?> Draft(long id, CancellationToken ct);
     Task<DraftRecord> Save(long? id, SaveDraftRequest request, InternalUser actor, CancellationToken ct);

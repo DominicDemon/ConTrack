@@ -25,6 +25,7 @@ public sealed class TicketDepartmentTransferTests : IDisposable
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "ticket-transfer-" + Guid.NewGuid().ToString("N"));
     private readonly Outbox _outbox = new();
+    private readonly MemoryFileStore _files = new();
     private readonly ServiceProvider _services;
     private readonly SupportTicketService _service;
     private readonly int _ticketId = Interlocked.Increment(ref _nextTicket);
@@ -105,6 +106,7 @@ public sealed class TicketDepartmentTransferTests : IDisposable
                     new Dictionary<string, string?> { ["SupportTicket:CustomerNotificationEmail"] = "khach@example.com" }
                 )
                 .Build(),
+            _files,
             NullLogger<SupportTicketService>.Instance
         );
     }

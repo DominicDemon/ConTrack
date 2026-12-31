@@ -28,6 +28,7 @@ public sealed class DirectorTicketTests : IDisposable
     private readonly int _customer = 930_000 + Random.Shared.Next(1_000_000);
     private readonly ServiceProvider _services;
     private readonly Outbox _mail = new();
+    private readonly MemoryFileStore _files = new();
     private readonly SupportTicketService _service;
 
     public DirectorTicketTests()
@@ -77,6 +78,7 @@ public sealed class DirectorTicketTests : IDisposable
             _mail,
             Options.Create(new PrivateFileStorageOptions { RootPath = _folder }),
             new ConfigurationBuilder().Build(),
+            _files,
             NullLogger<SupportTicketService>.Instance
         );
     }
@@ -85,13 +87,85 @@ public sealed class DirectorTicketTests : IDisposable
     public async Task Director_SeesEveryTicket_EvenPastTheNewestHundred_WithoutImagesInTheList()
     {
         var ids = Enumerable.Range(0, 130).Select(i => AddTicket(department: i % 2 == 0 ? 2 : 3)).ToList();
-        var list = await _service.GetAllForDirectorAsync();
-        Assert.Empty(ids.Except(list.Select(t => t.TicketSupportId)));
-        Assert.All(list, t =>
+        var first = await _service.GetPageForDirectorAsync(new());
+        Assert.Equal(10, first.Items.Count);
+        var seen = first.Items;
+        for (var page = 2; seen.Count < first.Total; page++)
+            seen.AddRange((await _service.GetPageForDirectorAsync(new(Page: page))).Items);
+        Assert.Empty(ids.Except(seen.Select(t => t.TicketSupportId)));
+        Assert.Equal(first.Total, first.Counts.Values.Sum());
+        Assert.All(seen, t =>
         {
             Assert.Empty(t.Messages);
             Assert.Empty(t.AttachmentUrls);
         });
+    }
+
+    [Fact]
+    public async Task OldTickets_AreNotLostBehindNewerTicketsOfOthers()
+    {
+        var old = AddTicket(5);
+        using (var db = Db())
+        {
+            var row = db.TicketSupports.Single(t => t.TicketSupportId == old);
+            row.CreatedAt = DateTime.UtcNow.AddYears(-1);
+            row.CustomerId = _customer;
+            db.SaveChanges();
+        }
+        for (var i = 0; i < 120; i++)
+            AddTicket(2);
+        Assert.Contains(await _service.GetAllForTenantAsync(0, "", _customer, null, null, null), t => t.TicketSupportId == old);
+        var page = await _service.GetPageForAdminAsync(AdminHead, new(Sort: "created"));
+        Assert.Equal(old, page.Items[0].TicketSupportId);
+        Assert.All(page.Items, t => Assert.Equal(5, t.DepartmentId));
+        Assert.Contains(await _service.GetAllForAdminAsync(AdminHead, null, null, null, null), t => t.TicketSupportId == old);
+    }
+
+    [Fact]
+    public async Task Images_AreFiles_WithAnAddressPerReader_OpenOnlyToThoseWhoSeeTheTicket()
+    {
+        const string png =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        const string gif = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+        var created = await _service.CreateCustomerTicketAsync(
+            0,
+            "",
+            "Khách",
+            _customer,
+            "Khách",
+            new()
+            {
+                DepartmentId = 2,
+                Subject = "Lỗi",
+                Description = "Có hai ảnh.",
+                AttachmentUrls = [png, gif],
+                AttachmentNames = ["a.png", "b.gif"],
+            }
+        );
+        var id = created.TicketSupportId;
+        Assert.Equal(2, _files.Files.Count);
+        Assert.All(created.AttachmentUrls, url => Assert.StartsWith($"/api/customer/support/tickets/{id}/images/", url));
+
+        var customer = (await _service.GetByIdForCustomerAsync(id, 0, "", _customer))!;
+        Assert.Equal(created.AttachmentUrls, customer.AttachmentUrls);
+        Assert.Equal(customer.AttachmentUrls, customer.Messages[0].AttachmentUrls);
+        var head = (await _service.GetByIdAsync(id, TechHead))!;
+        Assert.All(head.AttachmentUrls, url => Assert.StartsWith($"/api/internal/tickets/{id}/images/", url));
+        var director = (await _service.GetByIdForDirectorAsync(id, Director))!;
+        Assert.All(director.AttachmentUrls, url => Assert.StartsWith($"/api/internal/director/tickets/{id}/images/", url));
+
+        var images = customer.AttachmentUrls.Select(url => long.Parse(url[(url.LastIndexOf('/') + 1)..])).ToList();
+        var (bytes, type) = (await _service.GetImageAsync(customer, images[0]))!.Value;
+        Assert.Equal(Convert.FromBase64String(png[22..]), bytes);
+        Assert.Equal("image/png", type);
+        Assert.Equal("image/gif", (await _service.GetImageAsync(head, images[1]))!.Value.ContentType);
+        // Another ticket's image cannot be opened through one's own ticket.
+        var other = (await _service.GetByIdForDirectorAsync(await Create(5), Director))!;
+        Assert.Null(await _service.GetImageAsync(other, images[0]));
+
+        // The state file no longer carries the pictures.
+        var store = Directory.GetFiles(_folder, "support-tickets-store.json", SearchOption.AllDirectories).Single();
+        Assert.DoesNotContain(png[22..], await File.ReadAllTextAsync(store));
     }
 
     [Fact]
@@ -142,7 +216,7 @@ public sealed class DirectorTicketTests : IDisposable
 
         Assert.True(await _service.DeleteByDirectorAsync(id, Director, "Giám đốc"));
 
-        Assert.DoesNotContain(await _service.GetAllForDirectorAsync(), t => t.TicketSupportId == id);
+        Assert.DoesNotContain((await _service.GetPageForDirectorAsync(new(created.TicketCode))).Items, t => t.TicketSupportId == id);
         Assert.Null(await _service.GetByIdForDirectorAsync(id, Director));
         Assert.Null(await _service.GetByIdAsync(id, TechHead));
         Assert.Null(await _service.GetByIdForCustomerAsync(id, 0, "", _customer));
@@ -173,7 +247,8 @@ public sealed class DirectorTicketTests : IDisposable
             )!
             .DeletedTickets.Single(d => d.Ticket.TicketSupportId == id);
         Assert.Equal((Director, "Giám đốc"), (kept.DeletedByEmployeeId, kept.DeletedByName));
-        Assert.Contains(image, kept.Ticket.AttachmentUrls);
+        Assert.Single(kept.Ticket.AttachmentUrls);
+        Assert.Equal(Convert.FromBase64String(image[22..]), Assert.Single(_files.Files.Values));
     }
 
     [Theory]

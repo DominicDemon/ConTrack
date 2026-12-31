@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -187,12 +188,8 @@ export default function AdminSupportTicketDetailPage() {
 
   useEffect(() => onNotificationRefresh(() => void loadTicket(true)), [loadTicket]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      void loadTicket(true);
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [loadTicket]);
+  const refreshTicket = useCallback(() => void loadTicket(true), [loadTicket]);
+  useVisiblePolling(refreshTicket, 2500);
 
   const effectiveRole = ticket?.viewerRole || user?.supportRole || "STAFF";
   const isDepartmentHead = actsAsHead(effectiveRole);

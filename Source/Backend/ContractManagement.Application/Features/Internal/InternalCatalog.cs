@@ -1,3 +1,4 @@
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Domain.Internal;
 
 namespace ContractManagement.Application.Features.Internal;
@@ -20,6 +21,19 @@ public sealed record CustomerRow(
     string? ContactTitle = null,
     PersonHolder? Holder = null
 );
+
+/// <param name="Status">ACTIVE or LOCKED.</param>
+/// <param name="Kind">PERSON, BUSINESS or GROUP.</param>
+/// <param name="OwnerId">The employee looking after them, or NONE for nobody.</param>
+public sealed record CustomerListQuery(
+    string? Search = null,
+    string? Status = null,
+    string? Kind = null,
+    string? OwnerId = null,
+    int Page = 1,
+    string? Sort = null,
+    bool Desc = false
+) : ListQuery(Search, Page, Sort, Desc);
 
 /// <summary>Who a person customer's contracts name as Bên A, apart from the account (the contact person). Address and tax code stay on the customer.</summary>
 public sealed record PersonHolder(string? Name, string? Phone, string? Email, string? BankAccountNumber, string? BankName);
@@ -74,7 +88,7 @@ public sealed record DepartmentInput(string? Name, string? Description);
 public interface ICatalogAdmin
 {
     /// <param name="owner">Only the customers this employee looks after; null for every customer.</param>
-    Task<List<CustomerRow>> Customers(string? search, long? owner, CancellationToken ct);
+    Task<ListPage<CustomerRow>> Customers(CustomerListQuery query, long? owner, CancellationToken ct);
     Task<CustomerRow> UpdateCustomer(long id, CustomerUpdateInput input, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> SetCustomerStatus(long id, ActiveInput input, InternalUser actor, CancellationToken ct);
     Task<CustomerRow> SetCustomerOwner(long id, long? ownerId, InternalUser actor, CancellationToken ct);

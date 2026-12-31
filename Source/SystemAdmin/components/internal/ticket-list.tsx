@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Copy, Headset, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { toast } from "@/components/ui/sonner";
-import { TicketPriority, TicketStatus, type TicketDto } from "@/services/internal-ticket-api";
+import { TicketStatus, type TicketDto, type TicketPage } from "@/services/internal-ticket-api";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
@@ -15,80 +15,51 @@ import {
   ticketTime,
 } from "./customer-ticket";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
-import { SortHeader, useListView } from "@/components/internal/list-tools";
+import { SortHeader } from "@/components/internal/list-tools";
+import { useServerList } from "@/components/internal/server-list";
 import { RowMenu } from "./row-menu";
 import s from "./workspace.module.css";
 
 const customerOf = (t: TicketDto) => t.createdByName || t.tenantName || "Khách hàng";
 const serviceOf = (t: TicketDto) => t.serviceName || t.module || "Dịch vụ chung";
-const STATUS_ORDER: string[] = [
-  TicketStatus.Open,
-  TicketStatus.InProgress,
-  TicketStatus.PendingHeadApproval,
-  TicketStatus.Resolved,
-];
-const PRIORITY_ORDER: string[] = [
-  TicketPriority.Low,
-  TicketPriority.Medium,
-  TicketPriority.High,
-  TicketPriority.Urgent,
-];
-
 /** The support requests of Ban Giám Đốc (`everyDepartment`) and of one department: the same cards, filters and table as every other list. */
 export function TicketList({
-  tickets,
-  busy,
-  error,
+  load,
   everyDepartment,
-  onRefresh,
   onOpen,
   onDelete,
 }: {
-  tickets: TicketDto[];
-  busy: boolean;
-  error?: string;
+  load: (query: string) => Promise<TicketPage>;
   everyDepartment?: boolean;
-  onRefresh: () => void;
   onOpen: (id: number) => void;
-  onDelete?: (ticket: TicketDto) => void;
+  onDelete?: (ticket: TicketDto, refresh: () => void) => void;
 }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
   const [priority, setPriority] = useState("All");
   const [department, setDepartment] = useState("All");
   const place = everyDepartment ? (t: TicketDto) => t.department : serviceOf;
-  const list = useListView(tickets, {
-    search,
-    fields: (t) => [
-      t.ticketCode,
-      t.ticketSubject,
-      t.ticketDescription,
-      customerOf(t),
-      t.tenantCode,
-      t.department,
-      serviceOf(t),
-      t.assignedEmployeeName,
-    ],
-    filter: (t) =>
-      (status === "All" || t.ticketStatus === status) &&
-      (priority === "All" || t.ticketPriority === priority) &&
-      (department === "All" || t.department === department),
-    filterKey: [status, priority, department],
-    sorts: {
-      subject: (t) => t.ticketSubject,
-      customer: customerOf,
-      place,
-      priority: (t) => PRIORITY_ORDER.indexOf(t.ticketPriority),
-      status: (t) => STATUS_ORDER.indexOf(t.ticketStatus),
-      created: (t) => Date.parse(t.createdAt),
+  const chosen = (value: string) => (value === "All" ? "" : value);
+  const list = useServerList({
+    load,
+    filters: {
+      keyword: search,
+      status: chosen(status),
+      priority: chosen(priority),
+      department: chosen(department),
     },
     initial: { key: "created", dir: "desc" },
   });
+  const { data, busy, error, refresh } = list;
+  // The bell found a change in a ticket.
+  useEffect(() => {
+    window.addEventListener("admin-support-ticket-updated", refresh);
+    return () => window.removeEventListener("admin-support-ticket-updated", refresh);
+  }, [refresh]);
   const filtered = !!search.trim() || status !== "All" || priority !== "All" || department !== "All";
-  const departments = [...new Set(tickets.map((t) => t.department).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, "vi"),
-  );
-  const count = (...of: TicketStatus[]) => tickets.filter((t) => of.includes(t.ticketStatus)).length;
+  const departments = [...(data?.departments ?? [])].sort((a, b) => a.localeCompare(b, "vi"));
+  const counts = data?.counts ?? {};
+  const count = (...of: TicketStatus[]) => of.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
   const copy = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -103,11 +74,11 @@ export function TicketList({
     <>
       <div style={{ marginBottom: 24 }}>
         <SummaryCards
-          isLoading={busy && !tickets.length}
+          isLoading={busy && !data}
           items={[
             {
               title: "Tổng yêu cầu",
-              value: tickets.length,
+              value: Object.values(counts).reduce((sum, n) => sum + n, 0),
               icon: <Headset size={24} />,
               iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400",
             },
@@ -189,11 +160,17 @@ export function TicketList({
               </option>
             ))}
           </select>
-          <button type="button" className={ui.secondaryButton} disabled={busy} onClick={onRefresh} aria-label="Làm mới">
+          <button
+            type="button"
+            className={ui.secondaryButton}
+            disabled={busy}
+            onClick={list.refresh}
+            aria-label="Làm mới"
+          >
             <RefreshCw size={16} />
           </button>
         </div>
-        {busy && !tickets.length ? (
+        {!data && busy ? (
           <div className={s.empty} role="status">
             Đang tải yêu cầu hỗ trợ…
           </div>
@@ -233,7 +210,7 @@ export function TicketList({
                 </tr>
               </thead>
               <tbody>
-                {list.rows.map((t) => (
+                {(data?.items ?? []).map((t) => (
                   <tr key={t.ticketSupportId}>
                     <td>
                       <strong className="line-clamp-2">{t.ticketSubject}</strong>
@@ -280,7 +257,7 @@ export function TicketList({
                             Sao chép mã yêu cầu
                           </DropdownMenuItem>
                           {onDelete && (
-                            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(t)}>
+                            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(t, list.refresh)}>
                               <Trash2 />
                               Xóa yêu cầu
                             </DropdownMenuItem>

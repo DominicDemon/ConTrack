@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Common.Files;
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -14,6 +15,9 @@ namespace ContractManagement.API.Domains.Support;
 /// <summary>The ticket lists and one ticket, as an employee, Ban Giám Đốc or the customer sees them.</summary>
 public sealed partial class SupportTicketService
 {
+    /// <summary>The app reads the whole list; past this many it gets the newest. The web asks for pages instead.</summary>
+    private const int UnpagedStaffTickets = 300;
+
     public async Task<IReadOnlyList<SupportTicketDto>> GetAllForAdminAsync(
         int currentEmployeeId,
         string? status,
@@ -23,26 +27,30 @@ public sealed partial class SupportTicketService
         CancellationToken cancellationToken = default
     )
     {
-        await StoreLock.WaitAsync(cancellationToken);
-        try
-        {
-            var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
+        var (visible, role) = await TicketsOfEmployeeAsync(currentEmployeeId, cancellationToken);
+        return ApplyFilters(visible, status, priority, department, keyword)
+            .Take(UnpagedStaffTickets)
+            .Select(t => ListRow(t, role.Role, currentEmployeeId, role.DepartmentId))
+            .ToList();
+    }
 
-            var dbTickets = await LoadTicketsFromDbAsync(cancellationToken);
-            var state = await EnsureStateLoadedAsync(cancellationToken);
+    public async Task<SupportTicketPage> GetPageForAdminAsync(
+        int currentEmployeeId,
+        SupportTicketListQuery query,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (visible, role) = await TicketsOfEmployeeAsync(currentEmployeeId, cancellationToken);
+        return Page(visible, query, t => ServiceOf(t), t => ListRow(t, role.Role, currentEmployeeId, role.DepartmentId));
+    }
 
-            var combined = MergeTickets(dbTickets, state.Tickets);
-            IEnumerable<SupportTicketDto> query = combined
-                .Where(t => CanEmployeeViewTicket(t, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId))
-                .OrderByDescending(t => t.CreatedAt);
-
-            query = ApplyFilters(query, status, priority, department, keyword);
-            return query.Select(t => CloneTicketWithViewer(t, roleInfo.Role, currentEmployeeId, roleInfo.DepartmentId)).ToList();
-        }
-        finally
-        {
-            StoreLock.Release();
-        }
+    public async Task<SupportTicketPage> GetPageForDirectorAsync(
+        SupportTicketListQuery query,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var every = await TicketRowsAsync(null, cancellationToken);
+        return Page(every, query, t => t.Department, t => ListRow(t, DirectorRole, null, null));
     }
 
     public async Task<IReadOnlyList<SupportTicketDto>> GetAllForTenantAsync(
@@ -55,24 +63,110 @@ public sealed partial class SupportTicketService
         CancellationToken cancellationToken = default
     )
     {
+        var own = (await TicketRowsAsync(employeeId > 0 ? employeeId : null, cancellationToken)).Where(t =>
+            BelongsToCustomerTenant(t, tenantId, tenantCode, employeeId)
+        );
+        return ApplyFilters(own, status, priority, null, keyword).Select(t => ListRow(t, "CUSTOMER", employeeId, null)).ToList();
+    }
+
+    private async Task<(
+        List<SupportTicketDto> Tickets,
+        (string Role, int? DepartmentId, string? DepartmentName) Role
+    )> TicketsOfEmployeeAsync(int employeeId, CancellationToken cancellationToken)
+    {
+        var role = await ResolveEmployeeRoleInfoAsync(employeeId, cancellationToken);
+        var visible = (await TicketRowsAsync(null, cancellationToken))
+            .Where(t => CanEmployeeViewTicket(t, employeeId, role.Role, role.DepartmentId))
+            .ToList();
+        return (visible, role);
+    }
+
+    /// <summary>The rows of a ticket list, newest first, without messages and pictures.</summary>
+    private async Task<List<SupportTicketDto>> TicketRowsAsync(int? customerId, CancellationToken cancellationToken)
+    {
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
-            var dbTickets = await LoadTicketsFromDbAsync(cancellationToken);
+            var rows = await LoadTicketRowsAsync(customerId, cancellationToken);
             var state = await EnsureStateLoadedAsync(cancellationToken);
-            var combined = MergeTickets(dbTickets, state.Tickets);
-
-            IEnumerable<SupportTicketDto> query = combined
-                .Where(t => BelongsToCustomerTenant(t, tenantId, tenantCode, employeeId))
-                .OrderByDescending(t => t.CreatedAt);
-
-            query = ApplyFilters(query, status, priority, null, keyword);
-            return query.Select(t => CloneTicketWithViewer(t, "CUSTOMER", employeeId, null)).ToList();
+            return MergeTickets(rows, state.Tickets).OrderByDescending(t => t.CreatedAt).ToList();
         }
         finally
         {
             StoreLock.Release();
         }
+    }
+
+    /// <summary>One row as its reader gets it. The detail has the messages and pictures.</summary>
+    private static SupportTicketDto ListRow(SupportTicketDto ticket, string role, int? employeeId, int? departmentId)
+    {
+        var copy = CloneTicketWithViewer(ticket, role, employeeId, departmentId);
+        copy.Messages = [];
+        copy.AttachmentUrls = [];
+        return copy;
+    }
+
+    private static string ServiceOf(SupportTicketDto t) =>
+        !string.IsNullOrEmpty(t.ServiceName) ? t.ServiceName
+        : !string.IsNullOrEmpty(t.Module) ? t.Module
+        : "Dịch vụ chung";
+
+    private static string CustomerOf(SupportTicketDto t) =>
+        !string.IsNullOrEmpty(t.CreatedByName) ? t.CreatedByName
+        : !string.IsNullOrEmpty(t.TenantName) ? t.TenantName
+        : "Khách hàng";
+
+    private static readonly List<string> StatusOrder = ["Open", "In_Progress", "PendingHeadApproval", "Resolved"];
+    private static readonly List<string> PriorityOrder = ["Low", "Medium", "High", "Urgent"];
+
+    /// <param name="place">The third column: the department for Ban Giám Đốc, the service for a department.</param>
+    private static SupportTicketPage Page(
+        List<SupportTicketDto> visible,
+        SupportTicketListQuery query,
+        Func<SupportTicketDto, string> place,
+        Func<SupportTicketDto, SupportTicketDto> toRow
+    )
+    {
+        var found = ListPaging.Search<SupportTicketDto>(query.Search, t =>
+            [
+                t.TicketCode,
+                t.TicketSubject,
+                t.TicketDescription,
+                CustomerOf(t),
+                t.TenantCode,
+                t.Department,
+                ServiceOf(t),
+                t.AssignedEmployeeName,
+            ]
+        );
+        var rows = visible.Where(t =>
+            (string.IsNullOrEmpty(query.Status) || t.TicketStatus == query.Status)
+            && (string.IsNullOrEmpty(query.Priority) || t.TicketPriority == query.Priority)
+            && (string.IsNullOrEmpty(query.Department) || t.Department == query.Department)
+            && found(t)
+        );
+        var (items, total, page) = ListPaging.Cut(
+            rows,
+            query,
+            query.Sort switch
+            {
+                "subject" => t => t.TicketSubject,
+                "customer" => CustomerOf,
+                "place" => place,
+                "priority" => t => PriorityOrder.IndexOf(t.TicketPriority),
+                "status" => t => StatusOrder.IndexOf(t.TicketStatus),
+                "created" => t => t.CreatedAt,
+                _ => null,
+            }
+        );
+        return new SupportTicketPage(
+            items.ConvertAll(t => toRow(t)),
+            total,
+            page,
+            ListPaging.PageSize,
+            visible.GroupBy(t => t.TicketStatus).ToDictionary(g => g.Key, g => g.Count()),
+            visible.Select(t => t.Department).Where(d => !string.IsNullOrEmpty(d)).Distinct().ToList()
+        );
     }
 
     public async Task<SupportTicketDto?> GetByIdAsync(
@@ -102,30 +196,6 @@ public sealed partial class SupportTicketService
         }
     }
 
-    public async Task<IReadOnlyList<SupportTicketDto>> GetAllForDirectorAsync(CancellationToken cancellationToken = default)
-    {
-        await StoreLock.WaitAsync(cancellationToken);
-        try
-        {
-            var dbTickets = await LoadTicketsFromDbAsync(cancellationToken, limit: null);
-            var state = await EnsureStateLoadedAsync(cancellationToken);
-            return MergeTickets(dbTickets, state.Tickets)
-                .OrderByDescending(t => t.CreatedAt)
-                .Select(t =>
-                {
-                    var copy = CloneTicket(t);
-                    copy.Messages = [];
-                    copy.AttachmentUrls = [];
-                    return copy;
-                })
-                .ToList();
-        }
-        finally
-        {
-            StoreLock.Release();
-        }
-    }
-
     public async Task<SupportTicketDto?> GetByIdForDirectorAsync(
         int ticketId,
         int directorId,
@@ -136,7 +206,7 @@ public sealed partial class SupportTicketService
         try
         {
             var ticket = await FindTicketAsync(ticketId, cancellationToken);
-            return ticket is null ? null : CloneTicketWithViewer(ticket, DirectorRole, directorId, null);
+            return ticket is null ? null : CloneTicketWithViewer(ticket, DirectorRole, directorId, null, "/api/internal/director/tickets");
         }
         finally
         {

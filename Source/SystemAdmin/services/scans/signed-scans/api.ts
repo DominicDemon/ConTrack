@@ -1,4 +1,5 @@
-import { scanApi } from "../http";
+import type { ServerPage } from "@/components/internal/server-list";
+import { getScanErrorMessage, scanApi } from "../http";
 import type {
   AcceptSignedEvidenceInput,
   AddScanKeywordInput,
@@ -38,9 +39,13 @@ const keyHeader = (fileKey?: string) => (fileKey ? { "X-File-Key": fileKey } : u
 
 /** Calls the internal API. */
 export const httpSignedEvidenceApi: SignedEvidenceApi = {
-  async listContracts() {
-    const { data } = await scanApi.get<ContractListItem[]>("/contract-documents");
-    return data;
+  async listContracts(query: string) {
+    try {
+      const { data } = await scanApi.get<ServerPage<ContractListItem>>(`/contract-documents?${query}`);
+      return data;
+    } catch (error) {
+      throw new Error(getScanErrorMessage(error, "Không tải được danh sách hợp đồng."));
+    }
   },
 
   async getOverview(documentId: string) {

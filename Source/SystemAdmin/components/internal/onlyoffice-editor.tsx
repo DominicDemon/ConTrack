@@ -213,7 +213,7 @@ const OnlyOfficeEditor = forwardRef<
   return (
     <div ref={box} style={{ height: "100%", minHeight: 480, position: "relative" }}>
       {!ready && (
-        <p role="status" style={{ padding: 16 }}>
+        <p role="status" style={{ padding: 16, background: "#fff", color: "#344054" }}>
           Đang mở tài liệu…
         </p>
       )}

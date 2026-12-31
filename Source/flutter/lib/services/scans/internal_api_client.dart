@@ -91,6 +91,15 @@ class InternalApiClient {
     unawaited(_saveCookies());
   }
 
+  /// The session, for a picture the page loads by itself.
+  Map<String, String> get imageHeaders => {
+    'Accept': 'image/*',
+    if (_cookies.isNotEmpty) 'Cookie': _cookieHeader,
+  };
+
+  String get _cookieHeader =>
+      _cookies.entries.map((c) => '${c.key}=${c.value}').join('; ');
+
   Uri _url(String path) =>
       Uri.parse('${AppConfig.internalApiBaseUrl}/api/internal$path');
 
@@ -112,9 +121,7 @@ class InternalApiClient {
     await (_loaded ??= _loadCookies());
     request.headers.putIfAbsent('Accept', () => 'application/json');
     if (_cookies.isNotEmpty) {
-      request.headers['Cookie'] = _cookies.entries
-          .map((c) => '${c.key}=${c.value}')
-          .join('; ');
+      request.headers['Cookie'] = _cookieHeader;
     }
 
     final http.Response response;

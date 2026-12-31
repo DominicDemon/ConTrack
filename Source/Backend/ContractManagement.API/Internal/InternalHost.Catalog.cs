@@ -28,11 +28,31 @@ public static partial class InternalHost
             user => user.Permissions.Contains(CatalogRules.CustomerManage) || AllCustomers(user),
             "Bạn không có quyền quản lý khách hàng."
         );
-        crm.MapGet("/customers", async (string? search, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
-        {
-            var user = Current(c);
-            return Results.Ok(await catalog.Customers(search, AllCustomers(user) ? null : user.Id, ct));
-        });
+        crm.MapGet(
+            "/customers",
+            async (
+                string? search,
+                string? status,
+                string? kind,
+                string? ownerId,
+                int? page,
+                string? sort,
+                bool? desc,
+                HttpContext c,
+                ICatalogAdmin catalog,
+                CancellationToken ct
+            ) =>
+            {
+                var user = Current(c);
+                return Results.Ok(
+                    await catalog.Customers(
+                        new(search, status, kind, ownerId, page ?? 1, sort, desc == true),
+                        AllCustomers(user) ? null : user.Id,
+                        ct
+                    )
+                );
+            }
+        );
         crm.MapGet("/owners", async (HttpContext c, MasterDbContext db, CancellationToken ct) =>
         {
             if (!AllCustomers(Current(c)))

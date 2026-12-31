@@ -49,15 +49,33 @@ public static partial class InternalHost
                 string? priority,
                 string? department,
                 string? keyword,
+                int? page,
+                string? sort,
+                bool? desc,
                 HttpContext c,
                 ISupportTicketService s,
                 CancellationToken ct
-            ) => Results.Ok(await s.GetAllForAdminAsync(TicketActor(c).Id, status, priority, department, keyword, ct))
+            ) =>
+                // With a page: the web's list. Without: the whole list, as the app reads it.
+                page is { } number
+                    ? Results.Ok(
+                        await s.GetPageForAdminAsync(
+                            TicketActor(c).Id,
+                            new(keyword, status, priority, department, number, sort, desc == true),
+                            ct
+                        )
+                    )
+                    : Results.Ok(await s.GetAllForAdminAsync(TicketActor(c).Id, status, priority, department, keyword, ct))
         );
         tickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             await s.GetByIdAsync(id, TicketActor(c).Id, ct) is { } t
                 ? Results.Ok(t)
                 : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền truy cập.")
+        );
+        tickets.MapGet(
+            "/{id:int}/images/{imageId:long}",
+            async (int id, long imageId, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+                await TicketImage(await s.GetByIdAsync(id, TicketActor(c).Id, ct), imageId, c, s, ct)
         );
         tickets.MapGet("/{id:int}/staff", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             Results.Ok(await s.GetDepartmentStaffAsync(id, TicketActor(c).Id, ct))
@@ -130,7 +148,25 @@ public static partial class InternalHost
                     return await next(invocation);
                 }
             );
-        directorTickets.MapGet("", async (ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetAllForDirectorAsync(ct)));
+        directorTickets.MapGet(
+            "",
+            async (
+                string? status,
+                string? priority,
+                string? department,
+                string? keyword,
+                int? page,
+                string? sort,
+                bool? desc,
+                ISupportTicketService s,
+                CancellationToken ct
+            ) => Results.Ok(await s.GetPageForDirectorAsync(new(keyword, status, priority, department, page ?? 1, sort, desc == true), ct))
+        );
+        directorTickets.MapGet(
+            "/{id:int}/images/{imageId:long}",
+            async (int id, long imageId, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
+                await TicketImage(await s.GetByIdForDirectorAsync(id, TicketActor(c).Id, ct), imageId, c, s, ct)
+        );
         directorTickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             Found(await s.GetByIdForDirectorAsync(id, TicketActor(c).Id, ct))
         );
@@ -139,5 +175,20 @@ public static partial class InternalHost
                 ? Results.NoContent()
                 : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ.")
         );
+    }
+
+    /// <summary>A picture of a ticket its reader may see. It never changes, so the browser keeps it for a day instead of asking again.</summary>
+    internal static async Task<IResult> TicketImage(
+        SupportTicketDto? ticket,
+        long imageId,
+        HttpContext c,
+        ISupportTicketService s,
+        CancellationToken ct
+    )
+    {
+        if (ticket is null || await s.GetImageAsync(ticket, imageId, ct) is not { } image)
+            throw new InternalAppException(404, "Không tìm thấy hình ảnh.");
+        c.Response.Headers.CacheControl = "private, max-age=86400, immutable";
+        return Results.File(image.Bytes, image.ContentType);
     }
 }

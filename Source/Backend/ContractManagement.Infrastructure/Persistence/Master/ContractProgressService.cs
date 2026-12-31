@@ -112,15 +112,18 @@ public sealed class ContractProgressService(MasterDbContext db)
         }
         var source = await query.ToListAsync(ct);
         var ids = source.Select(x => x.doc.ContractDocumentId).ToArray();
-        var versions = source.Select(x => x.version.ContractVersionId).ToArray();
-        // Batch scoped snapshots instead of querying three times per list row.
+        // A finished contract (4 to 7) is at its last step whatever its content and approvals say: these are read for the open ones
+        // only, so the list does not slow down as signed contracts pile up.
+        var open = source.Where(x => !Finished(x.doc.ContractDocumentStatus)).ToList();
+        var openIds = open.Select(x => x.doc.ContractDocumentId).ToArray();
+        var openVersions = open.Select(x => x.version.ContractVersionId).ToArray();
         var snapshots = await db
             .ContractDynamicValues.AsNoTracking()
-            .Where(x => versions.Contains(x.ContractVersionId) && x.FieldKey == InternalRepository.SnapshotKey)
+            .Where(x => openVersions.Contains(x.ContractVersionId) && x.FieldKey == InternalRepository.SnapshotKey)
             .ToDictionaryAsync(x => x.ContractVersionId, x => x.FieldValue, ct);
         var approvals = await db
             .ContractApprovalRequests.AsNoTracking()
-            .Where(x => ids.Contains(x.ContractDocumentId) && x.InternalStage != null)
+            .Where(x => openIds.Contains(x.ContractDocumentId) && x.InternalStage != null)
             .ToListAsync(ct);
         var sent = (
             await db
@@ -130,19 +133,19 @@ public sealed class ContractProgressService(MasterDbContext db)
                 .Distinct()
                 .ToListAsync(ct)
         ).ToHashSet();
-        var reviews = await db.ContractReviewRequests.AsNoTracking().Where(x => versions.Contains(x.ContractVersionId)).ToListAsync(ct);
+        var reviews = await db.ContractReviewRequests.AsNoTracking().Where(x => openVersions.Contains(x.ContractVersionId)).ToListAsync(ct);
         var pendingPaper = await (
             from file in db.ContractDocumentFiles
             join evidence in db.ContractSignedEvidences on file.ContractDocumentFileId equals evidence.ContractDocumentFileId
             where
                 file.ContractVersionId.HasValue
-                && versions.Contains(file.ContractVersionId.Value)
+                && openVersions.Contains(file.ContractVersionId.Value)
                 && file.ContractDocumentFileRole == Domain.Internal.Scans.ContractDocumentFileRoles.SignedPaper
                 && evidence.ContractSignedEvidenceStatus == (int)Domain.Internal.Scans.SignedEvidenceStatus.PendingReview
             group evidence by (file.ContractVersionId ?? 0L) into files
             select new { Version = files.Key, Uploaded = files.Max(e => e.UploadedAt) }
         ).ToDictionaryAsync(x => x.Version, x => x.Uploaded, ct);
-        var stringIds = ids.Select(x => x.ToString()).ToArray();
+        var stringIds = openIds.Select(x => x.ToString()).ToArray();
         var creationAudits = (
             await db
                 .AuditLogs.AsNoTracking()
@@ -153,15 +156,7 @@ public sealed class ContractProgressService(MasterDbContext db)
         )
             .GroupBy(a => a.EntityId!)
             .ToDictionary(g => g.Key, g => g.First().NewData);
-        var events = await (
-            from audit in db.AuditLogs.AsNoTracking()
-            join employee in db.Employees on audit.ActorId equals (long?)employee.EmployeeId
-            where
-                audit.EntityName == "CONTRACT_INTERNAL_APPROVAL"
-                && stringIds.Contains(audit.EntityId!)
-                && (audit.ActionType == "SUBMIT" || audit.ActionType == "APPROVE" || audit.ActionType == "RETURN")
-            select new { audit, employee.EmployeeDisplayName }
-        ).ToListAsync(ct);
+        var steps = await LastSteps(openIds, ct);
         var now = DateTime.UtcNow;
         var rows = new List<ProgressRow>();
         foreach (var item in source)
@@ -174,16 +169,9 @@ public sealed class ContractProgressService(MasterDbContext db)
             var review = reviews.Where(x => x.ContractVersionId == version.ContractVersionId).MaxBy(x => x.ContractReviewRequestId);
             // The former Sếp turn before sending no longer exists: a request left there counts as approved.
             var stage = approval?.InternalStage is "DIRECTOR" ? "APPROVED" : approval?.InternalStage ?? "DRAFT";
-            var transition = events
-                .Where(x =>
-                    x.audit.EntityId == doc.ContractDocumentId.ToString()
-                    && x.audit.NewData != null
-                    && JsonDocument.Parse(x.audit.NewData).RootElement.TryGetProperty("version", out var number)
-                    && number.GetInt64() == version.ContractVersionVersionNo
-                )
-                .MaxBy(x => x.audit.AuditLogId);
-            DateTime? entered = transition?.audit.CreatedAt;
-            string? lastActor = transition?.EmployeeDisplayName;
+            var step = steps.GetValueOrDefault((doc.ContractDocumentId, version.ContractVersionVersionNo));
+            DateTime? entered = step?.At;
+            string? lastActor = step?.Actor;
             if (stage == "DRAFT")
             {
                 var hasIssuedNumber =
@@ -204,7 +192,7 @@ public sealed class ContractProgressService(MasterDbContext db)
                 entered = stage == "CUSTOMER" ? review.SentAt : review.RespondedAt;
             }
             // Finished contracts: signed ones, and failed ones (cancelled, rejected) that can be deleted for good.
-            if (doc.ContractDocumentStatus is 4 or 5 or 6 or 7)
+            if (Finished(doc.ContractDocumentStatus))
             {
                 stage = doc.ContractDocumentStatus switch
                 {
@@ -228,10 +216,13 @@ public sealed class ContractProgressService(MasterDbContext db)
                     entered = uploaded;
                 }
             }
-            var content = JsonSerializer.Deserialize<DraftContent>(snapshots[version.ContractVersionId], InternalRepository.Json)!;
-            var directorOrigin = content.DirectorOrigin == true;
+            var content = snapshots.TryGetValue(version.ContractVersionId, out var snapshot)
+                ? JsonSerializer.Deserialize<DraftContent>(snapshot, InternalRepository.Json)
+                : null;
+            var directorOrigin = content?.DirectorOrigin == true;
             var officeOrigin =
-                !directorOrigin
+                content is not null
+                && !directorOrigin
                 && InternalRepository.ResolveOfficeOrigin(
                     content.OfficeOrigin,
                     creationAudits.GetValueOrDefault(doc.ContractDocumentId.ToString())
@@ -240,7 +231,7 @@ public sealed class ContractProgressService(MasterDbContext db)
                 officeOrigin
                 && stage == "DRAFT"
                 && InternalRepository.OfficeSendBlockedReason(
-                    content,
+                    content!,
                     doc.ContractDocumentStatus,
                     review?.ContractReviewRequestStatus,
                     version.ContractVersionIslocked,
@@ -329,14 +320,54 @@ public sealed class ContractProgressService(MasterDbContext db)
             : filter.Desc ? rows.OrderByDescending(key, byValue).ThenByDescending(x => x.Id)
             : rows.OrderBy(key, byValue).ThenBy(x => x.Id);
         var pageSize = filter.Recent ? 5 : 10;
-        return new(
-            ordered.Skip((filter.Page - 1) * pageSize).Take(pageSize).ToList(),
-            rows.Count,
-            filter.Page,
-            pageSize,
-            counts,
-            now,
-            sentCount
-        );
+        var items = ordered.Skip((filter.Page - 1) * pageSize).Take(pageSize).ToList();
+        var finished = items.Where(x => Finished(x.Status)).Select(x => x.Id).ToHashSet();
+        if (finished.Count > 0)
+        {
+            var closing = await LastSteps([.. finished], ct);
+            var numbers = source
+                .Where(x => finished.Contains(x.doc.ContractDocumentId))
+                .ToDictionary(x => x.doc.ContractDocumentId, x => x.version.ContractVersionVersionNo);
+            items = items.ConvertAll(x =>
+                finished.Contains(x.Id) ? x with { LastActor = closing.GetValueOrDefault((x.Id, numbers[x.Id]))?.Actor } : x
+            );
+        }
+        return new(items, rows.Count, filter.Page, pageSize, counts, now, sentCount);
+    }
+
+    /// <summary>Signed, completed, cancelled or rejected: nothing is waited for any more.</summary>
+    private static bool Finished(int status) => status is 4 or 5 or 6 or 7;
+
+    private sealed record InternalStep(DateTime At, string Actor);
+
+    /// <summary>The last time each version of these contracts was sent, approved or returned inside the company, and by whom.</summary>
+    private async Task<Dictionary<(long Document, long Version), InternalStep>> LastSteps(long[] ids, CancellationToken ct)
+    {
+        var entities = ids.Select(x => x.ToString()).ToArray();
+        var events = await (
+            from audit in db.AuditLogs.AsNoTracking()
+            join employee in db.Employees on audit.ActorId equals (long?)employee.EmployeeId
+            where
+                audit.EntityName == "CONTRACT_INTERNAL_APPROVAL"
+                && entities.Contains(audit.EntityId!)
+                && audit.NewData != null
+                && (audit.ActionType == "SUBMIT" || audit.ActionType == "APPROVE" || audit.ActionType == "RETURN")
+            orderby audit.AuditLogId
+            select new
+            {
+                audit.EntityId,
+                audit.NewData,
+                audit.CreatedAt,
+                employee.EmployeeDisplayName,
+            }
+        ).ToListAsync(ct);
+        var last = new Dictionary<(long, long), InternalStep>();
+        foreach (var x in events)
+        {
+            using var data = JsonDocument.Parse(x.NewData!);
+            if (data.RootElement.TryGetProperty("version", out var version))
+                last[(long.Parse(x.EntityId!), version.GetInt64())] = new(x.CreatedAt, x.EmployeeDisplayName);
+        }
+        return last;
     }
 }

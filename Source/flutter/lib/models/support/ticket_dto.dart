@@ -42,10 +42,11 @@ class TicketMessage {
       isFromEmployee = j['isFromEmployee'] == true,
       content = _str(j['ticketMessageContent']) ?? '',
       type = (_str(j['ticketMessageType']) ?? 'TEXT').toUpperCase(),
-      attachmentUrls = [
+      // The single link repeats the first of the list.
+      attachmentUrls = {
         ..._strings(j['attachmentUrls']),
         ?_str(j['ticketMessageAttachmentUrl']),
-      ],
+      }.toList(),
       createdAt = _date(j['createdAt']) ?? DateTime.now();
 
   /// Reports, assignments and notes between employees; the customer never sees them.

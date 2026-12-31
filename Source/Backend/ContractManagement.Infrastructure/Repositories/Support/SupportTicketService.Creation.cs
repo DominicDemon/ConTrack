@@ -29,6 +29,9 @@ public sealed partial class SupportTicketService
             throw new ArgumentException("Thiếu khách hàng gửi yêu cầu hỗ trợ.");
         // Pictures are checked here, not only in the browser: real PNG/JPG/GIF/WEBP data, at most 3 of 5 MB.
         request.AttachmentUrls = UploadedImages.SupportImages(request.AttachmentUrls);
+        var images = await StoreImagesAsync(request.AttachmentUrls, request.AttachmentNames);
+        var imageRefs = new List<string>();
+        var saved = false;
         SupportTicketDto createdTicket;
         Employee? head = null;
         await StoreLock.WaitAsync(cancellationToken);
@@ -149,18 +152,16 @@ public sealed partial class SupportTicketService
                             );
                             await db.SaveChangesAsync(CancellationToken.None);
 
-                            AddAttachment(
-                                db,
-                                firstMessage.TicketMessageId,
-                                request.AttachmentUrls?.FirstOrDefault(),
-                                request.AttachmentNames?.FirstOrDefault()
-                            );
+                            var attachments = images.ConvertAll(image => AttachmentOf(firstMessage.TicketMessageId, image));
+                            db.TicketAttachments.AddRange(attachments);
                             await db.SaveChangesAsync(CancellationToken.None);
+                            imageRefs = ImageRefs(attachments);
                             return (int)entity.TicketSupportId;
                         },
                         CancellationToken.None
                     )
                 );
+                saved = true;
                 _logger.LogInformation(
                     "Đã lưu Ticket {TicketCode} cho phòng ban #{DeptId} ({DeptName}), Trưởng phòng nhận: {HeadName}.",
                     ticketCode,
@@ -193,7 +194,7 @@ public sealed partial class SupportTicketService
                 DepartmentHeadEmployeeId = head != null ? (int)head.EmployeeId : null,
                 DepartmentHeadName = head != null ? (head.EmployeeDisplayName ?? head.EmployeeUsername) : null,
                 ViewerRole = "CUSTOMER",
-                AttachmentUrls = request.AttachmentUrls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [],
+                AttachmentUrls = [.. imageRefs],
                 AttachmentNames = request.AttachmentNames?.Where(n => !string.IsNullOrWhiteSpace(n)).ToList() ?? [],
                 Assignments =
                     head != null
@@ -223,8 +224,8 @@ public sealed partial class SupportTicketService
                         TicketMessageContent = request.ResolvedDescription,
                         TicketMessageType = "INITIAL",
                         TicketMessageAttachmentName = request.AttachmentNames?.FirstOrDefault(),
-                        TicketMessageAttachmentUrl = request.AttachmentUrls?.FirstOrDefault(),
-                        AttachmentUrls = request.AttachmentUrls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [],
+                        TicketMessageAttachmentUrl = imageRefs.FirstOrDefault(),
+                        AttachmentUrls = [.. imageRefs],
                         AttachmentNames = request.AttachmentNames?.Where(n => !string.IsNullOrWhiteSpace(n)).ToList() ?? [],
                         CreatedAt = DateTime.UtcNow,
                     },
@@ -262,6 +263,8 @@ public sealed partial class SupportTicketService
         finally
         {
             StoreLock.Release();
+            if (!saved)
+                await RemoveImagesAsync(images);
         }
 
         // Gửi email thông báo cho Trưởng phòng của phòng ban tiếp nhận (ngoài lock để không nghẽn xử lý khác)

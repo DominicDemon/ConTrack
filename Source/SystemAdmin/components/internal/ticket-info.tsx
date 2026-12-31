@@ -27,7 +27,7 @@ const EVENTS: Record<string, [label: string, tone: StatusTone]> = {
 /** Some old rows keep only the file name; that is not something an img can show. */
 const images = (urls?: string[], single?: string | null) =>
   Array.from(new Set(urls?.length ? urls : single ? [single] : [])).filter((url) =>
-    /^(data:image\/|https?:\/\/|blob:)/.test(url.trim()),
+    /^(\/api\/|data:image\/|https?:\/\/|blob:)/.test(url.trim()),
   );
 
 /** The top of every page about one ticket: back to the list, code, subject, badges, and the actions of the page on the right. */
@@ -80,7 +80,7 @@ export function TicketInfo({ ticket }: { ticket: TicketDto }) {
             title="Xem ảnh lớn"
             className="overflow-hidden rounded-lg border bg-muted transition-all hover:ring-2 hover:ring-primary"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- images are data URLs */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- images need the session, and older ones are data URLs */}
             <img src={url} alt={`Ảnh đính kèm ${index + 1}`} className={cn("object-cover", className)} />
           </button>
         ))}

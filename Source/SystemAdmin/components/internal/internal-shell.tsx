@@ -395,9 +395,17 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                     href="/workspace/profile"
                     className={s.muted}
                     title="Hồ sơ của tôi"
-                    style={{ display: "flex", alignItems: "center", gap: 6 }}
+                    aria-label="Hồ sơ của tôi"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      minWidth: 36,
+                      minHeight: 36,
+                    }}
                   >
-                    <UserRound size={16} />
+                    <UserRound size={18} />
                     <span className="hidden sm:inline">{user.name}</span>
                   </Link>
                   <button

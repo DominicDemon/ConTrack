@@ -345,6 +345,7 @@ Danh sách `/workspace/signed-contracts` (`contract-list.tsx`), chi tiết `/wor
 
 | Bấm gì | File trên màn hình | API | Hàm backend |
 |---|---|---|---|
+| Danh sách Bản ký giấy, `/workspace/signed-contracts` | `contract-list.tsx` | `/contract-documents` | `SignedEvidenceService.PageContractsAsync` |
 | In hợp đồng (PDF) | `signed-evidence-panel.tsx`, `review-panel.tsx` (`printContract`) | `/contract-drafts/{id}/print-pdf` | `InternalSigningService.PrintPdf` |
 | Tải bản scan lên | `signed-evidence-forms.tsx` | `/contract-documents/{documentId}/signed-evidence` | `SignedEvidenceService.UploadAsync` |
 | Xác nhận hợp lệ | `signed-evidence-card.tsx` | `/signed-evidence/{evidenceId}/accept` | `SignedEvidenceService.AcceptAsync` |
@@ -440,12 +441,13 @@ Phía nhân viên: danh sách `/workspace/support-tickets`, chi tiết `/workspa
 
 | Bấm gì | File và hàm trên màn hình | API | Hàm backend (`SupportTicketService`) |
 |---|---|---|---|
-| Danh sách | `support-tickets/page.tsx`, `ticket-list.tsx` | `/tickets` | `GetAllForAdminAsync` |
+| Danh sách | `support-tickets/page.tsx`, `ticket-list.tsx` | `/tickets` | `GetPageForAdminAsync` (web, có tham số page), `GetAllForAdminAsync` (app, không có page) |
 | Phân công | `support-tickets/[id]/page.tsx` (`handleAssignToStaff`) | `/tickets/{id}/assign` | `AssignToStaffAsync` |
 | Chuyển phòng ban | `ticket-transfer.tsx` | `/tickets/{id}/transfer` | `TransferToDepartmentAsync` |
 | Gửi Trưởng phòng | `handleStaffSendToHead` | `/tickets/{id}/staff-complete` | `StaffCompleteAsync` |
 | Gửi kết quả và đóng yêu cầu | `handleSendResultToCustomer` | `/tickets/{id}/resolve` | `HeadResolveAsync` |
-| Sếp xem | `customer-tickets/page.tsx`, `customer-ticket.tsx` | `/director/tickets` | `GetAllForDirectorAsync` |
+| Sếp xem | `customer-tickets/page.tsx`, `customer-ticket.tsx` | `/director/tickets` | `GetPageForDirectorAsync` |
+| Xem ảnh đính kèm | `ticket-info.tsx` | `/tickets/{id}/images/{imageId}`, `/director/tickets/{id}/images/{imageId}`, khách `/support/tickets/{id}/images/{imageId}` | `GetByIdAsync`, `GetByIdForDirectorAsync`, `GetByIdForCustomerAsync` (kiểm tra được xem yêu cầu), rồi hàm TicketImage trong InternalHost.Tickets.cs đọc ảnh |
 | Sếp xóa yêu cầu | `customer-ticket.tsx` | `/director/tickets/{id}/delete` | `DeleteByDirectorAsync` |
 | Khách xem danh sách, `/portal/support` | `Frontend/app/portal/support/page.tsx` | `/support/tickets` | `GetAllForTenantAsync` |
 | Khách gửi yêu cầu, `/portal/support/create` | `Frontend/app/portal/support/create/page.tsx` (`handleSubmit`) | `/support/tickets` | `CreateCustomerTicketAsync` |
@@ -457,6 +459,7 @@ Service chia theo việc:
 | File | Việc |
 |---|---|
 | `SupportTicketService.Queries.cs` | Danh sách, chi tiết |
+| `SupportTicketService.Images.cs` | Lưu ảnh đính kèm thành file riêng, đọc từng ảnh |
 | `SupportTicketService.Creation.cs` | Khách tạo yêu cầu |
 | `SupportTicketService.Assignment.cs` | Phân công, chuyển phòng |
 | `SupportTicketService.Resolution.cs` | Báo cáo, trả kết quả, mở lại, đổi trạng thái, xóa |
@@ -466,7 +469,8 @@ Service chia theo việc:
 | `SupportTicketService.Storage.cs` | Đọc và lưu |
 
 - **Lưu ở hai nơi:** database và file support-tickets-store.json trên máy chạy backend. Sửa cách lưu thì xem cả hai trong `SupportTicketService.Storage.cs`.
-- **Ảnh đính kèm:** tối đa 3 ảnh, mỗi ảnh 5 MB, `UploadedImages.SupportImages`.
+- **Ảnh đính kèm:** tối đa 3 ảnh, mỗi ảnh 5 MB, `UploadedImages.SupportImages`. Mỗi ảnh là một file trong kho (`IFileStore`, thư mục support-images) và một dòng `TICKET_ATTACHMENTS`; API trả địa chỉ ảnh, không trả nội dung ảnh. Yêu cầu cũ còn ảnh nằm thẳng trong support-tickets-store.json vẫn xem được.
+- **Trang chi tiết tự tải lại** qua `use-visible-polling.ts`, dừng khi tab bị ẩn.
 - **Bảng:** `TICKET_SUPPORT`, `TICKET_SUPPORT_EMPLOYEE`, `TICKET_MESSAGE`, `TICKET_ATTACHMENTS`, `TICKET_HISTORY`.
 - **Test:** `DirectorTicketTests.cs`, `TicketDepartmentTransferTests.cs`, `SupportTicketEmailTests.cs`, `TicketSaveFailureTests.cs`, `UploadedImagesTests.cs`.
 
@@ -490,6 +494,7 @@ Thông báo hợp đồng được tạo ở `ReviewData.Notify` (`ContractRevie
 | Menu web khách | `portal-header.tsx` |
 | Màu, thẻ, nút dùng chung | `internal-theme.tsx`, `internal-theme.module.css`, `workspace.module.css` |
 | Tìm, lọc, sắp xếp danh sách | `list-tools.tsx`, phân trang `list-pager.tsx` (nhân viên), `pager.tsx` và `contract-list-pager.tsx` (khách) |
+| Danh sách do backend chia trang: khách hàng, theo dõi ký, bản ký giấy, yêu cầu hỗ trợ | web `server-list.tsx` (`useServerList`), backend `ListPaging.cs` (`ListPaging`: tìm không dấu, xếp, cắt 10 dòng), lọc loại khách `PartySnapshots.cs` |
 | Tên ứng dụng | `application-branding.json` |
 
 ## 5. App điện thoại
@@ -654,7 +659,7 @@ Phần này do lệnh trên tự sinh từ code. Tên trong cột cuối là int
 
 <!-- API: tự sinh, đừng sửa tay -->
 
-### CustomerPortalEndpoints.cs (60 API)
+### CustomerPortalEndpoints.cs (61 API)
 
 | Cách gọi | Địa chỉ | Hàm xử lý |
 |---|---|---|
@@ -711,6 +716,7 @@ Phần này do lệnh trên tự sinh từ code. Tên trong cột cuối là int
 | GET | `/api/customer/support/services` | `ISupportTicketService.GetAvailableServicesAsync` |
 | GET | `/api/customer/support/tickets` | `ISupportTicketService.GetAllForTenantAsync` |
 | GET | `/api/customer/support/tickets/{id}` | `ISupportTicketService.GetByIdForCustomerAsync` |
+| GET | `/api/customer/support/tickets/{id}/images/{imageId}` | `ISupportTicketService.GetByIdForCustomerAsync` |
 | POST | `/api/customer/support/tickets` | `ISupportTicketService.CreateCustomerTicketAsync` |
 | POST | `/api/customer/support/tickets/{id}/reopen` | `ISupportTicketService.ReopenByCustomerAsync` |
 | GET | `/api/customer/notifications` | `ISupportTicketService.GetCustomerNotificationsAsync` |
@@ -888,12 +894,13 @@ Phần này do lệnh trên tự sinh từ code. Tên trong cột cuối là int
 | POST | `/api/internal/number-rules/{owner}` | `ContractNumberRules.Save` |
 | PUT | `/api/internal/number-rules/{owner}` | `ContractNumberRules.Save` |
 
-### InternalHost.Tickets.cs (15 API)
+### InternalHost.Tickets.cs (17 API)
 
 | Cách gọi | Địa chỉ | Hàm xử lý |
 |---|---|---|
-| GET | `/api/internal/tickets` | `ISupportTicketService.GetAllForAdminAsync` |
+| GET | `/api/internal/tickets` | `ISupportTicketService.GetPageForAdminAsync`, `ISupportTicketService.GetAllForAdminAsync` |
 | GET | `/api/internal/tickets/{id}` | `ISupportTicketService.GetByIdAsync` |
+| GET | `/api/internal/tickets/{id}/images/{imageId}` | `ISupportTicketService.GetByIdAsync` |
 | GET | `/api/internal/tickets/{id}/staff` | `ISupportTicketService.GetDepartmentStaffAsync` |
 | POST | `/api/internal/tickets/{id}/assign` | `ISupportTicketService.AssignToStaffAsync` |
 | GET | `/api/internal/tickets/{id}/transfer-targets` | `ISupportTicketService.GetTransferTargetsAsync` |
@@ -904,9 +911,10 @@ Phần này do lệnh trên tự sinh từ code. Tên trong cột cuối là int
 | GET | `/api/internal/tickets/notifications` | `ISupportTicketService.GetAdminNotificationsAsync` |
 | PATCH | `/api/internal/tickets/notifications/{id}/read` | `ISupportTicketService.MarkAdminNotificationReadAsync` |
 | POST | `/api/internal/tickets/notifications/mark-all-read` | `ISupportTicketService.MarkAllAdminNotificationsReadAsync` |
-| GET | `/api/internal/director/tickets` | `ISupportTicketService.GetAllForDirectorAsync` |
+| GET | `/api/internal/director/tickets` | `ISupportTicketService.GetPageForDirectorAsync` |
+| GET | `/api/internal/director/tickets/{id}/images/{imageId}` | `ISupportTicketService.GetByIdForDirectorAsync` |
 | GET | `/api/internal/director/tickets/{id}` | `ISupportTicketService.GetByIdForDirectorAsync` |
-| POST | `/api/internal/director/tickets/{id}/delete` | `ISupportTicketService.DeleteByDirectorAsync` |
+| POST | `/api/internal/director/tickets/{id}/delete` | `ISupportTicketService.DeleteByDirectorAsync`, `ISupportTicketService.GetImageAsync` |
 
 ### InternalHost.cs (2 API)
 
@@ -932,7 +940,7 @@ Phần này do lệnh trên tự sinh từ code. Tên trong cột cuối là int
 | POST | `/api/internal/network-scanner` | ngay trong file |
 | GET | `/api/internal/scan-access` | ngay trong file |
 | POST | `/api/internal/scans/searchable-pdf` | `IScanSearchablePdfMaker.MakeAsync` |
-| GET | `/api/internal/contract-documents` | `SignedEvidenceService.ListContractsAsync` |
+| GET | `/api/internal/contract-documents` | `SignedEvidenceService.PageContractsAsync` |
 | GET | `/api/internal/contract-documents/{documentId}/signed-evidence` | `SignedEvidenceService.GetOverviewAsync` |
 | POST | `/api/internal/contract-documents/{documentId}/paper-steps` | `SignedEvidenceService.SetPaperStepAsync` |
 | POST | `/api/internal/contract-documents/{documentId}/paper-copies` | `SignedEvidenceService.SetPaperCopiesAsync` |

@@ -10,76 +10,42 @@ import s from "@/components/internal/workspace.module.css";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalApi, dateTime, type CustomerOwnerOption, type CustomerRow } from "@/services/internal-api";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
-import { SortHeader, useListView } from "@/components/internal/list-tools";
+import { SortHeader } from "@/components/internal/list-tools";
+import { useServerList, type ServerPage } from "@/components/internal/server-list";
 import { PARTY_TYPE_LABELS } from "@/components/internal/customer-create-fields";
 
 /** Rows of an old API had no type: a customer with a company was a business. */
 const partyOf = (r: CustomerRow) => r.partyType ?? (r.businessCount ? "BUSINESS" : "PERSON");
+
+const loadCustomers = (query: string) => internalApi<ServerPage<CustomerRow>>(`/crm/customers?${query}`);
 
 export default function CustomersPage() {
   // Sale: the customers they look after. Hành chính and Ban Giám Đốc (customer.manage.all): every customer and who looks after it.
   const all = useInternalUser().permissions.includes("customer.manage.all");
   const [owners, setOwners] = useState<CustomerOwnerOption[]>([]);
   const [owner, setOwner] = useState("");
-  const [rows, setRows] = useState<CustomerRow[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [kind, setKind] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(true);
   const [acting, setActing] = useState(false);
-  const [reload, setReload] = useState(0);
   const [form, setForm] = useState<{ customer: CustomerRow | null } | null>(null);
   const [credentialsCustomer, setCredentialsCustomer] = useState<CustomerRow | null>(null);
-  useEffect(() => {
-    let active = true;
-    void internalApi<CustomerRow[]>("/crm/customers")
-      .then((list) => {
-        if (active) setRows(list);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [reload]);
   useEffect(() => {
     if (all)
       void internalApi<CustomerOwnerOption[]>("/crm/owners")
         .then(setOwners)
         .catch(() => setOwners([]));
   }, [all]);
-  const list = useListView(rows, {
-    search,
-    fields: (r) => [r.name, r.phone, r.email, r.address, r.taxIdentifier, r.groupName],
-    filterKey: [status, owner, kind],
-    filter: (r) =>
-      (!status || (status === "ACTIVE") === r.active) &&
-      (!owner || (owner === "NONE" ? !r.ownerId : r.ownerId === owner)) &&
-      (!kind || kind === partyOf(r)),
-    sorts: {
-      name: (r) => r.name,
-      contact: (r) => r.phone,
-      business: (r) => r.businessCount,
-      owner: (r) => r.ownerName,
-      status: (r) => r.active,
-      created: (r) => r.createdAt,
-    },
+  const list = useServerList({
+    load: loadCustomers,
+    filters: { search, status, kind, ownerId: owner },
     initial: { key: "created", dir: "desc" },
   });
+  const { data } = list;
+  const loading = list.busy && !data;
   const filtered = !!(search || status || owner || kind);
-  const locked = rows.filter((r) => !r.active).length;
-  const replace = (row: CustomerRow) =>
-    setRows((list) =>
-      list.some((r) => r.id === row.id)
-        ? list.map((r) => (r.id === row.id ? row : r))
-        : [...list, row].sort((a, b) => a.name.localeCompare(b.name, "vi")),
-    );
   const toggle = (row: CustomerRow) => {
     if (
       !confirm(
@@ -94,7 +60,7 @@ export default function CustomersPage() {
     setNotice("");
     void internalApi<CustomerRow>(`/crm/customers/${row.id}/status`, "PUT", { active: !row.active })
       .then((r) => {
-        replace(r);
+        list.refresh();
         setNotice(r.active ? `Đã mở khóa ${r.name}.` : `Đã khóa ${r.name}.`);
       })
       .catch((e) => setError(e.message))
@@ -109,7 +75,7 @@ export default function CustomersPage() {
     setNotice("");
     void internalApi<CustomerRow>(`/crm/customers/${row.id}/owner`, "PUT", { ownerId: ownerId || null })
       .then((r) => {
-        replace(r);
+        list.refresh();
         setNotice(`Đã chuyển ${r.name} sang ${r.ownerName ?? "chưa giao ai"}.`);
       })
       .catch((e) => setError(e.message))
@@ -123,39 +89,39 @@ export default function CustomersPage() {
           <span className={s.eyebrow}>{all ? "Toàn bộ khách hàng" : "Khách hàng bạn phụ trách"}</span>
           <h1>Khách hàng</h1>
         </div>
-        <button className={ui.primaryButton} disabled={busy} onClick={() => setForm({ customer: null })}>
+        <button className={ui.primaryButton} disabled={loading} onClick={() => setForm({ customer: null })}>
           <UserPlus size={18} />
           Thêm khách hàng
         </button>
       </div>
       <div style={{ marginBottom: 24 }}>
         <SummaryCards
-          isLoading={busy}
+          isLoading={loading}
           items={[
             {
               title: "Khách hàng",
-              value: rows.length,
+              value: data?.counts.ALL ?? 0,
               icon: <Contact size={24} />,
               iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400",
             },
             {
               title: "Đang hoạt động",
-              value: rows.length - locked,
+              value: data?.counts.ACTIVE ?? 0,
               icon: <UserCheck size={24} />,
               iconWrapperClassName: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
             },
             {
               title: "Đã khóa",
-              value: locked,
+              value: data?.counts.LOCKED ?? 0,
               icon: <UserX size={24} />,
               iconWrapperClassName: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
             },
           ]}
         />
       </div>
-      {error && (
+      {(error || list.error) && (
         <p role="alert" className={ui.error} style={{ marginBottom: 16 }}>
-          {error}
+          {error || list.error}
         </p>
       )}
       {notice && (
@@ -214,18 +180,17 @@ export default function CustomersPage() {
           )}
           <button
             className={ui.secondaryButton}
-            disabled={busy}
+            disabled={list.busy}
             onClick={() => {
-              setBusy(true);
               setError("");
-              setReload(reload + 1);
+              list.refresh();
             }}
             aria-label="Làm mới"
           >
             <RefreshCw size={16} />
           </button>
         </div>
-        {busy ? (
+        {loading ? (
           <div className={s.empty}>Đang tải danh sách khách hàng…</div>
         ) : list.total === 0 ? (
           <div className={s.empty}>
@@ -262,7 +227,7 @@ export default function CustomersPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.rows.map((r) => (
+                {(data?.items ?? []).map((r) => (
                   <tr key={r.id}>
                     <td>
                       <strong>{r.name}</strong>
@@ -295,7 +260,7 @@ export default function CustomersPage() {
                         <select
                           aria-label={`Người phụ trách ${r.name}`}
                           className={ui.field}
-                          style={{ minWidth: 170 }}
+                          style={{ minWidth: 150 }}
                           disabled={acting}
                           value={r.ownerId ?? ""}
                           onChange={(e) => transfer(r, e.target.value)}
@@ -358,7 +323,7 @@ export default function CustomersPage() {
             </table>
           </div>
         )}
-        {!busy && (
+        {data && (
           <ListPager
             page={list.page}
             pageSize={list.pageSize}
@@ -375,7 +340,7 @@ export default function CustomersPage() {
           onSaved={(row) => {
             const created = form.customer === null;
             setForm(null);
-            replace(row);
+            list.refresh();
             setNotice(created ? `Đã thêm ${row.name}.` : `Đã cập nhật ${row.name}.`);
           }}
         />

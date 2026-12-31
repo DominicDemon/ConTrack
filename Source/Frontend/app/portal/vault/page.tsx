@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
+import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import { DateInput } from "@/components/ui/custom/date-input";
 import PortalHeader from "@/components/portal/portal-header";
 import CollapsibleNote from "@/components/portal/collapsible-note";
@@ -254,13 +255,8 @@ export default function CustomerVaultPage() {
     byDate(items ?? [], (item) => item.trashedAt ?? item.uploadedAt, order),
     `${query}|${from}|${to}|${folder}|${trash}|${order}`,
   );
-  useEffect(() => {
-    if (!reading) return;
-    const timer = setInterval(() => {
-      void load().catch(() => {});
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [reading, load]);
+  const refreshReading = useCallback(() => void load().catch(() => {}), [load]);
+  useVisiblePolling(refreshReading, 4000, reading);
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview.url);

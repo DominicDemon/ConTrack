@@ -8,7 +8,7 @@ public sealed class SupportTicketStoreState
     public List<AdminNotificationDto> AdminNotifications { get; set; } = [];
     public List<CustomerNotificationDto> CustomerNotifications { get; set; } = [];
 
-    /// <summary>Deleted tickets, kept because the customer's images are only in this file.</summary>
+    /// <summary>Deleted tickets, kept because the images of older tickets are only in this file.</summary>
     public List<DeletedSupportTicket> DeletedTickets { get; set; } = [];
 }
 

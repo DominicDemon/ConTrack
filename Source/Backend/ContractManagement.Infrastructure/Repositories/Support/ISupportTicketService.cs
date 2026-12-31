@@ -25,8 +25,22 @@ public interface ISupportTicketService
 
     Task<SupportTicketDto?> GetByIdAsync(int ticketId, int currentEmployeeId = 0, CancellationToken cancellationToken = default);
 
-    /// <summary>Ban Giám Đốc: every ticket customers sent, whatever the department and age. Messages and images are left out; the detail has them.</summary>
-    Task<IReadOnlyList<SupportTicketDto>> GetAllForDirectorAsync(CancellationToken cancellationToken = default);
+    /// <summary>One page of the tickets an employee may see, with how many there are of each status. Messages and images are left out; the detail has them.</summary>
+    Task<SupportTicketPage> GetPageForAdminAsync(
+        int currentEmployeeId,
+        SupportTicketListQuery query,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>Ban Giám Đốc: one page of every ticket customers sent, whatever the department and age.</summary>
+    Task<SupportTicketPage> GetPageForDirectorAsync(SupportTicketListQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>A picture of a ticket. <paramref name="ticket"/> is the ticket as read by the same person, which is what allows them to open it.</summary>
+    Task<(byte[] Bytes, string ContentType)?> GetImageAsync(
+        SupportTicketDto ticket,
+        long imageId,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>Ban Giám Đốc: one ticket with all its messages, internal ones included.</summary>
     Task<SupportTicketDto?> GetByIdForDirectorAsync(int ticketId, int directorId, CancellationToken cancellationToken = default);

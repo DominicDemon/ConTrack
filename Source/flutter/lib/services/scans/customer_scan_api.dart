@@ -212,6 +212,9 @@ class CustomerScanApi {
       'Cookie': _cookies.entries.map((e) => '${e.key}=${e.value}').join('; '),
   };
 
+  /// The session, for a picture the page loads by itself.
+  Map<String, String> get imageHeaders => {..._headers, 'Accept': 'image/*'};
+
   Future<dynamic> _request(
     String path, {
     String method = 'GET',

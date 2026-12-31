@@ -1,4 +1,27 @@
+using ContractManagement.Application.Common.Paging;
+
 namespace ContractManagement.API.Domains.Support;
+
+public sealed record SupportTicketListQuery(
+    string? Search = null,
+    string? Status = null,
+    string? Priority = null,
+    string? Department = null,
+    int Page = 1,
+    string? Sort = null,
+    bool Desc = false
+) : ListQuery(Search, Page, Sort, Desc);
+
+/// <param name="Counts">Tickets of each status among all those the reader may see, whatever the filters.</param>
+/// <param name="Departments">The departments these tickets are in, to filter by.</param>
+public sealed record SupportTicketPage(
+    List<SupportTicketDto> Items,
+    int Total,
+    int Page,
+    int PageSize,
+    Dictionary<string, int> Counts,
+    List<string> Departments
+) : ListPage<SupportTicketDto>(Items, Total, Page, PageSize, Counts);
 
 public sealed class SupportTicketDto
 {

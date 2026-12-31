@@ -271,7 +271,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const signedContract =
     !!record && (record.status === 4 || record.status === 5) && (content.templateSnapshot?.documentType ?? 1) === 1;
   const canAttach = signedContract && (user.canWrite || user.canCheck);
-  const { relations, contracts, pickingParent, parentDocId, parentMilestones } = useDraftRelations({
+  const { relations, parentPicker, pickingParent, parentDocId, parentMilestones } = useDraftRelations({
     id,
     content,
     record,
@@ -514,7 +514,7 @@ export default function DraftEditor({ id }: { id?: string }) {
             typeFilter={typeFilter}
             setTypeFilter={setTypeFilter}
             pickingParent={pickingParent}
-            contracts={contracts}
+            parentPicker={parentPicker}
             attachTo={attachTo}
             canManageTemplates={user.canManageTemplates}
             wordInfo={wordInfo}

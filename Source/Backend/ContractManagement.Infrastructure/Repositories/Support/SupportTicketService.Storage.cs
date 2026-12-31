@@ -59,26 +59,6 @@ public sealed partial class SupportTicketService
             }
         );
 
-    /// <summary>The first picture of a message. An image sent as data is too long for the column: its name is kept, its bytes stay in the store file.</summary>
-    private static void AddAttachment(MasterDbContext db, long messageId, string? url, string? name)
-    {
-        const int longest = 950;
-        if (string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(name))
-            return;
-        if (name?.Length > longest)
-            name = name[..longest];
-        db.TicketAttachments.Add(
-            new TicketAttachment
-            {
-                TicketMessageId = messageId,
-                FileName1 = url is null || url.Length > longest ? name ?? "image-attachment.png" : url,
-                FileName2 = name,
-                MimeType = "image/png",
-                UploadedAt = DateTime.UtcNow,
-            }
-        );
-    }
-
     /// <summary>A ticket is still worth showing without its picture, and the store file usually has it: only here a read error is not passed on.</summary>
     private async Task<List<TicketAttachment>> LoadTicketAttachmentsAsync(
         MasterDbContext db,
@@ -106,13 +86,16 @@ public sealed partial class SupportTicketService
     }
 
     // A database error here reaches the user as "try again": an empty or old list would look like the ticket is gone.
-    private async Task<List<SupportTicketDto>> LoadTicketsFromDbAsync(CancellationToken ct, int? limit = 100)
+    /// <summary>Every ticket, or those of one customer, without messages and pictures: enough to filter, sort and count a list.</summary>
+    private async Task<List<SupportTicketDto>> LoadTicketRowsAsync(int? customerId, CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
-        var newest = db.TicketSupports.AsNoTracking().Where(t => t.TicketStatus != DeletedStatus).OrderByDescending(t => t.CreatedAt);
-        var tickets = await (limit is { } count ? newest.Take(count) : newest).ToListAsync(ct);
-        return tickets.Count == 0 ? [] : await HydrateTicketDtosAsync(db, tickets, ct);
+        var tickets = await db
+            .TicketSupports.AsNoTracking()
+            .Where(t => t.TicketStatus != DeletedStatus && (customerId == null || t.CustomerId == customerId))
+            .ToListAsync(ct);
+        return tickets.Count == 0 ? [] : await HydrateTicketDtosAsync(db, tickets, ct, messages: false);
     }
 
     private async Task<SupportTicketDto?> LoadSingleTicketFromDbAsync(int ticketId, CancellationToken ct)
@@ -128,17 +111,20 @@ public sealed partial class SupportTicketService
     private async Task<List<SupportTicketDto>> HydrateTicketDtosAsync(
         MasterDbContext db,
         IReadOnlyList<TicketSupport> ticketEntities,
-        CancellationToken ct
+        CancellationToken ct,
+        bool messages = true
     )
     {
         var ticketIds = ticketEntities.Select(t => t.TicketSupportId).ToList();
 
-        var messages = await db
-            .TicketMessages.AsNoTracking()
-            .Where(m => m.TicketSupportId.HasValue && ticketIds.Contains(m.TicketSupportId.Value))
-            .ToListAsync(ct);
+        var ticketMessages = messages
+            ? await db
+                .TicketMessages.AsNoTracking()
+                .Where(m => m.TicketSupportId.HasValue && ticketIds.Contains(m.TicketSupportId.Value))
+                .ToListAsync(ct)
+            : [];
 
-        var attachments = await LoadTicketAttachmentsAsync(db, ticketIds, ct);
+        var attachments = messages ? await LoadTicketAttachmentsAsync(db, ticketIds, ct) : [];
 
         var assignments = await db
             .TicketSupportEmployees.AsNoTracking()
@@ -148,14 +134,19 @@ public sealed partial class SupportTicketService
         var departments = await db.Departments.AsNoTracking().ToDictionaryAsync(d => d.DepartmentId, d => d.DepartmentName, ct);
         var employees = await db.Employees.AsNoTracking().ToDictionaryAsync(e => e.EmployeeId, ct);
         var services = await db.Services.AsNoTracking().ToDictionaryAsync(s => s.ServiceId, s => s.ServiceName ?? string.Empty, ct);
-        var customers = await db.Customers.AsNoTracking().ToDictionaryAsync(c => c.CustomerId, ct);
+        var customers = await db
+            .Customers.AsNoTracking()
+            .Where(c => db.TicketSupports.Any(t => t.CustomerId == c.CustomerId))
+            .ToDictionaryAsync(c => c.CustomerId, ct);
+        var messagesOf = ticketMessages.ToLookup(m => m.TicketSupportId!.Value);
+        var assignmentsOf = assignments.ToLookup(a => a.TicketSupportId!.Value);
         var empDeptMap = await LoadEmployeeDepartmentMapAsync(db, ct);
 
         return ticketEntities
             .Select(e =>
             {
                 var resolvedDeptId = (int?)e.DepartmentId;
-                var ticketAssignments = assignments.Where(a => a.TicketSupportId == e.TicketSupportId).ToList();
+                var ticketAssignments = assignmentsOf[e.TicketSupportId].ToList();
                 if (!resolvedDeptId.HasValue)
                 {
                     var headEmpId = ticketAssignments.FirstOrDefault(a => a.EmployeeId.HasValue)?.EmployeeId;
@@ -167,7 +158,7 @@ public sealed partial class SupportTicketService
                 return MapEntityToDto(
                     e,
                     resolvedDeptId,
-                    messages.Where(m => m.TicketSupportId == e.TicketSupportId).ToList(),
+                    messagesOf[e.TicketSupportId].ToList(),
                     attachments,
                     ticketAssignments,
                     departments,
@@ -248,9 +239,13 @@ public sealed partial class SupportTicketService
             .GroupBy(a => a.TicketMessageId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var firstMessageId = messages.OrderBy(m => m.CreatedAt).FirstOrDefault(m => m.TicketMessageType == "INITIAL")?.TicketMessageId;
+        var requestImages = firstMessageId is { } first ? attachmentDict.GetValueOrDefault(first) ?? [] : [];
+
         return new SupportTicketDto
         {
             TicketSupportId = (int)e.TicketSupportId,
+            AttachmentUrls = ImageRefs(requestImages),
             CustomerId = (int?)e.CustomerId,
             TenantId = (int?)e.TenantId,
             TenantName = customerCompany,
@@ -313,6 +308,7 @@ public sealed partial class SupportTicketService
                 {
                     var msgAtts = attachmentDict.GetValueOrDefault(m.TicketMessageId);
                     var firstAtt = msgAtts?.FirstOrDefault();
+                    var stored = ImageRefs(msgAtts ?? []);
                     var senderCust =
                         m.TicketMessageSenderCustomerId.HasValue
                         && customers != null
@@ -336,7 +332,8 @@ public sealed partial class SupportTicketService
                         IsFromEmployee = m.TicketMessageSenderEmployeeId.HasValue,
                         TicketMessageContent = m.TicketMessageContent ?? string.Empty,
                         TicketMessageType = m.TicketMessageType ?? "TEXT",
-                        TicketMessageAttachmentUrl = firstAtt?.FileName1,
+                        TicketMessageAttachmentUrl = stored.FirstOrDefault() ?? firstAtt?.FileName1,
+                        AttachmentUrls = stored,
                         TicketMessageAttachmentName = firstAtt?.FileName2,
                         CreatedAt = Utc(m.CreatedAt) ?? DateTime.UtcNow,
                     };
@@ -393,7 +390,10 @@ public sealed partial class SupportTicketService
                             if (
                                 (
                                     string.IsNullOrWhiteSpace(dbMsg.TicketMessageAttachmentUrl)
-                                    || !dbMsg.TicketMessageAttachmentUrl.StartsWith("data:image", StringComparison.OrdinalIgnoreCase)
+                                    || (
+                                        !dbMsg.TicketMessageAttachmentUrl.StartsWith("data:image", StringComparison.OrdinalIgnoreCase)
+                                        && !dbMsg.TicketMessageAttachmentUrl.StartsWith(ImageRef, StringComparison.Ordinal)
+                                    )
                                 ) && !string.IsNullOrWhiteSpace(stMsg.TicketMessageAttachmentUrl)
                             )
                             {
@@ -536,7 +536,8 @@ public sealed partial class SupportTicketService
         SupportTicketDto src,
         string viewerRole,
         int? viewerEmployeeId,
-        int? viewerDepartmentId
+        int? viewerDepartmentId,
+        string? imageApi = null
     )
     {
         var copy = CloneTicket(src);
@@ -567,6 +568,7 @@ public sealed partial class SupportTicketService
                 .ToList();
         }
 
+        AddressImages(copy, imageApi ?? (viewerRole == "CUSTOMER" ? "/api/customer/support/tickets" : "/api/internal/tickets"));
         return copy;
     }
 

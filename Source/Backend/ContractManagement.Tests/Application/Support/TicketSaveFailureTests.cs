@@ -22,6 +22,7 @@ public sealed class TicketSaveFailureTests : IDisposable
     private readonly int _customer = 2_000_000 + Random.Shared.Next(1_000_000);
     private readonly BrokenSave _save = new();
     private readonly Mailbox _mail = new();
+    private readonly MemoryFileStore _files = new();
     private readonly ErrorLog _log = new();
     private readonly ServiceProvider _services;
     private readonly SupportTicketService _service;
@@ -78,6 +79,7 @@ public sealed class TicketSaveFailureTests : IDisposable
             _mail,
             Options.Create(new PrivateFileStorageOptions { RootPath = _folder }),
             new ConfigurationBuilder().Build(),
+            _files,
             _log
         );
     }
@@ -104,6 +106,7 @@ public sealed class TicketSaveFailureTests : IDisposable
         Assert.Empty(await _service.GetAllForTenantAsync(0, "", _customer, null, null, null));
         Assert.Empty((await _service.GetCustomerNotificationsAsync(_customer, "all", 100)).Items);
         Assert.Empty(_mail.Sent);
+        Assert.Empty(_files.Files);
         Assert.Contains(_log.Errors, e => e.StartsWith("Không lưu được ticket"));
     }
 

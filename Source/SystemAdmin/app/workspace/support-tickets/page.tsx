@@ -1,13 +1,13 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Headset } from "lucide-react";
 
 import { CUSTOMER_TICKETS_PATH } from "@/components/internal/internal-nav";
 import { TicketList } from "@/components/internal/ticket-list";
 import { useTicketUser } from "@/components/internal/ticket-user";
-import { ticketApi, type TicketDto } from "@/services/internal-ticket-api";
+import { ticketApi } from "@/services/internal-ticket-api";
 import s from "@/components/internal/workspace.module.css";
 
 const SECTIONS: Record<string, string> = {
@@ -24,9 +24,6 @@ function SupportTickets() {
   const section = params.get("tab");
   const sectionLabel = section ? SECTIONS[section] : undefined;
   const user = useTicketUser();
-  const [tickets, setTickets] = useState<TicketDto[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
 
   // Ban Giám Đốc has its own list with every department.
   const canAccess = user.canAccess && !user.isDirector;
@@ -47,29 +44,6 @@ function SupportTickets() {
         `/workspace/support-tickets/${id}${sectionLabel && section ? "?" + new URLSearchParams({ tab: section }) : ""}`,
       );
   }, [ticketId, router, sectionLabel, section]);
-
-  const load = useCallback(async () => {
-    if (!canAccess) return;
-    setBusy(true);
-    try {
-      setTickets(await ticketApi.getAll());
-      setError("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tải được danh sách yêu cầu.");
-    } finally {
-      setBusy(false);
-    }
-  }, [canAccess]);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the list once, like the other lists
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    const update = () => void load();
-    window.addEventListener("admin-support-ticket-updated", update);
-    return () => window.removeEventListener("admin-support-ticket-updated", update);
-  }, [load]);
 
   if (!canAccess)
     return (
@@ -98,10 +72,7 @@ function SupportTickets() {
         </div>
       </div>
       <TicketList
-        tickets={tickets}
-        busy={busy}
-        error={error}
-        onRefresh={() => void load()}
+        load={ticketApi.page}
         onOpen={(id) => router.push(`/workspace/support-tickets/${id}?tab=${encodeURIComponent(section ?? "history")}`)}
       />
     </div>

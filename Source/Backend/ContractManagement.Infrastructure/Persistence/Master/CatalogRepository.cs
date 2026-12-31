@@ -1,3 +1,4 @@
+using ContractManagement.Application.Common.Paging;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using Microsoft.EntityFrameworkCore;
@@ -9,20 +10,12 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
     private const int CustomerActive = 1,
         CustomerLocked = 0;
 
-    public async Task<List<CustomerRow>> Customers(string? search, long? owner, CancellationToken ct)
+    public async Task<ListPage<CustomerRow>> Customers(CustomerListQuery query, long? owner, CancellationToken ct)
     {
-        var term = search?.Trim();
-        var query = db.Customers.AsNoTracking().Where(c => owner == null || c.CustomerOwnerEmployeeId == owner);
-        if (!string.IsNullOrEmpty(term))
-            query = query.Where(c =>
-                c.CustomerDisplayName.Contains(term)
-                || c.CustomerPersonalPhone.Contains(term)
-                || (c.CustomerEmail != null && c.CustomerEmail.Contains(term))
-            );
-        // shortcut: first 500 by name, no paging; add server paging when customer lists grow past that.
-        return await query
+        var all = await db
+            .Customers.AsNoTracking()
+            .Where(c => owner == null || c.CustomerOwnerEmployeeId == owner)
             .OrderBy(c => c.CustomerDisplayName)
-            .Take(500)
             .Select(c => new CustomerRow(
                 c.CustomerId,
                 c.CustomerDisplayName,
@@ -48,6 +41,42 @@ public sealed class CatalogRepository(MasterDbContext db) : ICatalogAdmin
                 )
             ))
             .ToListAsync(ct);
+        var found = ListPaging.Search<CustomerRow>(query.Search, r => [r.Name, r.Phone, r.Email, r.Address, r.TaxIdentifier, r.GroupName]);
+        var rows = all.Where(r =>
+            (string.IsNullOrEmpty(query.Status) || (query.Status == "ACTIVE") == r.Active)
+            && (string.IsNullOrEmpty(query.Kind) || r.PartyType == query.Kind)
+            && (
+                string.IsNullOrEmpty(query.OwnerId)
+                || (query.OwnerId == "NONE" ? r.OwnerId is null : r.OwnerId?.ToString() == query.OwnerId)
+            )
+            && found(r)
+        );
+        var (items, total, page) = ListPaging.Cut(
+            rows,
+            query,
+            query.Sort switch
+            {
+                "name" => r => r.Name,
+                "contact" => r => r.Phone,
+                "business" => r => r.BusinessCount,
+                "owner" => r => r.OwnerName,
+                "status" => r => r.Active,
+                "created" => r => r.CreatedAt,
+                _ => null,
+            }
+        );
+        return new(
+            items,
+            total,
+            page,
+            ListPaging.PageSize,
+            new()
+            {
+                ["ALL"] = all.Count,
+                ["ACTIVE"] = all.Count(r => r.Active),
+                ["LOCKED"] = all.Count(r => !r.Active),
+            }
+        );
     }
 
     public async Task<CustomerRow> CustomerRow(long id, CancellationToken ct) =>

@@ -1,3 +1,4 @@
+import type { ServerPage } from "@/components/internal/server-list";
 /**
  * API contract between the web app and the API for paper-signing evidence, as
  * Master_Database_HuongDan describes it: F18 (upload the scan of the signed paper for the agreed
@@ -60,6 +61,8 @@ export interface ContractListItem {
   paperCopies: PaperCopies | null;
   /** BUSINESS signs on paper; PERSON signed by OTP and filed its printed copy with the red seal. */
   partyType: "BUSINESS" | "PERSON";
+  /** Where it stands in paper signing: its copy to check, to send again, to send, or accepted. */
+  step: "review" | "resend" | "upload" | "accepted" | "other";
 }
 
 /** Paper copies of a contract, totals so far; null on a contract = not tracked. Dates are yyyy-MM-dd. */
@@ -319,7 +322,8 @@ export interface DownloadedScanFile {
 }
 
 export interface SignedEvidenceApi {
-  listContracts(): Promise<ContractListItem[]>;
+  /** One page; `counts` has how many contracts each filter of the queue holds. */
+  listContracts(query: string): Promise<ServerPage<ContractListItem>>;
   getOverview(documentId: string): Promise<SignedEvidenceOverview>;
   /** Records a paper-signing step for the current version and answers with the fresh overview. */
   setPaperStep(documentId: string, step: PaperStep, done: boolean): Promise<SignedEvidenceOverview>;

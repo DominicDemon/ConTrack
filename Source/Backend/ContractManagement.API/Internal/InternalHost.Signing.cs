@@ -100,11 +100,21 @@ public static partial class InternalHost
         );
         secured.MapGet(
             "/contract-signing-monitor",
-            async (string? search, int? status, string? partyType, HttpContext c, IInternalRepository r, CancellationToken ct) =>
+            async (
+                string? search,
+                string? step,
+                string? partyType,
+                int? page,
+                string? sort,
+                bool? desc,
+                HttpContext c,
+                IInternalRepository r,
+                CancellationToken ct
+            ) =>
             {
                 if (!Current(c).CanManageContractWorkflow)
                     throw new InternalAppException(403, "Bạn không có quyền theo dõi ký.");
-                return Results.Ok(await r.SigningMonitor(string.IsNullOrWhiteSpace(search) ? null : search.Trim(), status, ct, partyType));
+                return Results.Ok(await r.SigningMonitor(new(search, step, partyType, page ?? 1, sort, desc == true), ct));
             }
         );
         secured.MapGet("/contract-signing-monitor/{id:long}", async (long id, HttpContext c, IInternalRepository r, CancellationToken ct) =>

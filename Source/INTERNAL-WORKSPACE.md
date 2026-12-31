@@ -121,7 +121,7 @@ góp ý chuyển từ bản trước không tính. Đã đồng ý thì ẩn khu
 (`PUT` / `DELETE /api/customer/reviews/{id}/comments/{commentId}`) khi lần gửi còn mở và nhân viên chưa trả lời hoặc xử lý góp ý đó.
 
 **Mẫu Word:** không hiện và không bắt buộc các trường Bên A / Bên B nhập tay (thông tin hai bên nằm trong file Word); vẫn chọn khách
-hàng và loại bên giao dịch. Hồ sơ mở để xem tự hiện bản xem trước Word. Nhận xét nội bộ thêm được nhiều dòng ("+ Thêm nhận xét"),
+hàng và loại bên giao dịch. Hồ sơ mở để xem là một trang như màn tạo, khung Word chỉ đọc, không có khung xem trước PDF. Nhận xét nội bộ thêm được nhiều dòng ("+ Thêm nhận xét"),
 gửi một lần (`items` trong `POST /contract-drafts/{id}/internal-comments`).
 
 ## Nhân viên & phân quyền
@@ -203,7 +203,7 @@ xóa ciphertext khi rời hàng đợi. Callback `GET /api/sms/esms/callback` ch
 - Ảnh mới tối đa 5 MB/ảnh và 10 MB tổng; chỉnh rộng 1–16 cm, giữ tỷ lệ và căn trái/giữa/phải. PNG/JPEG có sẵn trong Word được hiển thị ở khung chỉnh sửa; PDF là bản đối chiếu bố cục.
 - Màn tạo nháp giữ các thông tin khách hàng, ngày và số tiền; mẫu sửa tay không tự thay các thông tin đó vào chữ của Word.
 - Chọn loại hợp đồng (1), phụ lục (2), bàn giao (3), biên lai (4), đề nghị thanh toán (5). Bộ chọn hợp đồng chỉ lấy mẫu loại 1 đang hoạt động.
-- Tạo PDF, kiểm tra rồi xác nhận kích hoạt. Sửa nội dung yêu cầu xem trước lại.
+- Tạo và sửa mẫu trên một trang (`/workspace/templates/new`, `/workspace/templates/{id}`) như màn tạo hợp đồng, không có bước xem trước. **Lưu mẫu** lưu luôn nội dung Word; lúc lưu máy chủ dựng thử PDF, lỗi thì không lưu.
 - Các API mới là `/api/internal/contract-templates/word/extract`, `/word/preview`, `/word/activate`, cùng session/CSRF/quyền nội bộ hiện có.
 - File gốc, DOCX cố định và JSON được lưu private storage với SHA-256. Snapshot nháp giữ khóa và hash DOCX, hỗ trợ xem trước PDF và tải DOCX.
 - `003-template-fields.sql` bổ sung bảng trường mẫu (chạy tay, có thể chạy lại trên DB đã cài). Schema chính là `MasterDB-Optimize_v1.sql`.
@@ -249,7 +249,7 @@ khi chạy/build frontend, với cấu hình DB legacy riêng. Không trỏ DbCo
 - Bảng mới hỗ trợ thêm hàng dưới hàng chọn, xóa hàng chọn, thêm/xóa cột cuối,
   gộp với ô bên phải, tách ô đã gộp và bật/tắt viền in.
   Các thao tác cấu trúc này chỉ áp dụng cho bảng mới. Tối đa 20 bảng, mỗi bảng 50 hàng × 12 cột.
-- Chọn **Cập nhật bản xem trước** sau khi sửa. PDF cũ không được dùng để kích hoạt.
+- Sửa xong bấm **Lưu mẫu**; không cần cập nhật bản xem trước.
 - `WordTemplateInput.Tables` lưu các bảng theo vị trí paragraph gốc; máy chủ tạo OpenXML,
   quét placeholder trong tài liệu sau khi chèn và đưa bảng vào DOCX cố định của mẫu/snapshot.
 

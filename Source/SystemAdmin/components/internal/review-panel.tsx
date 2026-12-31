@@ -21,7 +21,7 @@ const inSevenDays = () => { const d = new Date(Date.now() + 7 * 864e5); return n
 const customerPortalLoginUrl = process.env.NEXT_PUBLIC_CUSTOMER_PORTAL_URL || "http://localhost:3000/portal/login";
 
 /** Customer review actions and history for a saved draft. All state transitions are re-checked by the API. */
-export default function ReviewPanel({ record, dirty, onChanged, onLocate = focusIssue, beforeReview }: { beforeReview?: ReactNode; onLocate?: (path:string) => void; record: DraftRecord; dirty: boolean; onChanged: () => void }) {
+export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: { beforeReview?: ReactNode; record: DraftRecord; dirty: boolean; onChanged: () => void }) {
   const user = useInternalUser();
   const sendIssues = validateSend(record.content);
   const [confirmed, setConfirmed] = useState(false);
@@ -219,7 +219,7 @@ export default function ReviewPanel({ record, dirty, onChanged, onLocate = focus
     {canSend && canSendToCustomer && <div id="review-send-guidance" className={s.muted} style={{ marginTop: 8 }} aria-live="polite">
       {sendWaiting ? <p role="status" className={ui.notice}>{sendWaiting}</p> : dirty ? <p>Lưu nháp để cập nhật thông tin và kiểm tra điều kiện gửi khách.</p> : record.sendBlockedReason || sendIssues.length ? <>
         <p>Chưa thể gửi khách: {record.sendBlockedReason || "Cần hoàn thiện thông tin hợp đồng."}</p>
-        {sendIssues.map((issue,i) => <button key={i} type="button" className={ui.secondaryButton} onClick={() => onLocate(issue.path)}>{issue.message}</button>)}
+        {sendIssues.map((issue,i) => <button key={i} type="button" className={ui.secondaryButton} onClick={() => focusIssue(issue.path)}>{issue.message}</button>)}
       </> : <p>Nháp đã đủ thông tin. Bạn có thể gửi phiên bản này cho khách xem và phản hồi.</p>}
     </div>}
     {latest?.status === "CHANGES_REQUESTED" && record.locked && (user.canWrite || user.canCheck) && <p role="status" className={ui.notice} style={{ marginTop: 8 }}>Khách đã góp ý và yêu cầu sửa. Sale hoặc Hành chính bấm <strong>Tạo phiên bản mới để chỉnh sửa</strong>, sửa nội dung theo các góp ý bên dưới, rồi {direct ? "gửi lại khách" : "trình Hành chính và gửi lại khách"}.</p>}

@@ -12,18 +12,18 @@ import { customerCreateReady } from "./customer-create-fields";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, GripVertical, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
+import { ArrowLeft, ArrowDown, ArrowUp, Building2, FileText, Files, ListChecks, Plus, RefreshCw, Save, Trash2, Users } from "lucide-react";
 import { completePartyFields, contentForServer, internalApi, InternalApiError, money, dateTime, documentStatusLabel, documentTypeLabel, type DraftRelations, type DraftSummary, type DraftMilestone, type BusinessOption, type DraftContent, type DraftRecord, type TemplateDefinition, type CustomerOption, type CustomerLookupResult, type CustomerInput, type DraftItem } from "@/services/internal-api";
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import { internalStyles as ui } from "./internal-theme";
-import DraftPreview from "./draft-preview";
 import WordDraftPreview from "./word-draft-preview";
+import WordReadView from "./word-read-view";
 import TemplateUpload, { type WordForSave } from "./template-upload";
 import ReviewPanel from "./review-panel";
 import SigningWorkflowGuide from "./signing-workflow-guide";
 import ApprovalPanel from "./approval-panel";
 import { useInternalUser } from "./internal-shell";
+import { useLeaveGuard } from "./use-leave-guard";
 import s from "./workspace.module.css";
 /** Company defaults only for the fields this template has: the server refuses any other key ("Trường nhập không thuộc mẫu"). */
 const withTemplateDefaults = (template: TemplateDefinition | null | undefined) => template
@@ -39,7 +39,7 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [templates, setTemplates] = useState<TemplateDefinition[]>([]); const [customers, setCustomers] = useState<CustomerLookupResult[]>([]);
   const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [conflict, setConflict] = useState(false);
   const [dirty, setDirty] = useState(false); const dirtyRef = useRef(false); const form = useRef<HTMLFormElement>(null);
-  const [mobile, setMobile] = useState(false); const [tab, setTab] = useState("edit"); const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
   /** Quick-create only: a tổng công ty is a business customer with a group name (its contracts still name one company). */
   const [groupName, setGroupName] = useState(""); const [groupCustomer, setGroupCustomer] = useState(false); const [customerBusy, setCustomerBusy] = useState(false);
   const [customerSearch, setCustomerSearch] = useState(""); const [searching, setSearching] = useState(false); const [lookupError, setLookupError] = useState(""); const [loadAttempt, setLoadAttempt] = useState(0);
@@ -64,7 +64,6 @@ export default function DraftEditor({ id }: { id?: string }) {
   const prepareWord = useRef<(() => Promise<WordForSave | null>) | null>(null);
   const wordReadVersion = useRef(0);
   const retryLoad = (next: (v: number) => number) => { setLoading(true); setError(""); setLoadAttempt(next); };
-  useEffect(() => { const mq = window.matchMedia("(max-width: 850px)"); const update = () => setMobile(mq.matches); update(); mq.addEventListener("change", update); return () => mq.removeEventListener("change", update); }, []);
   useEffect(() => { let active = true;
     const query = id ? null : new URLSearchParams(window.location.search); const parentId = query?.get("parent") ?? null;
     const prefillCustomerId = !parentId && !query?.get("renew") ? query?.get("customerId") : null;
@@ -163,18 +162,7 @@ export default function DraftEditor({ id }: { id?: string }) {
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [customerSearch, id]);
-  useEffect(() => {
-    const unload = (e: BeforeUnloadEvent) => { if (dirtyRef.current) { e.preventDefault(); e.returnValue = ""; } };
-    const click = (e: MouseEvent) => { const target = (e.target as HTMLElement).closest("a[href],button[data-leave-workspace]"); if (target && dirtyRef.current && !window.confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?")) { e.preventDefault(); e.stopPropagation(); } };
-    // Navigation API handles browser Back/Forward before a same-document traversal.
-    // Full page departures remain covered by beforeunload.
-    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
-    const traverse = (event: Event) => { if ((event as Event & { navigationType?: string }).navigationType === "traverse" && event.cancelable && dirtyRef.current
-      && !window.confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?")) event.preventDefault(); };
-    navigation?.addEventListener("navigate", traverse);
-    window.addEventListener("beforeunload", unload); document.addEventListener("click", click, true);
-    return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", click, true); navigation?.removeEventListener("navigate", traverse); };
-  }, []);
+  useLeaveGuard(dirtyRef);
   const change = useCallback((update: (old: DraftContent) => DraftContent) => {
     if (receipt.current !== undefined) receipt.current = null;
     setContent(old => {
@@ -392,6 +380,16 @@ export default function DraftEditor({ id }: { id?: string }) {
   const canEditTerms = user.canCheck || directorDraft || (user.canWrite && (!record || String(record.employeeId) === String(user.id)));
   const showWordSections = !!template.wordStorageKey || content.terms.some(isGroupedWordSection);
   const inlineWord = !!template.wordStorageKey && canEditTerms && !readOnly;
+  const download = <WordDraftPreview downloadOnly content={content} draftId={record?.id} dirty={dirty}/>;
+  const wordContent = <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
+        inline={{download:inlineWord ? download : undefined,readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,receipt,prepareSave:prepareWord,saving:busy,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
+          onItems: value => {
+            if (readOnly) return;
+            // No items table in the Word: no items, and none required (the server decides the same when it opens the Word).
+            if (!value) { if (content.wordItemsTable !== false || content.items.length) change(c => ({ ...c, wordItemsTable: false, items: [] })); return; }
+            if (content.wordItemsTable === true && JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent) return;
+            change(c => ({ ...c, wordItemsTable: true, items: value.items, vatPercent: value.vatPercent }));
+          }}}/>;
   const editor = <div className={s.formPane}><form ref={form} onSubmit={e => { e.preventDefault(); void save(); }}><fieldset disabled={busy || readOnly} style={{ border: 0, padding: 0, minWidth: 0 }}>
     <section id="contract-info" tabIndex={-1} className={s.section}><h2><FileText/>Thông tin hợp đồng</h2><div className={s.fields}>
       {record?.renewalSourceId && <p>Gia hạn từ <Link href={`/workspace/contracts/drafts/${record.renewalSourceId}`}>{record.renewalSourceCode}</Link></p>}
@@ -507,19 +505,13 @@ export default function DraftEditor({ id }: { id?: string }) {
       {numberSetup.error && <p className={ui.error} role="alert">{numberSetup.error}</p>}
     </div></section>
     <section id="provider-fields" tabIndex={-1} className={s.section}><details open={!template.wordStorageKey || undefined}><summary><Building2/> Công ty mình · Bên B</summary><div className={s.fields}>{template.fields.filter(f => f.key.startsWith("PROVIDER_")).map(partyField)}</div></details></section>
+    {/* Not disabled when only read: the Word can still be opened full screen. Its own fields are read-only by themselves. */}
+    </fieldset><fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
     <section id="contract-terms" tabIndex={-1} className={s.section}><h2><ListChecks/>{showWordSections ? "Nội dung hợp đồng" : "Điều khoản hợp đồng"}</h2>
       {/* The items table sits in the contract's content: the Word table itself when the Word file has one, otherwise this table. */}
       {/* Items and prices are only the price table written in the Word text; there is no separate items table to fill. */}
-      {template.wordStorageKey && <TemplateUpload key={String(template.id) + ":" + template.wordStorageKey} draft={record ?? undefined} onImported={() => {}}
-        inline={{readOnly:!inlineWord,content,saved:record?.content,templateId:String(template.id),renewalId:renewal?.id,receipt,prepareSave:prepareWord,saving:busy,changed:() => {setDirty(true); dirtyRef.current=true;setSuccess("");},
-          onItems: value => {
-            if (readOnly) return;
-            // No items table in the Word: no items, and none required (the server decides the same when it opens the Word).
-            if (!value) { if (content.wordItemsTable !== false || content.items.length) change(c => ({ ...c, wordItemsTable: false, items: [] })); return; }
-            if (content.wordItemsTable === true && JSON.stringify(value.items) === JSON.stringify(content.items) && value.vatPercent === content.vatPercent) return;
-            change(c => ({ ...c, wordItemsTable: true, items: value.items, vatPercent: value.vatPercent }));
-          }}}/>}
-      <fieldset hidden={!!template.wordStorageKey} disabled={!canEditTerms || showWordSections} style={{border:0,padding:0}}>
+      {template.wordStorageKey && (record && !inlineWord ? <WordReadView record={record} download={download}>{wordContent}</WordReadView> : wordContent)}
+      <fieldset hidden={!!template.wordStorageKey} disabled={readOnly || !canEditTerms || showWordSections} style={{border:0,padding:0}}>
       {!template.isImported && <Field label="Căn cứ hợp đồng"><textarea className={`${ui.field} ${s.termContent}`} maxLength={4000} value={content.fields.CONTRACT_LEGAL_BASES ?? ""} onChange={e => setField("CONTRACT_LEGAL_BASES", e.target.value)}/></Field>}
       <div style={{ marginTop: 18 }}>{showWordSections
         ? wordDisplaySections(content.terms).map(section => (
@@ -540,25 +532,17 @@ export default function DraftEditor({ id }: { id?: string }) {
         <option>Định nghĩa</option>
         <option>Phụ lục</option>
       </select>}
-    </fieldset></section>{rule.milestones && <PaymentEditor content={content} change={change}/>}<section className={s.section}><h2>Thông tin bổ sung theo mẫu</h2>{template.fields.filter(f => !f.key.startsWith("CUSTOMER_") && !f.key.startsWith("PROVIDER_") && f.key !== "CONTRACT_LEGAL_BASES").map(f => <Field key={f.key} label={f.label} required={f.required} >{f.dataType === "SELECT" ? <select className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}><option value="">Chọn giá trị</option>{f.options?.map(o => <option key={o}>{o}</option>)}</select> : <input className={ui.field} type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"} step="any" min={f.min ?? undefined} max={f.max ?? undefined} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}/>}</Field>)}</section><section className={ui.notice}><strong>Nháp có thể lưu khi chưa hoàn thiện</strong>{issues.length > 0 && <ul>{issues.map((issue,i) => <li key={i}><button type="button" className={ui.secondaryButton} onClick={() => focusIssue(issue.path)}>{issue.message}</button></li>)}</ul>}<p className={s.muted} style={{ marginTop: 6 }}>{missing.length ? `Cần bổ sung: ${missing.join(", ")}.` : "Đã đủ các trường thông tin của mẫu. Hợp đồng vẫn là bản nháp, chưa được duyệt hoặc ký."}</p></section>
+    </fieldset></section></fieldset><fieldset disabled={busy || readOnly} style={{ border: 0, padding: 0, minWidth: 0 }}>{rule.milestones && <PaymentEditor content={content} change={change}/>}<section className={s.section}><h2>Thông tin bổ sung theo mẫu</h2>{template.fields.filter(f => !f.key.startsWith("CUSTOMER_") && !f.key.startsWith("PROVIDER_") && f.key !== "CONTRACT_LEGAL_BASES").map(f => <Field key={f.key} label={f.label} required={f.required} >{f.dataType === "SELECT" ? <select className={ui.field} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}><option value="">Chọn giá trị</option>{f.options?.map(o => <option key={o}>{o}</option>)}</select> : <input className={ui.field} type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"} step="any" min={f.min ?? undefined} max={f.max ?? undefined} value={content.fields[f.key] ?? ""} onChange={e => setField(f.key,e.target.value)}/>}</Field>)}</section><section className={ui.notice}><strong>Nháp có thể lưu khi chưa hoàn thiện</strong>{issues.length > 0 && <ul>{issues.map((issue,i) => <li key={i}><button type="button" className={ui.secondaryButton} onClick={() => focusIssue(issue.path)}>{issue.message}</button></li>)}</ul>}<p className={s.muted} style={{ marginTop: 6 }}>{missing.length ? `Cần bổ sung: ${missing.join(", ")}.` : "Đã đủ các trường thông tin của mẫu. Hợp đồng vẫn là bản nháp, chưa được duyệt hoặc ký."}</p></section>
   </fieldset></form></div>;
   return <><div className={s.editorHeader}><Link href="/workspace/contracts/drafts" className={s.iconButton} aria-label="Về danh sách"><ArrowLeft size={20}/></Link><div><h1>{readOnly ? `Xem ${documentTypeLabel(template.documentType).toLowerCase()}` : id ? `Chỉnh sửa ${documentTypeLabel(template.documentType).toLowerCase()}` : parent ? "Tạo văn bản đi kèm" : "Tạo hợp đồng"}</h1>{record && <p className={s.muted}>{`${record.employeeName} · Cập nhật ${dateTime(record.updatedAt)}`}</p>}</div><div className={s.actions}><span className={`${s.badge} ${dirty ? s.warning : ""}`}>{dirty ? "Chưa lưu thay đổi" : record ? "Đã lưu" : "Nháp mới"}</span>{!readOnly && <button disabled={busy || customerBusy} className={ui.primaryButton} onClick={save}><Save size={17}/>{busy ? "Đang lưu…" : "Lưu nháp"}</button>}</div></div>
     {(error || success) && <div className={s.messages}>{error && <div role="alert" className={ui.error}>{error}{conflict && <button className={ui.secondaryButton} style={{ marginLeft: 12 }} onClick={reload}>Tải lại bản mới</button>}</div>}{success && <div role="status" className={ui.notice}>{success}</div>}</div>}
     <div className={s.messages}>
       {record ? <ReviewPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}
-        onLocate={path => { setTab("edit"); requestAnimationFrame(() => focusIssue(path)); }}
         beforeReview={!record.content.officeOrigin && !record.content.directorOrigin && <ApprovalPanel record={record} dirty={dirty} onChanged={() => retryLoad(v => v + 1)}/>}/>
         : <SigningWorkflowGuide direct={directorDraft || (user.canCheck && !user.canWrite)} director={directorDraft} business={content.partyType === "BUSINESS"}/>}
     </div>
-    {/* A Word draft is edited full width: its PDF is updated and opened from the Word toolbar, no preview pane. */}
-    {inlineWord ? <div className={s.editorBody} style={{display:"block",height:"auto"}}>{editor}<WordDraftPreview downloadOnly content={content} draftId={record?.id} dirty={dirty}/></div> : <>
-    <div className={s.mobileTabs}><button type="button" className={tab === "edit" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("edit")}>Soạn thảo</button><button type="button" className={tab === "preview" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("preview")}>Xem trước</button></div>
-    <div className={s.editorBody} style={mobile ? {height:"calc(100dvh - 140px)",minHeight:480}:undefined}><PanelGroup direction="horizontal">
-      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="edit"?"block":"none",flexGrow:1}:undefined}>{editor}</Panel>
-      {!mobile && <PanelResizeHandle aria-label="Điều chỉnh chiều rộng vùng soạn thảo" style={{width:10,display:"grid",placeItems:"center"}}><GripVertical size={14}/></PanelResizeHandle>}
-      <Panel defaultSize={50} minSize={30} style={mobile ? {display:tab==="preview"?"block":"none",flexGrow:1}:undefined}>
-        {content.templateSnapshot?.wordStorageKey ? <WordDraftPreview content={content} draftId={record?.id} dirty={dirty}/> : <DraftPreview content={content} code={record?.code} signed={record?.status === 4 || record?.status === 5}/>}
-      </Panel></PanelGroup></div></>}
+    {/* One page to write or read a contract, no preview pane. */}
+    <div className={s.editorBody} style={{display:"block",height:"auto"}}>{editor}</div>
   </>;
 }
 

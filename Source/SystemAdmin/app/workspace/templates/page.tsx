@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { EyeOff, FilePlus2, Files, FileCheck2, RefreshCw, MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { TemplateInfoDialog } from "@/components/internal/catalog-dialogs";
-import TemplateUpload from "@/components/internal/template-upload";
 import s from "@/components/internal/workspace.module.css";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalApi, dateTime, documentTypeLabel, type TemplateSummary } from "@/services/internal-api";
@@ -19,8 +19,7 @@ export default function TemplatesPage() {
   const [rows, setRows] = useState<TemplateSummary[]>([]); const [search, setSearch] = useState("");
   const [type, setType] = useState(""); const [status, setStatus] = useState(""); const [parent, setParent] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(true); const [acting, setActing] = useState(false); const [reload, setReload] = useState(0);
-  const [upload, setUpload] = useState<{ row: TemplateSummary; replace: boolean } | null>(null);
-  const [editing, setEditing] = useState<TemplateSummary | null>(null); const [editingWord, setEditingWord] = useState<TemplateSummary | null>(null);
+  const [editing, setEditing] = useState<TemplateSummary | null>(null);
   useEffect(() => { if (!canManageTemplates) return; let active = true;
     void internalApi<TemplateSummary[]>("/contract-template-library").then(list => { if (active) setRows(list); })
       .catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setBusy(false); });
@@ -38,7 +37,6 @@ export default function TemplatesPage() {
   const filtered = !!(search || type || status || parent);
   const replace = (row: TemplateSummary) => setRows(list => list.map(r => r.id === row.id ? row : r));
   const refresh = () => { setBusy(true); setError(""); setReload(n => n + 1); };
-  const saved = (message: string) => { setNotice(message); refresh(); };
   const toggle = (row: TemplateSummary) => {
     if (!confirm(row.active
       ? `Ẩn mẫu ${row.name}? Mẫu sẽ không còn để chọn khi tạo văn bản mới; ${row.documentCount} văn bản đã tạo vẫn mở và in bình thường.`
@@ -51,8 +49,7 @@ export default function TemplatesPage() {
 
   return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quản lý văn bản</h1></div>
     <div className={s.actions}>
-      <TemplateUpload onImported={t => saved(`Đã lưu mẫu ${t.name}.`)}
-        trigger={open => <button className={ui.primaryButton} disabled={busy} onClick={open}><FilePlus2 size={18}/>Tạo mẫu văn bản</button>}/>
+      <Link href="/workspace/templates/new" className={ui.primaryButton}><FilePlus2 size={18}/>Tạo mẫu văn bản</Link>
     </div></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Mẫu văn bản", value: rows.length, icon: <Files size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
@@ -78,13 +75,13 @@ export default function TemplatesPage() {
           <td className={s.muted}>{dateTime(r.updatedAt ?? r.createdAt)}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end", whiteSpace: "nowrap" }}>
             {r.active ? <>
-              <button className={ui.secondaryButton} disabled={acting} onClick={() => setEditingWord(r)} title="Sửa nội dung và thiết lập tham số hợp đồng">Sửa nội dung</button>
+              <Link href={`/workspace/templates/${r.id}`} className={ui.secondaryButton}>Sửa nội dung</Link>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild><button className={ui.secondaryButton} disabled={acting} aria-label={`Thao tác cho ${r.name}`}><MoreHorizontal size={18}/></button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setEditing(r)}>Sửa thông tin mẫu</DropdownMenuItem>
-                  {r.word && <DropdownMenuItem onSelect={() => setUpload({ row: r, replace: true })}>Thay file Word</DropdownMenuItem>}
-                  {r.documentType === 1 && <DropdownMenuItem onSelect={() => setUpload({ row: r, replace: false })}>Tạo mẫu con</DropdownMenuItem>}
+                  {r.word && <DropdownMenuItem asChild><Link href={`/workspace/templates/new?replace=${r.id}`}>Thay file Word</Link></DropdownMenuItem>}
+                  {r.documentType === 1 && <DropdownMenuItem asChild><Link href={`/workspace/templates/new?parent=${r.id}`}>Tạo mẫu con</Link></DropdownMenuItem>}
                   <DropdownMenuSeparator/>
                   <DropdownMenuItem onSelect={() => toggle(r)}>Ẩn mẫu</DropdownMenuItem>
                 </DropdownMenuContent>
@@ -93,11 +90,6 @@ export default function TemplatesPage() {
           </div></td></tr>)}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="mẫu văn bản"/>}
     </section>
-    {upload && <TemplateUpload key={`${upload.row.id}-${upload.replace}`} startOpen
-      replace={upload.replace ? { id: upload.row.id, name: upload.row.name, documentType: upload.row.documentType } : undefined}
-      parent={upload.replace ? undefined : { id: upload.row.id, name: upload.row.name }}
-      trigger={() => null} onClose={() => setUpload(null)} onImported={t => saved(`Đã lưu mẫu ${t.name}.`)}/>}
-    {editingWord && <TemplateUpload key={editingWord.id} editTemplate={editingWord} onClose={() => setEditingWord(null)} onImported={t => saved(`Đã lưu nội dung mẫu ${t.name}.`)}/>}
     {editing && <TemplateInfoDialog template={editing} parents={rows} onClose={() => setEditing(null)}
       onSaved={row => { setEditing(null); replace(row); setNotice(`Đã cập nhật ${row.name}.`); }}/>}
   </div>;

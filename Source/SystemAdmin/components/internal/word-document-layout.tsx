@@ -20,14 +20,6 @@ export type InsertedColumn = { id: string; after: number; texts: Record<string, 
 export type TableLayout = { tableId: number; deletedRows: number[]; deletedColumns: number[]; widths?: number[]; heights?: Record<number, number>; inserted?: InsertedColumn[] };
 export type TableLayouts = { get: (tableId: number) => TableLayout | undefined; set: (layout: TableLayout) => void };
 
-/** The layouts as the server takes them (WordTableLayout): heights in twips. Untouched tables are left out. */
-export function layoutPayload(layouts: TableLayout[]) {
-  return layouts.filter(l => l.deletedRows.length || l.deletedColumns.length || l.widths || Object.keys(l.heights ?? {}).length || l.inserted?.length)
-    .map(l => ({ tableId: l.tableId, deletedRows: l.deletedRows, deletedColumns: l.deletedColumns, columnWidths: l.widths ?? null,
-      rowHeights: Object.fromEntries(Object.entries(l.heights ?? {}).map(([row, px]) => [row, Math.round(px * 15)])),
-      insertedColumns: (l.inserted ?? []).map(c => ({ after: c.after, texts: c.texts, width: c.width ?? null })) }));
-}
-
 type Cell = { id: number; blocks: DocumentBlock[]; start: number; span: number };
 function rowCells(rowBlocks: DocumentBlock[]): Cell[] {
   let at = 0;

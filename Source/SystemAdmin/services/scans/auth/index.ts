@@ -22,11 +22,6 @@ export const SCANNED_PERMISSIONS = {
   confirm: "contract.scanned.confirm",
 } as const;
 
-/** Issuing the 12-character file keys. */
-export const ENCRYPTION_KEY_PERMISSIONS = {
-  manage: "system.encryption_key.manage",
-} as const;
-
 export const scanAccessApi = {
   async me(): Promise<ScanUser> {
     const { data } = await scanApi.get<ScanUser>("/scan-access");

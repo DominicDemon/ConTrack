@@ -10,6 +10,7 @@ if (typeof branding.name !== "string" || !branding.name.trim() || branding.name 
 const nextConfig = {
   env: { NEXT_PUBLIC_APP_NAME: branding.name },
   output: "standalone",
+  poweredByHeader: false,
   // Shared TypeScript sources live beside this app in the monorepo.
   turbopack: { root: path.resolve(process.cwd(), "..") },
   experimental: {
@@ -34,6 +35,17 @@ const nextConfig = {
       { source: "/profile", destination: "/workspace", permanent: false },
       { source: "/support-tickets", destination: "/workspace/support-tickets", permanent: false },
       { source: "/support-tickets/:id", destination: "/workspace/support-tickets/:id", permanent: false },
+    ];
+  },
+  async headers() {
+    return [
+      // Other sites may not frame these screens, guess file types, or see our addresses (review links carry a token).
+      { source: "/:path*", headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'self' blob:" },
+        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Referrer-Policy", value: "same-origin" },
+      ] },
     ];
   },
   images: {

@@ -10,9 +10,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FILE_KEY_MAX, FILE_KEY_MIN } from "@/lib/file-key-policy";
 
-/** The header the API reads the employee's key from (FileKeyHeader). */
-export const FILE_KEY_HEADER = "X-File-Key";
-
 /** Thrown when the person closes the key dialog. */
 export class FileKeyCancelled extends Error {
   constructor() {

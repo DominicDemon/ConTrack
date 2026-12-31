@@ -228,9 +228,6 @@ public static class ScanEndpoints
             })
             .Need(ScannedContractPermissions.View);
 
-        routes.MapGet("/scanned-contracts/batches/{batchId:long}", async (long batchId, ScannedContractService service, CancellationToken ct) =>
-            Results.Ok(await service.GetBatchAsync(batchId, ct))).Need(ScannedContractPermissions.View);
-
         routes.MapGet("/scanned-contracts/jobs/{jobId:long}", async (long jobId, ScannedContractService service, CancellationToken ct) =>
             Results.Ok(await service.GetJobAsync(jobId, ct))).Need(ScannedContractPermissions.View);
 

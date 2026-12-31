@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { APP_NAME } from "@/lib/application-branding";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import { SafeAnalytics } from "@/components/safe-analytics";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarProvider } from "@/components/sidebar-context";
@@ -58,7 +57,6 @@ export default function RootLayout({
 
           <Toaster richColors position="top-right" />
         </ThemeProvider>
-        <SafeAnalytics />
       </body>
     </html>
   );

@@ -301,20 +301,6 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
         return terms;
     }
 
-    public async Task<WordPreview> EditorPreview(WordEditorPreview input, TemplateDefinition source, long? draftId, long actor, CancellationToken ct)
-    {
-        var extracted = ReadReceipt(input.Document.SourceToken, actor);
-        if (!string.Equals(extracted.SourceHash, source.WordSha256, StringComparison.OrdinalIgnoreCase))
-            throw new InternalAppException(409, "Nguồn Word đã thay đổi.");
-        var bytes = Prepare(input.Document, actor);
-        input.Content.UseTimesNewRoman = true;
-        input.Content.Terms = source.Terms.ToList();
-        var pdf = await RenderBytes(input.Content, source with { WordSha256 = Hash(bytes) }, bytes, true, ct);
-        var token = protector.Protect(JsonSerializer.Serialize(new Receipt(actor, DraftSignature(input.Content, source, draftId), extracted.SourceHash, Hash(bytes), DateTime.UtcNow.AddMinutes(30))));
-        cache.Set("draft-word:" + token, bytes, TimeSpan.FromMinutes(30));
-        return new(Convert.ToBase64String(pdf), token);
-    }
-
     private const string OfficeFingerprint = "onlyoffice";
     /// <summary>The values worked out from the items table: filled each time the contract is printed, never into the stored Word.</summary>
     private static readonly HashSet<string> AmountKeys = ["SUBTOTAL", "DISCOUNT", "VAT", "TOTAL_AMOUNT", "TOTAL_AMOUNT_WORDS", "CONTRACT_TOTAL_AMOUNT", "ITEM_LIST", "PAYMENT_SCHEDULE"];
@@ -375,7 +361,7 @@ public sealed class InternalWordTemplates(MasterDbContext db, InternalTemplateSt
     }
 
     /// <summary>
-    /// Previews the file OnlyOffice gives back and issues the same receipt as <see cref="EditorPreview"/>, so saving the draft
+    /// Previews the file OnlyOffice gives back and issues a receipt for it, so saving the draft
     /// (<see cref="ReviewedDocument"/>) is unchanged. The token proves the file was opened from this draft's source.
     /// </summary>
     public async Task<WordOfficePreviewResult> OfficePreview(WordOfficePreview input, TemplateDefinition source, long? draftId, long actor, CancellationToken ct)

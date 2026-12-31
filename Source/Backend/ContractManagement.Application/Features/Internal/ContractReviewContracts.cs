@@ -59,7 +59,6 @@ public interface IContractReviewRepository
 public interface IInternalSigningService
 {
     Task<IReadOnlyList<CompanySigningQueueItem>> Queue(InternalUser actor, CancellationToken ct);
-    Task<SigningStartResult> Start(long documentId, StartCompanySigningRequest request, InternalUser actor, CancellationToken ct);
     Task<SigningStartResult?> StartAfterFinalApproval(long documentId, InternalUser actor, CancellationToken ct);
     Task<byte[]> CompanyDocument(long signatureId, InternalUser actor, CancellationToken ct);
     Task<SigningStartResult> SignCompany(long signatureId, CompanySignatureRequest request, InternalUser actor, CancellationToken ct);

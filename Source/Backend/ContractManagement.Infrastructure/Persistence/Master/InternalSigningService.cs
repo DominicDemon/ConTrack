@@ -53,9 +53,6 @@ public sealed class InternalSigningService(
         return rows;
     }
 
-    public Task<SigningStartResult> Start(long documentId, StartCompanySigningRequest request, InternalUser actor, CancellationToken ct) =>
-        StartCore(documentId, request, actor, administrativeApproval: false, ct);
-
     /// <summary>Hành chính opens company signing; for a renewal the Sếp made and sent, the Sếp opens it.</summary>
     private static void RequireSigningOpener(InternalUser actor, ContractDocument document, DraftContent content)
     {
@@ -82,34 +79,28 @@ public sealed class InternalSigningService(
         var signerPhone = fields.GetValueOrDefault("PROVIDER_PHONE");
         return await StartCore(documentId,
             new StartCompanySigningRequest(signerName, signerPhone ?? string.Empty, fields.GetValueOrDefault("PROVIDER_REPRESENTATIVE_TITLE")),
-            actor, administrativeApproval: true, ct);
+            actor, ct);
     }
 
-    private Task<SigningStartResult> StartCore(long documentId, StartCompanySigningRequest request, InternalUser actor,
-        bool administrativeApproval, CancellationToken ct) =>
+    private Task<SigningStartResult> StartCore(long documentId, StartCompanySigningRequest request, InternalUser actor, CancellationToken ct) =>
         InTransaction(async () =>
         {
-            if (!administrativeApproval) RequireManager(actor);
             var (document, version, customer, content) = await Approved(documentId, ct);
-            if (administrativeApproval) RequireSigningOpener(actor, document, content);
+            RequireSigningOpener(actor, document, content);
             var versionId = version.ContractVersionId;
             if (content.PartyType == InternalDraftPolicy.Business)
                 throw new InternalAppException(409, "Hợp đồng doanh nghiệp không ký điện tử: in hợp đồng, ký và đóng dấu đỏ rồi tải bản scan ở màn Bản ký giấy.");
 
-            if (administrativeApproval)
-            {
-                var existing = await db.ContractElectronicSignatures.AsNoTracking()
-                    .Where(x => x.ContractDocumentId == documentId && x.ContractVersionId == versionId && x.ContractElectronicPartytype == CompanyParty)
-                    .OrderBy(x => x.ContractElectronicSignatureId).FirstOrDefaultAsync(ct);
-                if (existing is not null)
-                    return new SigningStartResult(existing.ContractElectronicSignatureId, documentId, versionId,
-                        (document.ContractDocumentCode ?? $"contract-{documentId}") + ".pdf", existing.CreatedAt);
-            }
+            var existing = await db.ContractElectronicSignatures.AsNoTracking()
+                .Where(x => x.ContractDocumentId == documentId && x.ContractVersionId == versionId && x.ContractElectronicPartytype == CompanyParty)
+                .OrderBy(x => x.ContractElectronicSignatureId).FirstOrDefaultAsync(ct);
+            if (existing is not null)
+                return new SigningStartResult(existing.ContractElectronicSignatureId, documentId, versionId,
+                    (document.ContractDocumentCode ?? $"contract-{documentId}") + ".pdf", existing.CreatedAt);
 
             var name = request.SignerName?.Trim() ?? "";
             var phone = PhoneNumber.Normalize(request.SignerPhone);
             if (name.Length is < 2 or > 200) throw new ArgumentException("Nhập họ tên người đại diện ký (từ 2 đến 200 ký tự).");
-            if (phone is null && !administrativeApproval) throw new ArgumentException("Nhập số điện thoại người đại diện hợp lệ.");
 
             if (await db.ContractElectronicSignatures.AnyAsync(x => x.ContractDocumentId == documentId && x.ContractVersionId == versionId, ct))
                 throw new InternalAppException(409, "Phiên bản này đã có luồng ký.");
@@ -141,7 +132,7 @@ public sealed class InternalSigningService(
                 var companySigner = new ContractElectronicSignature
                 {
                     ContractDocumentId = documentId, ContractVersionId = versionId, ContractElectronicPartytype = CompanyParty,
-                    ContractElectronicSignertype = "InternalEmployee", EmployeeId = administrativeApproval ? null : actor.Id, ContractElectronicSignername = name,
+                    ContractElectronicSignertype = "InternalEmployee", EmployeeId = null, ContractElectronicSignername = name,
                     ContractElectronicSignertitle = Clean(request.SignerTitle, 100), ContractElectronicSignerphone = phone ?? "",
                     ContractElectronicSignaturetype = "DRAWN", ContractElectronicStatus = Pending, CreatedAt = now,
                     ContractElectronicDocumentHashAtSigning = version.ContractVersionSnapshothash,

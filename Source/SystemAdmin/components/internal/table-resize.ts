@@ -3,9 +3,6 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 /** Narrowest a column can be dragged to, and the lowest a row, in screen pixels. */
 const MIN_COLUMN = 28, MIN_ROW = 20;
 
-/** Pixels on screen to twips in the Word file (96 px per inch, 1440 twips per inch). */
-export const pxToTwips = (px: number) => Math.round(px * 15);
-
 /** Follows the pointer until it is released (mouse, pen or touch), wherever it goes on the page. */
 function follow(e: ReactPointerEvent, move: (dx: number, dy: number) => void, end: () => void) {
   e.preventDefault(); e.stopPropagation();

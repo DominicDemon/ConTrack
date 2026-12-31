@@ -18,10 +18,14 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string SnapshotKey = "__draft.v1";
+    private static readonly PasswordHasher<Employee> Hasher = new();
+    private static readonly Employee Nobody = new();
+    private static readonly string NobodyHash = Hasher.HashPassword(Nobody, Guid.NewGuid().ToString("N"));
     public async Task<InternalUser?> Authenticate(string username, string password, CancellationToken ct)
     {
         var employee = await db.Employees.SingleOrDefaultAsync(e => e.EmployeeUsername == username && e.EmployeeStatus == "ACTIVE", ct);
-        if (employee is null || new PasswordHasher<Employee>().VerifyHashedPassword(employee, employee.EmployeePasswordHash, password) == PasswordVerificationResult.Failed) return null;
+        if (employee is null) { Hasher.VerifyHashedPassword(Nobody, NobodyHash, password); return null; } // same cost as a real check
+        if (Hasher.VerifyHashedPassword(employee, employee.EmployeePasswordHash, password) == PasswordVerificationResult.Failed) return null;
         employee.EmployeeLastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return await GetUser(employee.EmployeeId, ct);
@@ -124,35 +128,6 @@ public sealed class InternalRepository(MasterDbContext db, InternalTemplateStora
         var fields = rows.Where(f => f.ContractTemplateFieldDataType != "TERM")
             .Select(f => new DraftField(f.ContractTemplateFieldKey, f.ContractTemplateFieldLabel, f.IsRequired, f.ContractTemplateFieldDataType)).ToList();
         return new(t.ContractTemplateId, t.ContractTemplateName, $"db-{(t.UpdatedDate ?? t.CreatedDate).Ticks}", true, fields, terms);
-    }
-    public async Task<string> RenameTemplate(long id, string? name, InternalUser actor, CancellationToken ct)
-    {
-        if (!actor.CanManageTemplates)
-            throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu hợp đồng.");
-        name = name?.Trim();
-        if (string.IsNullOrEmpty(name) || name.Length > 500)
-            throw new ArgumentException("Tên mẫu phải có từ 1 đến 500 ký tự.");
-        var template = await db.ContractTemplates.SingleOrDefaultAsync(
-            t => t.ContractTemplateId == id && t.IsActive && t.ContractTemplateDocumentType != QuotationDocumentService.DocumentType, ct)
-            ?? throw new InternalAppException(404, "Không tìm thấy mẫu văn bản đang hoạt động.");
-        if (template.ContractTemplateName == name) return name;
-
-        var now = DateTime.UtcNow;
-        db.AuditLogs.Add(new AuditLog
-        {
-            ActionType = "RENAME_TEMPLATE",
-            EntityName = "CONTRACT_TEMPLATE",
-            EntityId = id.ToString(),
-            ActorType = "EMPLOYEE",
-            ActorId = actor.Id,
-            CreatedAt = now,
-            OldData = JsonSerializer.Serialize(new { name = template.ContractTemplateName }, Json),
-            NewData = JsonSerializer.Serialize(new { name }, Json)
-        });
-        template.ContractTemplateName = name;
-        template.UpdatedDate = now;
-        await db.SaveChangesAsync(ct);
-        return name;
     }
 
     /// <summary>

@@ -3,7 +3,6 @@ import { parseApiDate } from "@/lib/format-date-time";
 import type {
   ContractStatusKey,
   PaperCopies,
-  PersonRef,
   ScanKeywordJobStatus,
   ScanKeywordType,
   SignedEvidenceStatus,
@@ -137,5 +136,3 @@ export const formatMoney = (amount: number) => `${new Intl.NumberFormat("vi-VN")
 
 export const formatDateTime = (value: string) => format(parseApiDate(value), "HH:mm dd/MM/yyyy");
 
-export const personLabel = (person: PersonRef) =>
-  person.roleName ? `${person.displayName} (${person.roleName})` : person.displayName;

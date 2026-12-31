@@ -7,13 +7,6 @@ export enum TicketStatus {
   Resolved = "Resolved",
 }
 
-export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
-  [TicketStatus.Open]: "Chờ Trưởng phòng tiếp nhận",
-  [TicketStatus.InProgress]: "Đang xử lý (Đã giao nhân viên)",
-  [TicketStatus.PendingHeadApproval]: "Chờ Trưởng phòng duyệt kết quả",
-  [TicketStatus.Resolved]: "Đã hoàn thành",
-};
-
 export enum TicketPriority {
   Low = "Low",
   Medium = "Medium",
@@ -119,15 +112,6 @@ export interface TicketDto {
   attachmentNames?: string[];
   assignments?: TicketEmployeeAssignmentDto[];
   messages?: TicketMessageDto[];
-}
-
-export interface ReplyTicketRequestDto {
-  messageContent: string;
-  isInternalNote?: boolean;
-  attachmentName?: string;
-  attachmentUrl?: string;
-  attachmentNames?: string[];
-  attachmentUrls?: string[];
 }
 
 export interface UpdateTicketStatusRequestDto {

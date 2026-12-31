@@ -63,7 +63,7 @@ public static class CustomerPortalEndpoints
                 throw new InternalAppException(401, "Số điện thoại hoặc mật khẩu không đúng.");
             }
             cache.Remove(failureKey);
-            c.Session.Clear(); c.Session.SetString(CustomerKey, customer.Id.ToString());
+            await SessionSignIn.Customer(c, customer.Id, ct);
             return Results.Ok(customer);
         }).RequireRateLimiting("customer-login");
         // Forgotten password: a code to the email of the account, then a new password; signs the customer in.
@@ -77,7 +77,7 @@ public static class CustomerPortalEndpoints
         {
             await csrf.ValidateRequestAsync(c);
             var id = await profile.ResetPasswordAsync(input.Phone, input.Code, input.NewPassword, ct);
-            c.Session.Clear(); c.Session.SetString(CustomerKey, id.ToString());
+            await SessionSignIn.Customer(c, id, ct);
             return Results.Ok(await r.Get(id, ct));
         }).RequireRateLimiting("customer-login");
         // The token travels in the body, not the URL, so it stays out of API request logs.
@@ -85,12 +85,7 @@ public static class CustomerPortalEndpoints
         {
             await csrf.ValidateRequestAsync(c);
             var link = await r.OpenLink(input.Token, ct);
-            if (link.IsQuotation)
-            {
-                c.Session.Clear();
-                c.Session.SetString(CustomerKey, link.CustomerId.ToString());
-                c.Session.SetString(LinkReviewKey, link.ReviewId.ToString());
-            }
+            if (link.IsQuotation) SessionSignIn.CustomerLink(c, link.CustomerId, link.ReviewId);
             var verified = link.IsQuotation || c.Session.GetString(LinkReviewKey) == link.ReviewId.ToString();
             return Results.Ok(new { verified, reviewId = verified ? link.ReviewId : (long?)null, link.ExpiresAt });
         }).RequireRateLimiting("customer-login");
@@ -106,7 +101,7 @@ public static class CustomerPortalEndpoints
             var link = await r.OpenLink(input.Token, ct);
             otp.Verify(link.ReviewId, input.Otp);
             await r.RecordLinkVerified(link, ct);
-            c.Session.Clear(); c.Session.SetString(CustomerKey, link.CustomerId.ToString()); c.Session.SetString(LinkReviewKey, link.ReviewId.ToString());
+            SessionSignIn.CustomerLink(c, link.CustomerId, link.ReviewId);
             return Results.Ok(new { reviewId = link.ReviewId });
         }).RequireRateLimiting("customer-login");
         api.MapGet("/auth/me", (HttpContext c) =>
@@ -119,9 +114,9 @@ public static class CustomerPortalEndpoints
         {
             var id = Current(c).Id;
             await r.ChangePassword(id, input, ct);
-            c.Session.Clear(); c.Session.SetString(CustomerKey, id.ToString());
+            await SessionSignIn.Customer(c, id, ct);
             return Results.Ok(await r.Get(id, ct));
-        });
+        }).RequireRateLimiting("customer-login");
         // Scans of the customer's contracts, opened with a key of their own (017-customer-file-keys.sql).
         api.MapGet("/scans", async (HttpContext c, CustomerScanService scans, CancellationToken ct) => Results.Ok(await scans.ListAsync(Current(c).Id, ct)));
         api.MapGet("/scans/contracts", async (HttpContext c, SignedEvidenceService scans, CancellationToken ct) =>
@@ -221,7 +216,6 @@ public static class CustomerPortalEndpoints
             return Results.Ok(new { fileName = file.FileName, base64 = Convert.ToBase64String(file.Bytes) });
         }
         api.MapGet("/reviews/{id:long}/document", QuotationFile);
-        api.MapGet("/reviews/{id:long}/xlsx", QuotationFile);
         OnlyOfficeEndpoints.MapCustomer(api, app.Configuration, app.Environment);
         api.MapGet("/reviews/{id:long}", async (long id, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) => Results.Ok(await r.Review(Current(c).Id, id, ct)));
         api.MapPost("/reviews/{id:long}/comments", async (long id, CommentInput input, HttpContext c, ICustomerPortalRepository r, CancellationToken ct) =>

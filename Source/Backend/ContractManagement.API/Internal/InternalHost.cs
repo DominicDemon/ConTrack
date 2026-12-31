@@ -12,6 +12,7 @@ using ContractManagement.Infrastructure.Persistence.Application.Models;
 using ContractManagement.Infrastructure.Sms;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
@@ -54,7 +55,6 @@ public static class InternalHost
         builder.Services.AddScoped<ContractNumberRules>();
         builder.Services.AddScoped<IInternalRepository>(services => services.GetRequiredService<InternalRepository>());
         builder.Services.AddScoped<InternalDraftService>();
-        builder.Services.AddScoped<IInternalTemplateImport, InternalTemplateImport>();
         builder.Services.AddScoped<OnlyOfficeConverter>();
         builder.Services.AddScoped<InternalWordDocument>();
         builder.Services.AddScoped<InternalWordTemplates>();
@@ -81,8 +81,6 @@ public static class InternalHost
         builder.Services.AddScoped<ICustomerSigningOtpSender, SmsGateSigningOtpSender>();
         builder.Services.AddScoped<IElectronicSigningPdfService, ContractManagement.Infrastructure.Files.ElectronicSigningPdfService>();
         builder.Services.AddScoped<ICustomerPortalRepository, CustomerPortalRepository>();
-        builder.Services.AddSingleton<CustomerProfileGuards>();
-        builder.Services.AddScoped<CustomerProfileService>();
         builder.Services.AddScoped<SmsCallbackProcessor>();
         builder.Services.AddOptions<EsmsOptions>().Bind(builder.Configuration.GetSection("Esms"))
             .Validate(o => !o.Enabled || (!string.IsNullOrWhiteSpace(o.ApiKey) && !string.IsNullOrWhiteSpace(o.SecretKey)
@@ -133,13 +131,16 @@ public static class InternalHost
         customerSession.Cookie.Name = ".ConTrack.Customer"; customerSession.Cookie.HttpOnly = true; customerSession.Cookie.SameSite = SameSiteMode.Strict;
         customerSession.Cookie.SecurePolicy = secure; customerSession.Cookie.IsEssential = true;
         builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.Name = ".ConTrack.Internal.Csrf"; o.Cookie.SameSite = SameSiteMode.Strict; });
+        // Browsers come through the Next.js server on this machine, so they share one address and one, larger, allowance; the lock
+        // per account stops password guessing. Next.js passes on whatever X-Forwarded-For a browser claims, so it is not believed here:
+        // only behind a proxy that overwrites it (nginx) set ASPNETCORE_FORWARDEDHEADERS_ENABLED=true, and each address counts on its own.
+        static int Allowance(HttpContext context, int direct) =>
+            context.Connection.RemoteIpAddress is { } ip && System.Net.IPAddress.IsLoopback(ip) ? 60 : direct;
         builder.Services.AddRateLimiter(o => { o.RejectionStatusCode = 429; o.AddPolicy("internal-login", context =>
             RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new() {
-                PermitLimit = 15, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                PermitLimit = Allowance(context, 15), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.AddPolicy("customer-login", context => RateLimitPartition.GetFixedWindowLimiter("customer:" + (context.Connection.RemoteIpAddress?.ToString() ?? "local"), _ => new() {
-                PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-            o.AddPolicy("public-signing", context => RateLimitPartition.GetFixedWindowLimiter("public-signing:" + (context.Connection.RemoteIpAddress?.ToString() ?? "local"), _ => new() {
-                PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })); });
+                PermitLimit = Allowance(context, 10), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })); });
         // Program.cs returns into this host before its Swagger registration, so Internal mode registers its own.
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen(o =>
@@ -155,16 +156,24 @@ public static class InternalHost
             Environment.ExitCode = await RecoveryCommands.RunAsync(args, app.Services);
             return;
         }
+        // Messages written for people come from this solution; a framework exception's text stays in the log.
+        string Shown(Exception e, string fallback)
+        {
+            if (e.Source?.StartsWith("ContractManagement", StringComparison.Ordinal) == true) return e.Message;
+            app.Logger.LogWarning(e, "Request refused by the framework");
+            return fallback;
+        }
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
             try { await next(context); }
             catch (ContractManagement.Domain.Internal.DraftValidationException e) { context.Response.StatusCode = 422; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = "draft_validation", issues = e.Issues }); }
             catch (InternalAppException e) { context.Response.StatusCode = e.Status; await context.Response.WriteAsJsonAsync(new { message = e.Message, code = e.Code }); }
-            catch (ArgumentException e) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
-            catch (KeyNotFoundException e) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
-            catch (InvalidOperationException e) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
-            catch (BadHttpRequestException e) { app.Logger.LogWarning(e, "Bad HTTP request: {Message}", e.Message); context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = e.Message }); }
+            catch (ArgumentException e) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = Shown(e, "Dữ liệu gửi lên không hợp lệ. Kiểm tra rồi thử lại.") }); }
+            catch (KeyNotFoundException e) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { message = Shown(e, "Không tìm thấy dữ liệu yêu cầu.") }); }
+            catch (InvalidOperationException e) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = Shown(e, "Không thực hiện được yêu cầu. Tải lại trang và thử lại.") }); }
+            catch (BadHttpRequestException e) { app.Logger.LogWarning(e, "Bad HTTP request: {Message}", e.Message); context.Response.StatusCode = e.StatusCode; await context.Response.WriteAsJsonAsync(new { message = e.StatusCode == 413 ? "Tệp gửi lên quá lớn." : "Dữ liệu gửi lên không hợp lệ. Kiểm tra rồi thử lại." }); }
             catch (AntiforgeryValidationException) { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = "Phiên bảo vệ đã hết hạn. Tải lại trang và thử lại." }); }
             catch (DbUpdateException e) { app.Logger.LogWarning(e, "Internal database write failed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { message = "Dữ liệu trùng hoặc đã thay đổi. Kiểm tra rồi thử lại." }); }
             catch (Exception e) when (!context.RequestAborted.IsCancellationRequested)
@@ -178,9 +187,10 @@ public static class InternalHost
             }
         });
         if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
-        static bool IsCustomer(HttpContext c) => c.Request.Path.StartsWithSegments("/api/customer") || c.Request.Path.StartsWithSegments("/public/electronic-signing");
+        static bool IsCustomer(HttpContext c) => c.Request.Path.StartsWithSegments("/api/customer");
         app.UseWhen(IsCustomer, b => b.UseSession(customerSession));
         app.UseWhen(c => !IsCustomer(c), b => b.UseSession());
+        app.Use(async (context, next) => { await SessionSignIn.EndIfPasswordChanged(context); await next(context); });
         app.UseRateLimiter();
         app.MapGet("/health/onlyoffice", async (IConfiguration settings, IHttpClientFactory http, CancellationToken ct) =>
         {
@@ -196,15 +206,26 @@ public static class InternalHost
         });
         var api = app.MapGroup("/api/internal");
         api.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) => Results.Ok(new { token = csrf.GetAndStoreTokens(context).RequestToken }));
-        api.MapPost("/auth/login", async (LoginInput input, HttpContext context, IAntiforgery csrf, IInternalRepository repository, CancellationToken ct) =>
+        api.MapPost("/auth/login", async (LoginInput input, HttpContext context, IAntiforgery csrf, IInternalRepository repository, MasterDbContext db,
+            Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
         {
             await csrf.ValidateRequestAsync(context);
             if (string.IsNullOrWhiteSpace(input.Username) || input.Username.Length > 100 || string.IsNullOrEmpty(input.Password) || input.Password.Length > 200)
                 throw new InternalAppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
-            var user = await repository.Authenticate(input.Username.Trim(), input.Password, ct);
+            var username = input.Username.Trim();
+            // Counted per account, however the name is typed (the database ignores case); an unknown name locks the same way, so it tells nothing.
+            var failureKey = LoginFailureKey(await db.Employees.Where(e => e.EmployeeUsername == username).Select(e => (long?)e.EmployeeId).FirstOrDefaultAsync(ct), username);
+            var failures = cache.TryGetValue(failureKey, out int count) ? count : 0;
+            if (failures >= MaxLoginFailures) throw new InternalAppException(429, "Sai mật khẩu quá nhiều lần. Thử lại sau 15 phút hoặc nhờ quản trị cấp lại mật khẩu.");
+            var user = await repository.Authenticate(username, input.Password, ct);
             // Any internal role gets in; each screen checks its own permission.
-            if (user is null || user.Permissions.Length == 0) throw new InternalAppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
-            context.Session.Clear(); context.Session.SetString(UserKey, user.Id.ToString());
+            if (user is null || user.Permissions.Length == 0)
+            {
+                cache.Set(failureKey, failures + 1, TimeSpan.FromMinutes(15));
+                throw new InternalAppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
+            }
+            cache.Remove(failureKey);
+            await SessionSignIn.Employee(context, user.Id, ct);
             return Results.Ok(user);
         }).RequireRateLimiting("internal-login");
         api.MapGet("/auth/me", async (HttpContext c, IInternalRepository r, CancellationToken ct) => Results.Ok(await User(c, r, ct)));
@@ -214,8 +235,9 @@ public static class InternalHost
             await csrf.ValidateRequestAsync(c);
             var user = await User(c, r, ct);
             await accounts.ChangePassword(user.Id, input, ct);
+            await SessionSignIn.Employee(c, user.Id, ct);
             return Results.Ok(await r.GetUser(user.Id, ct));
-        });
+        }).RequireRateLimiting("internal-login");
         // "Hồ sơ của tôi": the employee's own account. A new email is confirmed by a code sent to it.
         api.MapGet("/profile", async (HttpContext c, IInternalRepository r, EmployeeProfileService profile, CancellationToken ct) =>
             Results.Ok(await profile.GetAsync((await User(c, r, ct)).Id, ct)));
@@ -224,13 +246,13 @@ public static class InternalHost
             await csrf.ValidateRequestAsync(c);
             var user = await User(c, r, ct); RequirePasswordChanged(user);
             return Results.Ok(new { sentTo = await profile.SendEmailCodeAsync(user.Id, input.Password, input.NewEmail, ct) });
-        });
+        }).RequireRateLimiting("internal-login");
         api.MapPost("/profile/email", async (EmailConfirmInput input, HttpContext c, IAntiforgery csrf, IInternalRepository r, EmployeeProfileService profile, CancellationToken ct) =>
         {
             await csrf.ValidateRequestAsync(c);
             var user = await User(c, r, ct); RequirePasswordChanged(user);
             return Results.Ok(await profile.ConfirmEmailAsync(user.Id, input.Code, ct));
-        });
+        }).RequireRateLimiting("internal-login");
         var admin = api.MapGroup("/admin").AddEndpointFilter(async (invocation, next) =>
         {
             var c = invocation.HttpContext;
@@ -246,7 +268,12 @@ public static class InternalHost
         admin.MapPost("/employees", async (CreateEmployeeInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.Create(input, Current(c), ct)));
         admin.MapPut("/employees/{id:long}/position", async (long id, EmployeePositionInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.SetPosition(id, input, Current(c), ct)));
         admin.MapPut("/employees/{id:long}/status", async (long id, EmployeeStatusInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.SetStatus(id, input, Current(c), ct)));
-        admin.MapPost("/employees/{id:long}/reset-password", async (long id, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.ResetPassword(id, Current(c), ct)));
+        admin.MapPost("/employees/{id:long}/reset-password", async (long id, HttpContext c, IEmployeeAdmin a, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
+        {
+            var result = await a.ResetPassword(id, Current(c), ct);
+            cache.Remove(LoginFailureKey(id, "")); // The new password works right away.
+            return Results.Ok(result);
+        });
         // Screen groups: any one permission opens the group; writes inside may require more (checked per endpoint).
         RouteGroupBuilder Screen(string prefix, string denied, params string[] permissions) => api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
         {
@@ -290,11 +317,6 @@ public static class InternalHost
             var created = await repository.CreateCustomer(input, Current(c).Id, ct);
             if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
             return Results.Ok(await catalog.CustomerRow(created.Id, ct));
-        });
-        crm.MapPost("/customers/{id:long}/invite", async (long id, HttpContext c, MasterDbContext db, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
-        {
-            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
-            return Results.Ok(new { sentTo = await welcome.SendAsync(id, ct) });
         });
         crm.MapPost("/customers/{id:long}/businesses", async (long id, BusinessInput input, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
         { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await r.CreateBusiness(id, input, Current(c).Id, ct)); });
@@ -430,8 +452,6 @@ public static class InternalHost
             var (items, unreadCount) = await s.GetAdminNotificationsAsync(TicketActor(c).Id, status ?? "all", Math.Clamp(limit ?? 20, 1, 100), ct);
             return Results.Ok(new { items, unreadCount });
         });
-        tickets.MapGet("/notifications/unread-count", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(new { count = await s.GetAdminUnreadNotificationCountAsync(TicketActor(c).Id, ct) }));
         tickets.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
             await s.MarkAdminNotificationReadAsync(TicketActor(c).Id, id, ct) ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy thông báo."));
         tickets.MapPost("/notifications/mark-all-read", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
@@ -469,7 +489,7 @@ public static class InternalHost
                         @"^/api/internal/(contract-drafts/\d+(/(approval|internal-approval|internal-comments|checklist|reviews|versions|word/content|print-pdf|related))?|contract-signing-monitor/\d+|company-signing/\d+/document|contract-templates/\d+(/(checklist|format))?)$"));
             var legalWorkflowAction = user.CanManageLegal && HttpMethods.IsPost(c.Request.Method)
                 && System.Text.RegularExpressions.Regex.IsMatch(path,
-                    @"^/api/internal/(contract-drafts/\d+/(approval/(approve|return)|internal-approval|internal-comments|checklist|start-signing)|contract-comments/\d+/resolve)$");
+                    @"^/api/internal/(contract-drafts/\d+/(approval/(approve|return)|internal-approval|internal-comments|checklist)|contract-comments/\d+/resolve)$");
             if (!user.CanWrite && !user.CanCheck && !user.CanApprove && !user.CanManageTemplates && !legalContractRead && !legalWorkflowAction)
                 throw new InternalAppException(403, "Bạn không có quyền sử dụng chức năng hợp đồng.");
             // The Sếp drafts, sends and signs a renewal themselves; each service still checks it is a renewal they made.
@@ -498,8 +518,6 @@ public static class InternalHost
             RequirePasswordChanged(user);
             return Results.Ok(await reminders.Expiring(ContractExpiryReminders.Today(DateTime.UtcNow), user.CanManageAll ? null : user.Id, ct, expired == true, true));
         });
-        secured.MapPatch("/contract-templates/{id:long}/name", async (long id, TemplateNameInput input, HttpContext c, InternalRepository repository, CancellationToken ct) =>
-            Results.Ok(new { name = await repository.RenameTemplate(id, input.Name, Current(c), ct) }));
         secured.MapDelete("/contract-templates/{id:long}", async (long id, HttpContext c, InternalRepository repository, CancellationToken ct) =>
         { await repository.DeleteTemplate(id, Current(c), ct); return Results.NoContent(); });
         // The template library (Tạo mẫu văn bản): every type, hidden ones included; changing a template needs template.manage.
@@ -534,10 +552,10 @@ public static class InternalHost
         // The contract bell: every signed-in employee sees their own contract notifications; the item opens the contract.
         api.MapGet("/contract-notifications", async (int? limit, HttpContext c, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
             Results.Ok(await feed.List(await User(c, r, ct), limit ?? 20, ct)));
-        api.MapPost("/contract-notifications/{id:long}/read", async (long id, HttpContext c, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
-        { await feed.MarkRead(await User(c, r, ct), id, ct); return Results.NoContent(); });
-        api.MapPost("/contract-notifications/read-all", async (HttpContext c, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
-        { await feed.MarkRead(await User(c, r, ct), null, ct); return Results.NoContent(); });
+        api.MapPost("/contract-notifications/{id:long}/read", async (long id, HttpContext c, IAntiforgery csrf, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
+        { await csrf.ValidateRequestAsync(c); await feed.MarkRead(await User(c, r, ct), id, ct); return Results.NoContent(); });
+        api.MapPost("/contract-notifications/read-all", async (HttpContext c, IAntiforgery csrf, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
+        { await csrf.ValidateRequestAsync(c); await feed.MarkRead(await User(c, r, ct), null, ct); return Results.NoContent(); });
         secured.MapGet("/contract-templates", async (IInternalRepository r, CancellationToken ct) => Results.Ok(await r.Templates(ct)));
         // A rejected or cancelled contract removed for good (Quản lý hợp đồng).
         secured.MapDelete("/contract-drafts/{id:long}", async (long id, HttpContext c, ContractHardDelete service, CancellationToken ct) =>
@@ -584,9 +602,6 @@ public static class InternalHost
             var bytes = await service.ReadWord((ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, ct);
             return Results.Ok(await service.Extract(new TemplateFileInput("hop-dong.docx", Convert.ToBase64String(bytes)), Current(c).Id, ct));
         });
-        newDraftWord.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         newDraftWord.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
             Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
@@ -603,9 +618,6 @@ public static class InternalHost
             var bytes = await service.ReadWord(draft.Content.TemplateSnapshot!, ct);
             return Results.Ok(await service.Extract(new TemplateFileInput("hop-dong.docx", Convert.ToBase64String(bytes)), Current(c).Id, ct));
         });
-        wordDrafts.MapPost("/editor-preview", async (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.EditorPreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
         wordDrafts.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
             Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id,
                 (ContractManagement.Domain.Internal.DraftContent)c.Items["draftWordSaved"]!)))
@@ -676,14 +688,14 @@ public static class InternalHost
             var bytes = await service.PreviewStoredWord(template, input.Pdf, ct);
             return Results.Ok(new { base64 = Convert.ToBase64String(bytes), contentType = input.Pdf ? "application/pdf" : InternalWordDocument.Mime });
         });
-        secured.MapPost("/contract-templates/extract", (TemplateFileInput input, IInternalTemplateImport importer) => Results.Ok(importer.Extract(input)));
-        secured.MapPost("/contract-templates/import", async (TemplateImportInput input, HttpContext c, IInternalTemplateImport importer, CancellationToken ct) =>
-            Results.Ok(await importer.Save(input, Current(c).Id, ct)));
         secured.MapGet("/contract-templates/{id:long}", async (long id, IInternalRepository r, CancellationToken ct) =>
             (await r.Templates(ct)).FirstOrDefault(t => t.Id == id) is { } t ? Results.Ok(t) : Results.NotFound());
         // Bên A of a draft refilled from the customer record (the person, or the legal entity chosen in the draft).
-        secured.MapGet("/customers/{id:long}/profile", async (long id, long? businessId, InternalRepository repository, CancellationToken ct) =>
-            await repository.CustomerProfileFor(id, businessId, ct) is { } profile ? Results.Ok(profile) : Results.NotFound());
+        secured.MapGet("/customers/{id:long}/profile", async (long id, long? businessId, HttpContext c, MasterDbContext db, InternalRepository repository, CancellationToken ct) =>
+        {
+            await RequireCustomer(db, Current(c), id, DraftSeesAllCustomers(Current(c)), ct);
+            return await repository.CustomerProfileFor(id, businessId, ct) is { } profile ? Results.Ok(profile) : Results.NotFound();
+        });
         // The code each document type puts in the number (DTC-HĐKT-…), set on the number rule screen.
         secured.MapGet("/number-rules/types", async (HttpContext c, DocumentCategories s, CancellationToken ct) =>
             Current(c).CanCheck || Current(c).CanApprove || Current(c).CanManageTemplates ? Results.Ok(await s.NumberCodes(ct))
@@ -787,8 +799,6 @@ public static class InternalHost
             Results.Ok(await signing.StartAfterFinalApproval(id, Current(c), ct)));
         secured.MapGet("/company-signing/queue", async (HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
             Results.Ok(await signing.Queue(Current(c), ct)));
-        secured.MapPost("/contract-drafts/{id:long}/start-signing", async (long id, StartCompanySigningRequest input, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.Start(id, input, Current(c), ct))).WithMetadata(new DirectorAction());
         secured.MapGet("/contract-drafts/{id:long}/print-pdf", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
         { var (pdf, name) = await signing.PrintPdf(id, Current(c), ct); return Results.File(pdf, "application/pdf", name); });
         secured.MapGet("/company-signing/{id:long}/document", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
@@ -849,7 +859,8 @@ public static class InternalHost
         if (!long.TryParse(context.Session.GetString(UserKey), out var id)) throw new InternalAppException(401, "Vui lòng đăng nhập.");
         return await repository.GetUser(id, ct) ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
     }
-    public sealed record TemplateNameInput(string? Name);
+    private const int MaxLoginFailures = 5;
+    private static string LoginFailureKey(long? employeeId, string username) => "employee-login:" + (employeeId?.ToString() ?? "?" + username.ToUpperInvariant());
     public sealed record LoginInput(string Username, string Password);
     public sealed record CustomerOwnerInput(long? OwnerId);
     public sealed record CustomerOwnerOption(long Id, string Name);

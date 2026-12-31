@@ -4,7 +4,7 @@ import { SortHeader, useListView } from "@/components/internal/list-tools";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileSignature, RefreshCw, Trash2 } from "lucide-react";
-import { internalApi, type CompanySigningQueueItem } from "@/services/internal-api";
+import { dateTime, internalApi, type CompanySigningQueueItem } from "@/services/internal-api";
 import WordPdfViewer from "@/components/internal/word-pdf-viewer";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
@@ -102,16 +102,16 @@ export default function CompanySigningQueuePage() {
     finally { setBusy(false); }
   }
   return <main className={`${s.page} ${s.signingPage}`} data-ui="company-signing-queue">
-    <div className={s.titleRow}><div><span className={s.eyebrow}>HỢP ĐỒNG ĐÃ ĐƯỢC PHÊ DUYỆT</span><h1>Ký phía công ty</h1></div>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Quản lý hợp đồng</span><h1>Chờ công ty ký</h1></div>
       <button className={ui.secondaryButton} disabled={busy} onClick={() => void load()}><RefreshCw size={16}/> Làm mới</button></div>
     {error && <p role="alert" className={ui.error}>{error}</p>}{notice && <p role="status" className={ui.notice}>{notice}</p>}
-    {!rows.length ? <section className={ui.card} style={{ padding: 20 }}><p>Chưa có hợp đồng chờ công ty ký. Hành chính duyệt bản chốt xong, phiên ký sẽ tự tạo và xuất hiện tại đây.</p></section> :
+    {!rows.length ? <section className={ui.card}><div className={s.empty}><FileSignature size={42} strokeWidth={1.3}/><strong>Chưa có hợp đồng chờ công ty ký</strong><p>Hợp đồng xuất hiện tại đây khi Hành chính duyệt xong bản chốt.</p></div></section> :
       <section className={ui.card} aria-label="Danh sách hợp đồng chờ công ty ký"><div className={s.toolbar}>
         <input aria-label="Tìm hợp đồng chờ ký" className={ui.field} placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={e => setSearch(e.target.value)}/>
         <select aria-label="Lọc người ký" className={ui.field} style={{ maxWidth: 240 }} value={signer} onChange={e => setSigner(e.target.value)}><option value="">Mọi người ký</option>{signers.map(n => <option key={n} value={n}>{n}</option>)}</select></div>
         {list.total === 0 ? <div className={s.empty}><FileSignature size={42} strokeWidth={1.3}/><strong>Không tìm thấy hợp đồng phù hợp</strong><p>Thử đổi từ khóa hoặc bộ lọc.</p></div>
-        : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Hợp đồng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Người ký" column="signer" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Chờ từ" column="created" sort={list.sort} onSort={list.sortBy}/><th><span className="sr-only">Thao tác</span></th></tr></thead><tbody>
-        {list.rows.map(row => <tr key={row.signatureId}><td>{row.code}</td><td>{row.contractName}</td><td>{row.customerName}</td><td>{row.signerName}</td><td className={s.muted}>{new Date(row.createdAt).toLocaleString("vi-VN")}</td><td><button className={ui.secondaryButton} onClick={() => { setSelected(row); setConfirmed(false); clearSignature(); }}>Xem PDF và ký</button></td></tr>)}
+        : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Hợp đồng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Người ký" column="signer" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Chờ từ" column="created" sort={list.sort} onSort={list.sortBy}/><th><span className="sr-only">Thao tác</span></th></tr></thead><tbody>
+        {list.rows.map(row => <tr key={row.signatureId}><td>{row.code}</td><td data-label="Hợp đồng">{row.contractName}</td><td data-label="Khách hàng">{row.customerName}</td><td data-label="Người ký">{row.signerName}</td><td data-label="Chờ từ" className={s.muted}>{dateTime(row.createdAt)}</td><td><button className={ui.secondaryButton} onClick={() => { setSelected(row); setConfirmed(false); clearSignature(); }}>Xem PDF và ký</button></td></tr>)}
       </tbody></table></div>}<ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="hợp đồng"/></section>}
     {selected && <section className={`${ui.card} ${s.companySigningDetail}`} aria-label="Ký hợp đồng">
       <header className={s.companySigningDetailHeader}><div><span className={s.signingCode}>{selected.code} · {selected.customerName}</span><h2>{selected.contractName}</h2></div><button className={ui.secondaryButton} onClick={() => setSelected(null)}>Đóng</button></header>

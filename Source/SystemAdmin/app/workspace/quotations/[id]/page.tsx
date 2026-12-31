@@ -12,7 +12,8 @@ import OnlyOfficeEditor, { type OnlyOfficeHandle } from "@/components/internal/o
 import { toast } from "@/components/ui/sonner";
 import { CustomerCreateFields, customerCreateReady, newCustomer } from "@/components/internal/customer-create-fields";
 import { quotationApi, type QuotationCustomer, type QuotationDocument, type QuotationFile, type QuotationReview } from "@/services/quotations-api";
-import { InternalApiError, internalApi, reviewStatusLabel, type CustomerInput, type CustomerOption } from "@/services/internal-api";
+import { DateTimeInput } from "@/components/ui/custom/date-time-input";
+import { InternalApiError, dateTime, internalApi, reviewStatusLabel, type CustomerInput, type CustomerOption } from "@/services/internal-api";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 
@@ -24,13 +25,8 @@ const inSevenDays = () => vietnamDateTimeInput(new Date(Date.now() + 7 * 8640000
 const parseVietnamDateTime = (value: string) => new Date(`${value}:00+07:00`);
 const formatVietnamDateTime = (value: string) => {
   const date = parseVietnamDateTime(value);
-  return Number.isNaN(date.getTime()) ? "Thời gian không hợp lệ" : new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
-  }).format(date);
+  return Number.isNaN(date.getTime()) ? "—" : dateTime(date.toISOString());
 };
-const formatVietnamInstant = (value: string) => new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
-}).format(new Date(value));
 function getLinkExpiryError(value: string) {
   if (!value) return "Chọn ngày và giờ hết hạn link.";
   const expiry = parseVietnamDateTime(value).getTime();
@@ -417,12 +413,9 @@ export default function QuotationDocumentPage() {
           aria-describedby="quotation-message-hint"
           onChange={event => setMessage(event.target.value)} placeholder="Lời nhắn cho khách hàng"/>
       </label>
-      <p id="quotation-message-hint" className={`${s.muted} mt-1`}>Tối đa 1.000 ký tự. Nội dung này được gửi trong email/thông báo review.</p>
-      <label htmlFor="quotation-link-expiry" className={`${s.label} mt-4 block`}>Link review hết hạn lúc (giờ Việt Nam)
-        <input id="quotation-link-expiry" type="datetime-local" step={60} className={ui.field} required value={linkExpiresAt}
-          aria-invalid={Boolean(linkExpiryError)} aria-describedby="quotation-link-expiry-hint"
-          onChange={event => setLinkExpiresAt(event.target.value)}/>
-      </label>
+      <p id="quotation-message-hint" className={`${s.muted} mt-1`}>Tối đa 1.000 ký tự. Khách đọc lời nhắn này trong email và khi mở báo giá.</p>
+      <label htmlFor="quotation-link-expiry" className={`${s.label} mt-4 mb-2 block`}>Link xem báo giá hết hạn lúc</label>
+      <DateTimeInput id="quotation-link-expiry" label="Link hết hạn lúc" className={ui.field} value={linkExpiresAt} onChange={setLinkExpiresAt}/>
       <p id="quotation-link-expiry-hint" className={linkExpiryError ? "mt-1 text-sm text-red-700" : `${s.muted} mt-1`}
         role={linkExpiryError ? "alert" : undefined}>
         {linkExpiryError || `Hết hạn lúc ${formatVietnamDateTime(linkExpiresAt)} · Tối đa 30 ngày. Khách mở link trong email để xem, góp ý hoặc phản hồi; không cần tài khoản.`}
@@ -439,12 +432,12 @@ export default function QuotationDocumentPage() {
         <ul className="mt-2 grid gap-3">
           {reviews.map(review => <li key={review.id} className="rounded-md border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong>Phiên bản {review.versionNo} · {reviewStatusLabel[review.status] ?? review.status} · {formatVietnamInstant(review.sentAt)}</strong>
+              <strong>Phiên bản {review.versionNo} · {reviewStatusLabel[review.status] ?? review.status} · {dateTime(review.sentAt)}</strong>
               {review.linkEmailSent === false && <span role="status" className="text-amber-800">Email chưa gửi được</span>}
             </div>
             <p className={s.muted}>{review.linkExpiresAt
-              ? `Link hết hạn: ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(review.linkExpiresAt))}`
-              : "Lần gửi cũ chưa có link; có thể gửi lại bằng link review mới."}</p>
+              ? `Link hết hạn: ${dateTime(review.linkExpiresAt)}`
+              : "Lần gửi cũ chưa có link; có thể gửi lại bằng link mới."}</p>
             {review.id === latestReview?.id && ["SENT", "VIEWED"].includes(review.status)
               && <button type="button" className={`${ui.secondaryButton} mt-2`} disabled={busy || Boolean(resendBlockReason(review))}
                 aria-describedby={`quotation-resend-status-${review.id}`} onClick={() => openResendConfirmation(review)}>Đặt hạn mới và gửi lại link</button>}
@@ -475,11 +468,11 @@ export default function QuotationDocumentPage() {
           <div><dt className={s.muted}>Hạn link</dt><dd className="font-medium">{formatVietnamDateTime(linkExpiresAt)}</dd></div>
           <div className="sm:col-span-2"><dt className={s.muted}>Lời nhắn</dt><dd className="whitespace-pre-wrap">{reviewAction?.kind === "resend" ? reviewAction.review.message || "Không kèm lời nhắn." : message.trim() || "Không kèm lời nhắn."}</dd></div>
         </dl>
-        <p className={s.muted}>Mọi khách hàng nhận link review có thời hạn qua email; không cần đăng ký hay đăng nhập.</p>
+        <p className={s.muted}>Khách nhận link có thời hạn qua email, mở xem không cần đăng nhập.</p>
         {actionBlockReason && <p role="alert" className={ui.error}>{actionBlockReason}</p>}
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked={sendConfirmed} disabled={busy} onChange={event => setSendConfirmed(event.target.checked)}/>
-          <span>Tôi đã kiểm tra đúng người nhận, email/điện thoại, mã hồ sơ, phiên bản Excel và thời hạn.</span>
+          <span>Tôi đã kiểm tra đúng người nhận, email/điện thoại, mã hồ sơ, phiên bản và thời hạn.</span>
         </label>
         <DialogFooter>
           <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => setReviewAction(null)}>Hủy</button>

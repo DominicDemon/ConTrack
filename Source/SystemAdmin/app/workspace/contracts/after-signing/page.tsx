@@ -103,15 +103,15 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
       {!data ? busy && <div className={s.empty} role="status">Đang tải hợp đồng…</div>
         : data.items.length === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy hợp đồng phù hợp" : "Chưa có hợp đồng đã ký"}</strong>
           <p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Hợp đồng ký đủ hai bên sẽ xuất hiện tại đây."}</p></div>
-        : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Hợp đồng</th><th>Khách hàng</th><th>Giá trị</th><th>Đã thu / Còn lại</th><th>Đợt kế tiếp</th><th>Trạng thái</th><th>Hết hạn HĐ</th><th><span className="sr-only">Thao tác</span></th></tr></thead>
+        : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Hợp đồng</th><th>Khách hàng</th><th>Giá trị</th><th>Đã thu / Còn lại</th><th>Đợt kế tiếp</th><th>Trạng thái</th><th>Hết hạn HĐ</th><th><span className="sr-only">Thao tác</span></th></tr></thead>
           <tbody>{data.items.map(row => <tr key={row.documentId}>
             <td><strong>{row.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{row.code} · v{row.versionNo} · {row.paperSigned ? "Ký giấy" : "Ký điện tử"} {dayText(row.signedOn)}</div></td>
-            <td>{row.customer}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Phụ trách · {row.owner}</div></td>
-            <td className="whitespace-nowrap tabular-nums">{amount(row.total, row.currency)}</td>
-            <td className="whitespace-nowrap tabular-nums">{row.installments.length ? <>{amount(row.paid, row.currency)}<div className={s.muted}>{amount(row.remaining, row.currency)}</div></> : "—"}</td>
-            <td>{row.next ? <>{row.next.title}<div className={`${s.muted} whitespace-nowrap`}>{row.next.dueDate ? `Hạn ${dayText(row.next.dueDate)}` : "Chưa có hạn"}</div></> : "—"}</td>
-            <td><PaymentStateBadge state={row.state} daysOverdue={row.next?.daysOverdue}/></td>
-            <td className="whitespace-nowrap tabular-nums">{dayText(row.expireOn)}</td>
+            <td data-label="Khách hàng">{row.customer}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Phụ trách · {row.owner}</div></td>
+            <td data-label="Giá trị" className="whitespace-nowrap tabular-nums">{amount(row.total, row.currency)}</td>
+            <td data-label="Đã thu / Còn lại" className="whitespace-nowrap tabular-nums">{row.installments.length ? <>{amount(row.paid, row.currency)}<div className={s.muted}>{amount(row.remaining, row.currency)}</div></> : "—"}</td>
+            <td data-label="Đợt kế tiếp">{row.next ? <>{row.next.title}<div className={`${s.muted} whitespace-nowrap`}>{row.next.dueDate ? `Hạn ${dayText(row.next.dueDate)}` : "Chưa có hạn"}</div></> : "—"}</td>
+            <td data-label="Trạng thái"><PaymentStateBadge state={row.state} daysOverdue={row.next?.daysOverdue}/></td>
+            <td data-label="Hết hạn HĐ" className="whitespace-nowrap tabular-nums">{dayText(row.expireOn)}</td>
             <td><div className="flex justify-end gap-2">
               <button type="button" className={ui.secondaryButton} onClick={() => setOpenId(row.documentId)}>Chi tiết</button>
               {rowActions(row).length > 0 && <RowMenu name={row.name}>{rowActions(row)}</RowMenu>}</div></td>

@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart';
 import '../services/session.dart';
+import '../utils/theme_store.dart';
+
+/// The same "16:30 02/12/2026" as the staff web and the customer portal.
+String dateTimeText(DateTime d) {
+  final l = d.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${two(l.hour)}:${two(l.minute)} ${two(l.day)}/${two(l.month)}/${l.year}';
+}
 
 /// The account avatar in the top bar: who is signed in, their role, and sign out.
 class AccountButton extends StatelessWidget {
@@ -38,6 +46,19 @@ class AccountButton extends StatelessWidget {
           subtitle: Text(session?.isCustomer == true ? 'Khách hàng${session!.account.isEmpty ? '' : ' · ${session.account}'}' : 'Nhân viên · ${session?.account ?? ''}'),
         ),
         const SizedBox(height: 8),
+        const Text('Giao diện', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        ValueListenableBuilder<ThemeMode>(valueListenable: themeModeNotifier, builder: (context, mode, _) => SegmentedButton<ThemeMode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Sáng')),
+            ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('Tối')),
+            ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.phone_android), label: Text('Theo máy')),
+          ],
+          selected: {mode},
+          onSelectionChanged: (choice) => ThemeStore.choose(choice.first),
+        )),
+        const SizedBox(height: 16),
         OutlinedButton.icon(
           icon: const Icon(Icons.logout),
           label: const Text('Đăng xuất'),
@@ -56,7 +77,8 @@ class AccountButton extends StatelessWidget {
 Color scanStatusColor(String status) => switch (status) {
       'Accepted' || 'Signed' || 'Completed' || 'Ready' => const Color(0xFF059669),
       'Rejected' || 'Cancelled' || 'Failed' => const Color(0xFFDC2626),
-      'PendingReview' || 'PendingSignature' => const Color(0xFFD97706),
+      'PendingReview' => const Color(0xFFD97706),
+      'Draft' || 'Negotiating' || 'PendingApproval' || 'PendingSignature' => const Color(0xFF1C5A94),
       _ => const Color(0xFF475569),
     };
 
@@ -66,11 +88,16 @@ class StatusPill extends StatelessWidget {
   final Color color;
   const StatusPill(this.label, this.color, {super.key});
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(color: color.withValues(alpha: .12), borderRadius: BorderRadius.circular(999)),
-    child: Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
-  );
+  Widget build(BuildContext context) {
+    // The colours are chosen for a light page; on a dark one they are lightened to stay readable.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = dark ? Color.lerp(color, Colors.white, .45)! : color;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: ink.withValues(alpha: dark ? .18 : .12), borderRadius: BorderRadius.circular(999)),
+      child: Text(label, style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
 }
 
 /// What a list says when it has nothing to show, with what to do next.
@@ -103,8 +130,7 @@ class SearchField extends StatelessWidget {
   Widget build(BuildContext context) => TextField(
     onChanged: onChanged,
     decoration: InputDecoration(
-      hintText: hint, prefixIcon: const Icon(Icons.search), isDense: true, filled: true,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      hintText: hint, prefixIcon: const Icon(Icons.search), isDense: true,
     ),
   );
 }

@@ -48,6 +48,8 @@
 .main { min-width: 0; }
 .header { background: var(--card); min-height: 62px; padding: 10px 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); }
 .page { padding: 28px 32px; max-width: 1280px; margin: auto; }
+.signingBack { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 18px; color: var(--muted-foreground); font-size: 13px; text-decoration: none; }
+.signingBack:hover { color: var(--primary); }
 .titleRow { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
 .titleRow h1, .page > h1 { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--card); margin-bottom: 28px; }
@@ -68,16 +70,20 @@
 .table td:last-child { white-space: nowrap; }
 /* On a phone each row of a .cards table is a card: the name first, then "label: value" lines (td data-label). */
 @media (max-width: 700px) {
+  /* Filters as wide as the search box, whatever width they have beside it on a computer. */
+  .toolbar input, .toolbar select { flex-basis: 170px; max-width: none !important; }
   .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .cards, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
   .cards tbody tr { padding: 14px 16px; border-top: 1px solid var(--border); }
   .cards tbody tr:first-child { border-top: 0; }
   .cards td { padding: 3px 0; border: 0; }
   .cards td:first-child { min-width: 0; padding-bottom: 6px; overflow-wrap: anywhere; }
-  .cards td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: right; }
-  .cards td[data-label]::before { content: attr(data-label); color: var(--muted-foreground); font-size: 13px; text-align: left; }
+  /* The label on the left; the value, of one line or more, on the right. */
+  .cards td[data-label] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: end; column-gap: 16px; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .cards td[data-label]::before { content: attr(data-label); grid-row: 1 / span 4; align-self: start; padding-top: 1px; color: var(--muted-foreground); font-size: 13px; text-align: left; white-space: nowrap; }
   .cards td:last-child:not([data-label]) { padding-top: 10px; }
-  .cards td:last-child:not([data-label]):empty { display: none; }
+  .cards td:last-child:not([data-label]) > div { flex-wrap: wrap; justify-content: flex-start !important; }
+  .cards td:last-child:not([data-label]):empty, .cards td:last-child:not([data-label]) > div:empty { display: none; }
 }
 /* Signing panel of the customer: the PDF beside what the customer has to do. */
 .companySigningDetail { margin: 18px 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
@@ -140,7 +146,7 @@
 @media (max-width: 850px) {
   .shell { display: block; } .sidebar { padding: 12px 16px; flex-direction: row; gap: 20px; align-items: center; border-bottom: 1px solid var(--border); }
   .sidebar .brand { font-size: 16px; } .sidebar .brandMark { width: 32px; height: 32px; } .sidebar nav { margin-left: auto; } .sidebar .eyebrow, .account { display: none; }
-  .header { min-height: 56px; padding: 12px 18px; } .page { padding: 20px 16px; } .titleRow { align-items: flex-start; } .titleRow h1 { font-size: 23px; }
+  .header { min-height: 56px; padding: 12px 18px; } .page { padding: 20px 16px; } .titleRow { align-items: flex-start; } .titleRow h1, .page > h1 { font-size: 23px; }
   .stats { grid-template-columns: 1fr; } .stat { padding: 14px 20px; } .stat + .stat { border-left: 0; border-top: 1px solid var(--border); } .stat strong { font-size: 22px; }
   .toolbar { flex-wrap: wrap; } .toolbar input { max-width: none; } .editorBody { height: auto; min-height: 0; } .formPane, .previewPane { height: auto; padding: 14px; }
   .editorHeader { padding: 12px 16px; } .editorHeader .actions { gap: 8px; } .editorHeader .actions span { display: none; }

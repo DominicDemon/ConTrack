@@ -64,15 +64,15 @@ export default function TemplatesPage() {
       <select aria-label="Lọc theo mẫu hợp đồng cha" className={ui.field} style={{ maxWidth: 240 }} value={parent} onChange={e => { setParent(e.target.value); }}><option value="">Mọi mẫu cha</option><option value="NONE">Không gắn mẫu cha</option>{contracts.map(c => <option key={c.id} value={c.id}>{c.name} và mẫu con</option>)}</select>
       <button className={ui.secondaryButton} disabled={busy} onClick={refresh} aria-label="Làm mới"><RefreshCw size={16}/></button></div>
       {busy ? <div className={s.empty}>Đang tải mẫu văn bản…</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy mẫu phù hợp" : "Chưa có mẫu văn bản"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Tạo mẫu văn bản đầu tiên từ một file Word."}</p></div>
-      : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Mẫu văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Loại" column="type" sort={list.sort} onSort={list.sortBy}/>
+      : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Mẫu văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Loại" column="type" sort={list.sort} onSort={list.sortBy}/>
           <SortHeader label="Mẫu hợp đồng cha" column="parent" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Đã dùng" column="used" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>
           <SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Cập nhật" column="updated" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.word ? "Tệp Word" : "Mẫu hệ thống"} · ID {r.id}</div></td>
-          <td>{documentTypeLabel(r.documentType)}{r.childCount > 0 && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.childCount} mẫu con</div>}</td>
-          <td>{r.parentName ?? <span className={s.muted}>—</span>}</td>
-          <td>{r.documentCount ? <span className={s.badge}>{r.documentCount} văn bản</span> : <span className={s.muted}>Chưa dùng</span>}</td>
-          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
-          <td className={s.muted}>{dateTime(r.updatedAt ?? r.createdAt)}</td>
+          <td data-label="Loại">{documentTypeLabel(r.documentType)}{r.childCount > 0 && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.childCount} mẫu con</div>}</td>
+          <td data-label="Mẫu hợp đồng cha">{r.parentName ?? <span className={s.muted}>—</span>}</td>
+          <td data-label="Đã dùng">{r.documentCount ? <span className={s.badge}>{r.documentCount} văn bản</span> : <span className={s.muted}>Chưa dùng</span>}</td>
+          <td data-label="Trạng thái"><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
+          <td data-label="Cập nhật" className={s.muted}>{dateTime(r.updatedAt ?? r.createdAt)}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end", whiteSpace: "nowrap" }}>
             {r.active ? <>
               <Link href={`/workspace/templates/${r.id}`} className={ui.secondaryButton}>Sửa nội dung</Link>

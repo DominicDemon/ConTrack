@@ -526,13 +526,9 @@ export function ScannedJobPage({ jobId }: { jobId: string }) {
                 </div>
               </CardHeader>
               <CardContent>
-                <Row label="Lượt scan">#{job.batchId}</Row>
                 <Row label="Kích thước">{formatFileSize(job.fileSizeBytes)}</Row>
                 <Row label="Tải lên">
                   {job.uploadedBy} · {formatDateTime(job.uploadedAt)}
-                </Row>
-                <Row label="SHA-256">
-                  <span className="font-mono text-xs break-all">{job.sha256}</span>
                 </Row>
               </CardContent>
             </Card>

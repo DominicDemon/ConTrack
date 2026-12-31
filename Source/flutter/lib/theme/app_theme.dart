@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_colors.dart';
 
 class AppTheme {
@@ -21,6 +22,9 @@ class AppTheme {
         onPrimary: AppColors.lightPrimaryForeground,
         secondary: AppColors.lightSecondary,
         onSecondary: AppColors.lightSecondaryForeground,
+        // Chosen chips and tabs, tonal buttons: they must stand out from the page behind them.
+        secondaryContainer: AppColors.lightSelected,
+        onSecondaryContainer: AppColors.lightSelectedForeground,
         error: AppColors.lightDestructive,
         onError: AppColors.lightDestructiveForeground,
         surfaceContainerHighest: AppColors.lightMuted,
@@ -31,6 +35,8 @@ class AppTheme {
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.lightBackground,
         foregroundColor: AppColors.lightForeground,
+        // Said outright, so the clock and battery stay readable when the app comes back to the front.
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         elevation: 0,
         scrolledUnderElevation: 2,
       ),
@@ -44,15 +50,15 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightMuted.withValues(alpha: 0.5),
+        fillColor: AppColors.lightCard,
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: AppColors.lightBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: AppColors.lightBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),
@@ -90,6 +96,8 @@ class AppTheme {
         onPrimary: AppColors.darkPrimaryForeground,
         secondary: AppColors.darkSecondary,
         onSecondary: AppColors.darkSecondaryForeground,
+        secondaryContainer: AppColors.darkSelected,
+        onSecondaryContainer: AppColors.darkSelectedForeground,
         error: AppColors.darkDestructive,
         onError: AppColors.darkDestructiveForeground,
         surfaceContainerHighest: AppColors.darkMuted,
@@ -100,6 +108,8 @@ class AppTheme {
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.darkBackground,
         foregroundColor: AppColors.darkForeground,
+        // Said outright, so the clock and battery stay readable when the app comes back to the front.
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         scrolledUnderElevation: 2,
       ),
@@ -117,11 +127,11 @@ class AppTheme {
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: AppColors.darkBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: AppColors.darkBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusLarge),

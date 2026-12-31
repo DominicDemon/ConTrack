@@ -16,7 +16,7 @@ export function ListPager({ page, pageSize, total, onPage, label = "hợp đồn
   if (total <= pageSize) return null;
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, total);
-  return <nav aria-label={`Phân trang ${label}`} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+  return <nav aria-label={`Phân trang ${label}`} className="list-pager mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
     <p className="text-sm text-muted-foreground" aria-live="polite">{first}–{last} / {total} {label}</p>
     <div className="flex flex-wrap items-center gap-1">
       <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft aria-hidden="true"/>Trước</Button>

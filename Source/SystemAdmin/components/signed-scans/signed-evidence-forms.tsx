@@ -7,7 +7,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/custom/confirm-dialog";
-import { DateFilter } from "@/components/ui/custom/date-filter";
 import {
   Dialog,
   DialogContent,
@@ -19,6 +18,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { SignedEvidence, SignedVersion } from "@/services/scans/signed-scans";
+import { DateInput, isoToVn } from "./date-input";
 import { formatSignDate } from "./format";
 import { imagesToPdf } from "./images-to-pdf";
 import { MAX_SCAN_BYTES, pageCountLabel, ScanPagesPicker, type ScanPages } from "./scan-pages-picker";
@@ -52,7 +52,7 @@ export function UploadEvidenceForm({
   onSubmit: (input: { file: File; signDate: string }) => Promise<boolean>;
 }) {
   const [pages, setPages] = useState<ScanPages | null>(null);
-  const [signDate, setSignDate] = useState<Date | undefined>();
+  const [signDate, setSignDate] = useState("");
   const [errors, setErrors] = useState<{ file?: string; date?: string }>({});
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -78,10 +78,10 @@ export function UploadEvidenceForm({
         setConfirming(false);
         return;
       }
-      if (await onSubmit({ file, signDate: format(signDate, "yyyy-MM-dd") })) {
+      if (await onSubmit({ file, signDate })) {
         setConfirming(false);
         setPages(null);
-        setSignDate(undefined);
+        setSignDate("");
       }
     } finally {
       setSubmitting(false);
@@ -98,17 +98,15 @@ export function UploadEvidenceForm({
         <Label htmlFor={dateId}>
           Ngày ký trên tài liệu <Required />
         </Label>
-        <DateFilter
+        <DateInput
           id={dateId}
-          date={signDate}
+          value={signDate}
           onChange={(next) => {
             setSignDate(next);
             setErrors((current) => ({ ...current, date: undefined }));
           }}
-          placeholder="Chọn ngày ký"
           disabled={submitting}
-          className="flex-1"
-          
+          className="h-10 bg-card"
         />
         <p className={errors.date ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
           {errors.date ?? "Ngày ký ghi trên bản giấy, không phải ngày tải tệp lên."}
@@ -141,7 +139,7 @@ export function UploadEvidenceForm({
         description={
           <>
             Lưu bản ký ({pages ? pageCountLabel(pages) : ""}) cho phiên bản {version.versionNo}, ngày ký{" "}
-            <strong>{signDate ? format(signDate, "dd/MM/yyyy") : "—"}</strong>. Bản ký sẽ chờ kiểm tra chữ ký và dấu.
+            <strong>{isoToVn(signDate) || "—"}</strong>. Bản ký sẽ chờ kiểm tra chữ ký và dấu.
           </>
         }
         confirmText="Tải lên"

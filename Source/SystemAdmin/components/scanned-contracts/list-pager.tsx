@@ -33,7 +33,7 @@ export function ListPager({
   const last = Math.min(page * pageSize, total);
 
   return (
-    <nav aria-label={`Phân trang ${label}`} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+    <nav aria-label={`Phân trang ${label}`} className="list-pager mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
       <p className="text-sm text-muted-foreground">
         {first}–{last} / {total} {label}
       </p>

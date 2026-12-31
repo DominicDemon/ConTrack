@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { SortHeader, type SortState } from "@/components/internal/list-tools";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { CalendarClock, CheckCircle2, FilePlus2, Files, Hourglass, Trash2, XCircle } from "lucide-react";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalApi, dateTime, type EmployeeOption } from "@/services/internal-api";
@@ -28,13 +28,16 @@ type Row = { id: string; code: string; name: string; customer: string; ownerId: 
   lastActor: string | null; status: number; canDelete: boolean; createdAt: string | null; documentType?: number };
 type Page = { items: Row[]; total: number; page: number; pageSize: number; counts: Record<string, number>; serverTime: string; sentCount: number };
 
-export default function ProgressList() {
+/** The first filter may come from the address (?stage=OFFICE, from Tổng quan). */
+export default function ProgressList() { return <Suspense><ProgressListContent/></Suspense>; }
+
+function ProgressListContent() {
   // Quản lý hợp đồng: every contract whatever its status; a rejected or cancelled one can be deleted for good.
   const expiryOnly = usePathname() === "/workspace/contracts/expiring";
   const user = useInternalUser();
   const [data, setData] = useState<Page | null>(null); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true); const [acting, setActing] = useState(false); const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [search, setSearch] = useState(""); const [owner, setOwner] = useState(""); const [stage, setStage] = useState("");
+  const [search, setSearch] = useState(""); const [owner, setOwner] = useState(""); const [stage, setStage] = useState(useSearchParams().get("stage") ?? "");
   type Column = "name" | "customer" | "owner" | "stage" | "department" | "updated";
   const [sort, setSort] = useState<SortState<Column>>({ key: "updated", dir: "desc" });
   const sortBy = (key: Column, firstDir: "asc" | "desc" = "asc") => { setPage(1); setSort(old => old.key === key ? { key, dir: old.dir === "asc" ? "desc" : "asc" } : { key, dir: firstDir }); };
@@ -88,13 +91,13 @@ export default function ProgressList() {
     if (!items.length) return <div className={s.empty}><CalendarClock size={36} strokeWidth={1.4}/><strong>{expired ? "Không có hợp đồng đã hết hạn." : "Không có hợp đồng hết hạn trong 30 ngày tới."}</strong></div>;
     const current = Math.min(expiryPage, Math.ceil(items.length / 10));
     return <>
-      <div className={s.tableWrap}><table aria-label="Danh sách hợp đồng theo thời hạn" className={s.table}>
+      <div className={s.tableWrap}><table aria-label="Danh sách hợp đồng theo thời hạn" className={`${s.table} ${s.cards}`}>
         <thead><tr><th>Hợp đồng</th><th>Phụ trách</th><th>Ngày hết hạn</th><th>Thời hạn</th>{expiryOnly && <th className="text-right">Thao tác</th>}</tr></thead>
         <tbody>{items.slice((current - 1) * 10, current * 10).map(c => <tr key={`${c.kind}-${c.id}`}>
           <td className="min-w-60"><Link href={c.kind === "CONTRACT_DOCUMENT" ? `/workspace/contracts/after-signing?documentId=${c.id}` : "/workspace/scanned-contracts"}>{c.name}</Link><div className="mt-1 text-xs text-muted-foreground">{c.code}</div></td>
-          <td>{c.employeeName || "—"}</td>
-          <td className="whitespace-nowrap tabular-nums">{c.expireDate.split("-").reverse().join("/")}</td>
-          <td><span className={`${s.badge} ${c.daysLeft < 0 ? s.danger : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>
+          <td data-label="Phụ trách">{c.employeeName || "—"}</td>
+          <td data-label="Ngày hết hạn" className="whitespace-nowrap tabular-nums">{c.expireDate.split("-").reverse().join("/")}</td>
+          <td data-label="Thời hạn"><span className={`${s.badge} ${c.daysLeft < 0 ? s.danger : c.daysLeft <= 7 ? s.warning : ""}`}>{c.daysLeft < 0 ? `Quá hạn ${-c.daysLeft} ngày` : c.daysLeft === 0 ? "Hết hạn hôm nay" : `Còn ${c.daysLeft} ngày`}</span></td>
           {expiryOnly && <td className="text-right">{c.renewalId
             ? <Link className={`${ui.secondaryButton} whitespace-nowrap`} href={`/workspace/contracts/drafts/${c.renewalId}`}>Tiếp tục gia hạn</Link>
             : c.kind === "CONTRACT" ? <small className={s.muted}>Cần dữ liệu soạn thảo để gia hạn bản scan.</small>
@@ -145,15 +148,15 @@ export default function ProgressList() {
       {!showExpiry && badRange && <p role="alert" className={ui.error} style={{ marginBottom: 12 }}>“Từ ngày” phải trước hoặc bằng “Đến ngày”.</p>}
       {showExpiry ? renderExpiry() : busy && !data ? <div className={s.empty}>Đang tải hợp đồng…</div> : !data || data.items.length === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/>
         <strong>{filtered ? "Không tìm thấy hợp đồng phù hợp" : "Chưa có hợp đồng"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Bấm Tạo hợp đồng để soạn hợp đồng đầu tiên."}</p></div>
-      : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Hợp đồng" column="name" sort={sort} onSort={sortBy}/><SortHeader label="Khách hàng" column="customer" sort={sort} onSort={sortBy}/><SortHeader label="Phụ trách" column="owner" sort={sort} onSort={sortBy}/><SortHeader label="Trạng thái" column="stage" sort={sort} onSort={sortBy}/><SortHeader label="Bộ phận đang xử lý" column="department" sort={sort} onSort={sortBy}/><SortHeader label="Cập nhật" column="updated" sort={sort} onSort={sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
+      : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Hợp đồng" column="name" sort={sort} onSort={sortBy}/><SortHeader label="Khách hàng" column="customer" sort={sort} onSort={sortBy}/><SortHeader label="Phụ trách" column="owner" sort={sort} onSort={sortBy}/><SortHeader label="Trạng thái" column="stage" sort={sort} onSort={sortBy}/><SortHeader label="Bộ phận đang xử lý" column="department" sort={sort} onSort={sortBy}/><SortHeader label="Cập nhật" column="updated" sort={sort} onSort={sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{data.items.map(row => <tr key={row.id}>
           <td><Link href={`/workspace/contracts/drafts/${row.id}`}><strong>{row.name}</strong></Link>{row.code && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{row.code}</div>}</td>
-          <td>{row.customer}</td>
-          <td>{row.owner}</td>
-          <td><span className={`${s.badge} ${row.stage === "CANCELLED" || row.stage === "REJECTED" ? s.danger : row.stage === "SIGNED" ? s.good : ""}`}>{stages[row.stage] ?? row.stage}</span>
+          <td data-label="Khách hàng">{row.customer}</td>
+          <td data-label="Phụ trách">{row.owner}</td>
+          <td data-label="Trạng thái"><span className={`${s.badge} ${row.stage === "CANCELLED" || row.stage === "REJECTED" ? s.danger : row.stage === "SIGNED" ? s.good : ""}`}>{stages[row.stage] ?? row.stage}</span>
             {row.lastActor && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Duyệt gần nhất · {row.lastActor}</div>}</td>
-          <td className={s.muted}>{row.department}</td>
-          <td className={s.muted}>{row.enteredAt ?? row.createdAt ? dateTime((row.enteredAt ?? row.createdAt)!) : "—"}</td>
+          <td data-label="Bộ phận đang xử lý" className={s.muted}>{row.department}</td>
+          <td data-label="Cập nhật" className={s.muted}>{row.enteredAt ?? row.createdAt ? dateTime((row.enteredAt ?? row.createdAt)!) : "—"}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <Link className={ui.secondaryButton} href={`/workspace/contracts/drafts/${row.id}`}>Mở</Link>
             {(canAddDependent(row) || row.canDelete) && <RowMenu name={row.name} disabled={acting}>

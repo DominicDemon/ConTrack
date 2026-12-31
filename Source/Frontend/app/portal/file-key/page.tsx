@@ -118,7 +118,7 @@ export default function CustomerFileKeyPage() {
     {!status ? !error && <p className={s.muted}>Đang tải…</p> : !status.hasKey
       ? <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><h2 style={{ fontSize: 16, marginBottom: 12 }}>Tạo key</h2><VerifiedForm key={round} status={status} replacing={false} onDone={done}/></section>
       : <section className={ui.card} style={{ marginTop: 18, padding: 20 }}>
-        <p className={s.muted} style={{ marginBottom: 12 }}>Key đang dùng{status.setAt ? `, đặt lúc ${new Date(status.setAt).toLocaleString("vi-VN")}` : ""}.</p>
+        <p className={s.muted} style={{ marginBottom: 12 }}>Key đang dùng{status.setAt ? `, đặt lúc ${new Date(status.setAt).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}.</p>
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button type="button" className={tab === "change" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("change")}>Đổi key</button>
           <button type="button" className={tab === "forgot" ? ui.primaryButton : ui.secondaryButton} onClick={() => setTab("forgot")}>Quên key</button>

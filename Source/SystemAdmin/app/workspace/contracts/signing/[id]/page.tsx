@@ -6,9 +6,9 @@ import { ArrowLeft, ArrowRight, Check, CircleAlert, Clock3, FileCheck2, RefreshC
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
+import { fileSize, signerRole, signingCategoryLabel, timelineDetail } from "@/components/contracts/signing-text";
 import { internalApi, dateTime, documentStatusLabel, type SigningMonitorDetail } from "@/services/internal-api";
 
-const categoryNames: Record<string, string> = { contract: "Hồ sơ", review: "Trao đổi", approval: "Phê duyệt", signature: "Chữ ký", identity: "Xác minh", link: "Liên kết", file: "Tệp", audit: "Nhật ký" };
 const signatureStatus = (status: number) => status === 1 ? "Đã ký" : status === 2 ? "Từ chối" : "Đang chờ";
 
 export default function ContractSigningDetailPage() {
@@ -35,6 +35,9 @@ export default function ContractSigningDetailPage() {
   if (busy) return <div className={s.page}><div className={s.signingEmpty}>Đang tải hồ sơ…</div></div>;
   if (error || !record) return <div className={s.page}><Link href="/workspace/contracts/signing" className={s.signingBack}><ArrowLeft size={16}/> Danh sách theo dõi ký</Link><p role="alert" className={ui.error}>{error || "Không tìm thấy hồ sơ."}</p></div>;
 
+  // The audit rows repeat the steps above them with stored codes; they stay available below, closed.
+  const timeline = record.timeline.filter(event => event.category !== "audit");
+  const audit = record.timeline.filter(event => event.category === "audit");
   const hasSignatureEvents = record.signers.length > 0;
   const signedCount = record.signers.filter(signer => signer.status === 1).length;
   const signatureRelevant = [3, 4, 5].includes(record.status);
@@ -49,26 +52,33 @@ export default function ContractSigningDetailPage() {
 
     <div className={s.signingDetailStrip}>
       <div><small>Trạng thái hồ sơ</small><strong>{documentStatusLabel[record.status] ?? `Trạng thái ${record.status}`}</strong></div>
-      <div><small>Phiên bản</small><strong>v{record.versionNo}{record.versionLocked ? " · Đã khóa" : ""}</strong></div>
+      <div><small>Phiên bản</small><strong>{record.versionNo}{record.versionLocked ? " · Đã khóa" : ""}</strong></div>
       <div><small>Chữ ký đã ghi nhận</small><strong>{signedCount} / {record.signers.length}</strong></div>
       <div><small>Ngày tạo</small><strong>{dateTime(record.createdAt)}</strong></div>
     </div>
 
-    {signatureRelevant && !hasSignatureEvents && <div className={s.signingNotice} role="status"><CircleAlert size={18}/><div><strong>Chưa có bản ghi chữ ký điện tử trong database mới</strong><p>Trang này đọc các bảng chuẩn của ConTrackDB. Phiên ký, link ký và OTP của service hiện tại chưa được ghi vào các bảng theo dõi này, nên chưa thể hiện được tiến độ ký trực tiếp ở đây.</p></div></div>}
+    {signatureRelevant && !hasSignatureEvents && <div className={s.signingNotice} role="status"><CircleAlert size={18}/><div><strong>Chưa có chữ ký điện tử nào</strong><p>Hợp đồng ký giấy thì xem bản ký ở mục Bản ký giấy.</p></div></div>}
 
     <div className={s.signingDetailGrid}>
       <section className={s.signingSection}><header><div><h2>Các bên ký</h2></div></header>
-        {record.signers.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có bản ghi chữ ký trong ConTrackDB.</div> : <div className={s.signerList}>{record.signers.map(signer => <article key={signer.id} className={s.signerRow}><div><span className={s.signerParty}>{signer.party} · {signer.role} · v{signer.versionNo}</span><strong>{signer.name}</strong><small>{signer.title || signer.email || ""}</small></div><span className={signer.status === 1 ? s.signingStepDone : signer.status === 2 ? s.signingWarning : s.signingStepCurrent}>{signer.status === 1 ? <Check size={14}/> : <Clock3 size={14}/>} {signatureStatus(signer.status)}</span>{signer.signedAt && <time>{dateTime(signer.signedAt)}</time>}{signer.rejectReason && <p className={s.signerReject}>{signer.rejectReason}</p>}</article>)}</div>}
+        {record.signers.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có chữ ký nào.</div> : <div className={s.signerList}>{record.signers.map(signer => <article key={signer.id} className={s.signerRow}><div><span className={s.signerParty}>{signerRole(signer.role)} · Phiên bản {signer.versionNo}</span><strong>{signer.name}</strong><small>{signer.title || signer.email || ""}</small></div><span className={signer.status === 1 ? s.signingStepDone : signer.status === 2 ? s.signingWarning : s.signingStepCurrent}>{signer.status === 1 ? <Check size={14}/> : <Clock3 size={14}/>} {signatureStatus(signer.status)}</span>{signer.signedAt && <time>{dateTime(signer.signedAt)}</time>}{signer.rejectReason && <p className={s.signerReject}>{signer.rejectReason}</p>}</article>)}</div>}
       </section>
 
-      <section className={s.signingSection}><header><div><h2>Bằng chứng hồ sơ</h2></div></header>
-        {record.artifacts.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có tệp đính kèm.</div> : <div className={s.artifactList}>{record.artifacts.map((file, index) => <article key={`${file.fileName}-${index}`}><strong>{file.fileName}</strong><span>{file.contentType} · {Number(file.size).toLocaleString("vi-VN")} byte{file.primary ? " · Tệp chính" : ""}</span><code title={file.sha256}>SHA-256 {file.sha256}</code><small>Thêm lúc {dateTime(file.addedAt)}</small></article>)}</div>}
-        {record.snapshotHash && <div className={s.documentHash}><small>Hash snapshot phiên bản</small><code title={record.snapshotHash}>{record.snapshotHash}</code></div>}
+      <section className={s.signingSection}><header><div><h2>Tệp của hồ sơ</h2></div></header>
+        {record.artifacts.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có tệp đính kèm.</div> : <div className={s.artifactList}>{record.artifacts.map((file, index) => <article key={`${file.fileName}-${index}`}><strong>{file.fileName}</strong><span>{fileSize(Number(file.size))} · Thêm lúc {dateTime(file.addedAt)}{file.primary ? " · Tệp chính" : ""}</span></article>)}</div>}
       </section>
     </div>
 
     <section className={s.signingTimelineSection}><header><div><h2>Diễn biến hồ sơ</h2></div></header>
-      {record.timeline.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có sự kiện.</div> : <ol className={s.signingTimeline}>{record.timeline.map((event, index) => <li key={`${event.at}-${event.category}-${index}`} className={event.state === "failed" ? s.timelineFailed : event.state === "pending" ? s.timelinePending : ""}><span className={s.timelineMarker}>{event.state === "complete" ? <Check size={12}/> : <Clock3 size={12}/>}</span><div><div className={s.timelineMeta}><span>{categoryNames[event.category] ?? event.category}</span><time>{dateTime(event.at)}</time></div><strong>{event.title}</strong>{event.detail && <p>{event.detail}</p>}</div></li>)}</ol>}
+      {timeline.length === 0 ? <div className={s.signingSectionEmpty}>Chưa có sự kiện.</div> : <ol className={s.signingTimeline}>{timeline.map((event, index) => <li key={`${event.at}-${event.category}-${index}`} className={event.state === "failed" ? s.timelineFailed : event.state === "pending" ? s.timelinePending : ""}><span className={s.timelineMarker}>{event.state === "complete" ? <Check size={12}/> : <Clock3 size={12}/>}</span><div><div className={s.timelineMeta}><span>{signingCategoryLabel[event.category] ?? "Hồ sơ"}</span><time>{dateTime(event.at)}</time></div><strong>{event.title}</strong>{timelineDetail(event) && <p>{timelineDetail(event)}</p>}</div></li>)}</ol>}
     </section>
+    {(audit.length > 0 || record.snapshotHash || record.artifacts.length > 0) && <details className={s.signingTechnical}>
+      <summary>Thông tin kỹ thuật để đối chiếu</summary>
+      <dl>
+        {record.snapshotHash && <div><dt>Mã kiểm tra nội dung phiên bản {record.versionNo}</dt><dd><code>{record.snapshotHash}</code></dd></div>}
+        {record.artifacts.map((file, index) => <div key={`hash-${index}`}><dt>Mã kiểm tra tệp {file.fileName}</dt><dd><code>{file.sha256}</code></dd></div>)}
+        {audit.map((event, index) => <div key={`audit-${index}`}><dt>{dateTime(event.at)}</dt><dd><code>{event.title.replace(/^Thao tác: /, "")}{event.detail ? ` · ${event.detail}` : ""}</code></dd></div>)}
+      </dl>
+    </details>}
   </div>;
 }

@@ -46,6 +46,17 @@ class _DayFormatter extends TextInputFormatter {
   }
 }
 
+/// The calendar button inside a day field: picks into the same dd/mm/yyyy text.
+Widget _calendarButton(BuildContext context, TextEditingController day, void Function(void Function()) refresh) => IconButton(
+  tooltip: 'Mở lịch', icon: const Icon(Icons.calendar_month_outlined),
+  onPressed: () async {
+    final now = DateTime.now(), chosen = DateTime.tryParse(_isoDay(day.text) ?? '');
+    final first = DateTime(2000), last = DateTime(now.year + 50);
+    final picked = await showDatePicker(context: context, firstDate: first, lastDate: last,
+      initialDate: chosen == null || chosen.isBefore(first) || chosen.isAfter(last) ? now : chosen);
+    if (picked != null && context.mounted) refresh(() => day.text = _viDay(picked.toIso8601String().substring(0, 10)));
+  });
+
 /// The customer's own document store (same as /portal/vault): scan and keep contracts and papers, also with other parties.
 /// Files are encrypted for the customer's key; no employee can open them.
 class CustomerVaultPage extends StatefulWidget {
@@ -173,7 +184,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
           fieldViewBuilder: (context, controller, focus, _) => TextField(controller: controller, focusNode: focus, maxLength: 100, onChanged: (v) => category = v,
             decoration: const InputDecoration(labelText: 'Thư mục (chọn hoặc gõ tên mới)', border: OutlineInputBorder(), isDense: true))),
         TextField(controller: expires, keyboardType: TextInputType.number, inputFormatters: [_DayFormatter()],
-          decoration: const InputDecoration(labelText: 'Ngày hết hạn (nếu có)', hintText: 'dd/mm/yyyy', border: OutlineInputBorder(), isDense: true)),
+          decoration: InputDecoration(labelText: 'Ngày hết hạn (nếu có)', hintText: 'dd/mm/yyyy', border: const OutlineInputBorder(), isDense: true, suffixIcon: _calendarButton(context, expires, setSheet))),
         const SizedBox(height: 12),
         TextField(controller: note, maxLength: 1000, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa (không bắt buộc)', border: OutlineInputBorder(), isDense: true)),
         if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
@@ -249,7 +260,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
           onSelected: (v) => category.text = v, itemBuilder: (_) => _categories.map((c) => PopupMenuItem(value: c, child: Text(c))).toList()))),
         TextField(controller: note, maxLength: 1000, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa')),
         TextField(controller: expires, keyboardType: TextInputType.number, inputFormatters: [_DayFormatter()], onChanged: (_) => setDialog(() {}),
-          decoration: const InputDecoration(labelText: 'Ngày hết hạn', hintText: 'dd/mm/yyyy')),
+          decoration: InputDecoration(labelText: 'Ngày hết hạn', hintText: 'dd/mm/yyyy', suffixIcon: _calendarButton(context, expires, setDialog))),
         TextField(controller: remind, enabled: _isoDay(expires.text) != null, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Email nhắc trước (ngày)')),
         const SizedBox(height: 8),
         const Text('Có ngày hết hạn: hệ thống gửi email nhắc theo số ngày trên, rồi 7 ngày trước và đúng ngày hết hạn.', style: TextStyle(fontSize: 12)),

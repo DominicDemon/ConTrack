@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { EyeOff, FileCheck2, FilePlus2, Files, RefreshCw } from "lucide-react";
+import { EyeOff, FileCheck2, FilePlus2, Files, RefreshCw, Trash2 } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenu } from "@/components/internal/row-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { DocumentCategoryDialog } from "@/components/internal/catalog-dialogs";
@@ -49,8 +51,7 @@ export default function DocumentCategoriesPage() {
   };
 
   return <div className={s.page}><div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Loại văn bản</h1></div>
-    <div style={{ display: "flex", gap: 8 }}><button className={ui.secondaryButton} disabled={busy} onClick={refresh} aria-label="Làm mới"><RefreshCw size={16}/></button>
-      <button className={ui.primaryButton} disabled={busy} onClick={() => setEditing("new")}><FilePlus2 size={18}/>Thêm loại văn bản</button></div></div>
+    <button className={ui.primaryButton} disabled={busy} onClick={() => setEditing("new")}><FilePlus2 size={18}/>Thêm loại văn bản</button></div>
     <div style={{ marginBottom: 24 }}><SummaryCards isLoading={busy} items={[
       { title: "Loại văn bản", value: rows.length, icon: <Files size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
       { title: "Đang dùng", value: rows.filter(r => r.active).length, icon: <FileCheck2 size={24}/>, iconWrapperClassName: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" },
@@ -61,18 +62,19 @@ export default function DocumentCategoriesPage() {
     <section className={ui.card}><div className={s.toolbar}>
       <input aria-label="Tìm loại văn bản" className={ui.field} placeholder="Tìm tên loại, tên ngày hoặc tên bảng…" value={search} onChange={e => setSearch(e.target.value)}/>
       <select aria-label="Lọc trạng thái" className={ui.field} style={{ maxWidth: 220 }} value={status} onChange={e => setStatus(e.target.value)}><option value="">Tất cả trạng thái</option><option value="ACTIVE">Đang dùng</option><option value="HIDDEN">Đã ẩn</option></select>
-      <select aria-label="Lọc nguồn gốc" className={ui.field} style={{ maxWidth: 220 }} value={origin} onChange={e => setOrigin(e.target.value)}><option value="">Có sẵn và tự thêm</option><option value="BUILTIN">Có sẵn</option><option value="CUSTOM">Tự thêm</option></select></div>
-      {busy ? <div className={s.empty}>Đang tải loại văn bản…</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy loại phù hợp" : "Chưa có loại văn bản"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Chạy script 020-document-categories.sql để tạo các loại có sẵn."}</p></div>
-      : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Loại văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày" column="date" sort={list.sort} onSort={list.sortBy}/><th>Bắt buộc trước khi gửi khách</th>
+      <select aria-label="Lọc nguồn gốc" className={ui.field} style={{ maxWidth: 220 }} value={origin} onChange={e => setOrigin(e.target.value)}><option value="">Có sẵn và tự thêm</option><option value="BUILTIN">Có sẵn</option><option value="CUSTOM">Tự thêm</option></select>
+      <button className={ui.secondaryButton} disabled={busy} onClick={refresh} aria-label="Làm mới"><RefreshCw size={16}/></button></div>
+      {busy ? <div className={s.empty}>Đang tải loại văn bản…</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy loại phù hợp" : "Chưa có loại văn bản"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Bấm Thêm loại văn bản để tạo loại đầu tiên."}</p></div>
+      : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Loại văn bản" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày" column="date" sort={list.sort} onSort={list.sortBy}/><th>Bắt buộc trước khi gửi khách</th>
           <SortHeader label="Mẫu" column="templates" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.locked ? "Loại gốc của luồng ký" : r.builtin ? "Có sẵn" : "Tự thêm"}{r.numberCode && ` · Mã số: ${r.numberCode}`}</div></td>
-          <td>{r.rule.effectiveLabel}{r.rule.expireShown && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.rule.expireLabel}</div>}</td>
-          <td className={s.muted}>{needs(r)}</td>
-          <td>{r.templateCount ? <span className={s.badge}>{r.templateCount} mẫu</span> : <span className={s.muted}>Chưa dùng</span>}</td>
-          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
+          <td data-label="Ngày">{r.rule.effectiveLabel}{r.rule.expireShown && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.rule.expireLabel}</div>}</td>
+          <td data-label="Bắt buộc trước khi gửi khách" className={s.muted}>{needs(r)}</td>
+          <td data-label="Mẫu">{r.templateCount ? <span className={s.badge}>{r.templateCount} mẫu</span> : <span className={s.muted}>Chưa dùng</span>}</td>
+          <td data-label="Trạng thái"><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang dùng" : "Đã ẩn"}</span></td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             {!r.locked && <button className={ui.secondaryButton} disabled={acting} onClick={() => setEditing(r)}>Sửa</button>}
-            {!r.locked && r.templateCount === 0 && <button className={ui.secondaryButton} disabled={acting} onClick={() => remove(r)}>Xóa</button>}
+            {!r.locked && r.templateCount === 0 && <RowMenu name={r.name} disabled={acting}><DropdownMenuItem variant="destructive" onSelect={() => remove(r)}><Trash2/>Xóa</DropdownMenuItem></RowMenu>}
           </div></td></tr>)}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="loại văn bản"/>}
     </section>

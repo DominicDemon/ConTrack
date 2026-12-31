@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -16,14 +17,10 @@ import {
   Send,
   Trash2,
   Wrench,
-  X,
   ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -40,6 +37,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
+import ImageViewer from "@/components/portal/image-viewer";
 import PortalHeader from "@/components/portal/portal-header";
 import s from "@/components/internal/workspace.module.css";
 import { cn } from "@/lib/utils";
@@ -125,7 +124,6 @@ export default function CreateSupportTicketPage() {
   const [description, setDescription] = useState("");
   const [images, setImages] = useState<AttachedImageItem[]>([]);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const [zoomScale, setZoomScale] = useState(1);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -248,47 +246,9 @@ export default function CreateSupportTicketPage() {
       <PortalHeader loadName />
 
       <div className={`${s.page} space-y-6`}>
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <Button
-              variant="ghost"
-              className="-ml-3 mb-2 text-muted-foreground"
-              onClick={() => router.push("/portal/support")}
-            >
-              <ArrowLeft className="size-4 mr-2" />
-              Quay lại danh sách
-            </Button>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[27px] font-semibold tracking-tight text-foreground">
-                Gửi yêu cầu hỗ trợ
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9"
-              onClick={() => router.push("/portal/support")}
-              disabled={submitting}
-            >
-              Hủy bỏ
-            </Button>
-            <Button
-              type="button"
-              className="h-9 gap-1.5 shadow-sm"
-              onClick={() => void handleSubmit()}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Send className="size-4" />
-              )}
-              <span>Gửi yêu cầu hỗ trợ</span>
-            </Button>
-          </div>
+        <div>
+          <Link href="/portal/support" className={s.signingBack}><ArrowLeft size={16}/> Yêu cầu hỗ trợ</Link>
+          <div className={s.titleRow} style={{ marginBottom: 0 }}><div><span className={s.eyebrow}>Cổng khách hàng</span><h1>Gửi yêu cầu hỗ trợ</h1></div></div>
         </div>
 
         <form
@@ -309,9 +269,6 @@ export default function CreateSupportTicketPage() {
                       </CardTitle>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-xs font-normal">
-                    Bước 1
-                  </Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-5 pt-5">
@@ -392,18 +349,15 @@ export default function CreateSupportTicketPage() {
               <CardHeader className="border-b pb-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex size-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                    <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <FileText className="size-5" />
                     </div>
                     <div>
                       <CardTitle className="text-base font-semibold">
-                        Nội dung câu hỏi & Hình ảnh minh họa
+                        Nội dung yêu cầu
                       </CardTitle>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-xs font-normal">
-                    Bước 2
-                  </Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4 pt-5">
@@ -430,12 +384,11 @@ export default function CreateSupportTicketPage() {
                       htmlFor="ticket-description"
                       className="text-xs font-medium"
                     >
-                      Nội dung câu hỏi{" "}
+                      Nội dung{" "}
                       <span className="text-destructive">*</span>
                     </Label>
-                    <span className="text-xs font-mono text-muted-foreground">
-                      Nội dung không vượt quá 4000 ký tự ({description.length}
-                      /4000)
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {description.length}/4000
                     </span>
                   </div>
                   <Textarea
@@ -452,8 +405,7 @@ export default function CreateSupportTicketPage() {
 
                 <div className="space-y-3 pt-1">
                   <Label className="text-xs font-medium">
-                    Hình ảnh minh họa (*.png, *.jpg, *.jpeg, *.webp, *.gif — Tối
-                    đa 3 ảnh)
+                    Hình ảnh minh họa (tối đa 3 ảnh)
                   </Label>
                   <input
                     ref={fileInputRef}
@@ -472,8 +424,7 @@ export default function CreateSupportTicketPage() {
                       Nhấn để chọn ảnh minh họa ({images.length}/3)
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      Chỉ nhận tệp hình ảnh (PNG, JPG, WEBP, GIF) • Bấm vào ảnh
-                      đã tải để xem phóng to như Zalo
+                      PNG, JPG, WEBP hoặc GIF
                     </p>
                   </div>
 
@@ -488,7 +439,6 @@ export default function CreateSupportTicketPage() {
                             type="button"
                             onClick={() => {
                               setPreviewImage(img.dataUrl);
-                              setZoomScale(1);
                             }}
                             className="relative block h-36 w-full cursor-zoom-in overflow-hidden bg-slate-950/5"
                             title="Bấm vào để xem ảnh phóng to"
@@ -515,6 +465,7 @@ export default function CreateSupportTicketPage() {
                             }
                             className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/70 text-white transition-colors hover:bg-rose-600"
                             title="Xóa ảnh này"
+                            aria-label={`Xóa ảnh ${img.name}`}
                           >
                             <Trash2 className="size-3.5" />
                           </button>
@@ -525,13 +476,19 @@ export default function CreateSupportTicketPage() {
                 </div>
               </CardContent>
             </Card>
+            <div className="flex flex-wrap justify-end gap-3">
+              <Link href="/portal/support" className={ui.secondaryButton}>Hủy</Link>
+              <button type="submit" className={ui.primaryButton} disabled={submitting}>
+                {submitting ? <Loader2 className="size-4 animate-spin"/> : <Send size={16}/>}{submitting ? "Đang gửi…" : "Gửi yêu cầu"}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-6 lg:col-span-5 xl:col-span-4 lg:sticky lg:top-6">
             <Card className="border-border shadow-sm">
               <CardHeader className="border-b pb-4">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <BellRing className="size-5" />
                   </div>
                   <div>
@@ -543,7 +500,7 @@ export default function CreateSupportTicketPage() {
               </CardHeader>
               <CardContent className="space-y-3.5 pt-4 text-xs text-muted-foreground">
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
                     <span className="font-semibold text-foreground">
                       1. Gửi đúng Trưởng bộ phận:
@@ -553,7 +510,7 @@ export default function CreateSupportTicketPage() {
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
                     <span className="font-semibold text-foreground">
                       2. Xử lý trực tiếp hoặc Phân công:
@@ -563,7 +520,7 @@ export default function CreateSupportTicketPage() {
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
                     <span className="font-semibold text-foreground">
                       3. Nhận kết quả:
@@ -596,58 +553,7 @@ export default function CreateSupportTicketPage() {
         </form>
       </div>
 
-      {previewImage && (
-        <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4 backdrop-blur-xs"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="mb-3 flex items-center gap-2 rounded-full border border-white/15 bg-black/70 px-4 py-1.5 text-white shadow-lg"
-          >
-            <button
-              type="button"
-              onClick={() => setZoomScale((s) => Math.max(0.5, s - 0.25))}
-              className="rounded-full p-1.5 hover:bg-white/15"
-              title="Thu nhỏ"
-            >
-              <ZoomOut className="size-4" />
-            </button>
-            <span className="min-w-12 text-center text-xs font-semibold">
-              {Math.round(zoomScale * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoomScale((s) => Math.min(3, s + 0.25))}
-              className="rounded-full p-1.5 hover:bg-white/15"
-              title="Phóng to"
-            >
-              <ZoomIn className="size-4" />
-            </button>
-            <div className="mx-1 h-4 w-px bg-white/20" />
-            <button
-              type="button"
-              onClick={() => setPreviewImage(null)}
-              className="rounded-full p-1.5 text-rose-400 hover:bg-white/15"
-              title="Đóng"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] max-w-[92vw] items-center justify-center overflow-auto rounded-lg"
-          >
-            <img
-              src={previewImage}
-              alt="Xem ảnh phóng to"
-              style={{ transform: `scale(${zoomScale})` }}
-              className="max-h-[82vh] max-w-[90vw] rounded-lg object-contain transition-transform duration-150"
-            />
-          </div>
-        </div>
-      )}
+      <ImageViewer url={previewImage} onClose={() => setPreviewImage(null)}/>
     </>
   );
 }

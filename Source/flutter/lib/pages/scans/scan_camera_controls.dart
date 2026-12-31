@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-const scanAccent = Color(0xffffaa32);
-const _orange = Color(0xffff8c0a);
+/// The app's blue, light enough to read over the camera and the black page viewer.
+const scanAccent = Color(0xff7cc0f5);
+const _paper = Color(0xff3d9be9);
 
 /// The tint belongs to the preview only. Neither the original nor the PDF
 /// receives any paint, including when the shutter fires while the page moves.
@@ -29,12 +30,12 @@ class ScanPaperPainter extends CustomPainter {
     );
     canvas.drawPath(
       path,
-      Paint()..color = _orange.withValues(alpha: .32 + .12 * progress),
+      Paint()..color = _paper.withValues(alpha: .32 + .12 * progress),
     );
     canvas.drawPath(
       path,
       Paint()
-        ..color = _orange
+        ..color = _paper
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.5
         ..strokeJoin = StrokeJoin.round,

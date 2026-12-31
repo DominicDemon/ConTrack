@@ -306,6 +306,7 @@ export default function DraftEditor({ id }: { id?: string }) {
             ...Object.fromEntries(emptyKeys)
           }
         }));
+        setCustomerNotice("Đã điền thông tin Bên A còn trống theo hồ sơ khách hàng. Kiểm tra rồi bấm Lưu nháp.");
       }
     } catch (e) { if (!auto) setCustomerNotice("Chưa lấy được thông tin khách hàng: " + (e as Error).message); }
   }

@@ -33,7 +33,9 @@ export async function internalApi<T>(path: string, method = "GET", body?: unknow
   return response.status === 204 ? undefined as T : response.json();
 }
 export const money = (amount: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(amount);
-export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN");
+/** "16:30 02/12/2026": the one way both sites write a time. */
+export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN",
+  { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export function estimateTotals(content: DraftContent): DraftTotals {
   const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   let subtotal = 0, discount = 0;

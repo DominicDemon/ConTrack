@@ -1,24 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Class quản lý việc lưu và đọc trạng thái Dark/Light Theme của ứng dụng vào SharedPreferences.
-class ThemeStore {
-  static const String _key = 'is_dark_theme';
+/// The look the app is shown in now.
+final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
 
-  /// Khởi tạo themeModeNotifier từ giá trị đã lưu trong bộ nhớ
-  static Future<void> initTheme(ValueNotifier<ThemeMode> notifier) async {
+/// Remembers the look chosen in the account sheet: Sáng, Tối, or the phone's own setting.
+class ThemeStore {
+  static const String _key = 'theme_mode';
+
+  static Future<void> init() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final isDark = prefs.getBool(_key) ?? false;
-      notifier.value = isDark ? ThemeMode.dark : ThemeMode.light;
+      final saved = (await SharedPreferences.getInstance()).getString(_key);
+      themeModeNotifier.value = ThemeMode.values.asNameMap()[saved] ?? ThemeMode.light;
     } catch (_) {}
   }
 
-  /// Lưu trạng thái Theme (Tối / Sáng) vào bộ nhớ
-  static Future<void> saveThemeMode(bool isDark) async {
+  static Future<void> choose(ThemeMode mode) async {
+    themeModeNotifier.value = mode;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_key, isDark);
+      await (await SharedPreferences.getInstance()).setString(_key, mode.name);
     } catch (_) {}
   }
 }

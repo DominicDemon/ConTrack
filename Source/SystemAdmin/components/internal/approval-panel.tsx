@@ -5,10 +5,11 @@ import { Plus, Trash2 } from "lucide-react";
 import { internalApi, dateTime, type DraftRecord } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
 import { internalStyles as ui } from "./internal-theme";
+import s from "./workspace.module.css";
 
 type Event = { id: string; action: string; actor: string; at: string; data: string | null };
 type Approval = { stage: string; rowVersion: string | null; canSubmit: boolean; canDecide: boolean; history: Event[] };
-const stages: Record<string, string> = { DRAFT: "Sale chuẩn bị", OFFICE: "Chờ Hành chính duyệt", DIRECTOR: "Đã duyệt — Sale có thể gửi khách", APPROVED: "Đã duyệt — Sale có thể gửi khách", RETURNED: "Trả về chỉnh sửa", CUSTOMER_SENT: "Đã gửi — chờ khách xem", CUSTOMER_VIEWED: "Khách đang xem hợp đồng", CUSTOMER_APPROVED: "Khách đã đồng ý — Hành chính duyệt bản chốt rồi Sếp ký (xem khung Quy trình ký ở trên)", CUSTOMER_CHANGES_REQUESTED: "Khách yêu cầu sửa — Sale tạo phiên bản mới", CUSTOMER_REJECTED: "Khách từ chối — Sale xử lý phản hồi", CUSTOMER_REVOKED: "Đã thu hồi lần gửi", CUSTOMER_SUPERSEDED: "Lần gửi đã được thay thế" };
+const stages: Record<string, string> = { DRAFT: "Sale chuẩn bị", OFFICE: "Chờ Hành chính duyệt", DIRECTOR: "Đã duyệt — Sale có thể gửi khách", APPROVED: "Đã duyệt — Sale có thể gửi khách", RETURNED: "Trả về chỉnh sửa", CUSTOMER_SENT: "Đã gửi — chờ khách xem", CUSTOMER_VIEWED: "Khách đang xem hợp đồng", CUSTOMER_APPROVED: "Khách đã đồng ý bản này", CUSTOMER_CHANGES_REQUESTED: "Khách yêu cầu sửa — Sale tạo phiên bản mới", CUSTOMER_REJECTED: "Khách từ chối — Sale xử lý phản hồi", CUSTOMER_REVOKED: "Đã thu hồi lần gửi", CUSTOMER_SUPERSEDED: "Lần gửi đã được thay thế" };
 const actions: Record<string, string> = { SUBMIT: "Trình duyệt", APPROVE: "Duyệt", RETURN: "Trả lại", COMMENT: "Nhận xét", RESOLVE: "Đã xử lý nhận xét" };
 
 export default function ApprovalPanel({ record, dirty, onChanged }: { record: DraftRecord; dirty: boolean; onChanged: () => void }) {
@@ -48,7 +49,7 @@ export default function ApprovalPanel({ record, dirty, onChanged }: { record: Dr
   const setComment = (id: string, patch: Partial<{ termKey: string; text: string }>) => setComments(old => old.map(c => c.id === id ? { ...c, ...patch } : c));
   const resolved = new Set(approval?.history.filter(e => e.action === "RESOLVE").map(e => String(JSON.parse(e.data || "{}").resolveId)));
   return <section className={ui.card} aria-label="Duyệt nội bộ" style={{ padding: 20, marginBottom: 16 }}>
-    <h2>Duyệt nội bộ</h2><p role="status">{approval ? stages[approval.stage] : "Đang tải tiến độ…"}</p>
+    <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold">Duyệt nội bộ</h2><span role="status" className={s.badge}>{approval ? record.status === 4 || record.status === 5 ? "Đã ký xong" : stages[approval.stage] ?? approval.stage : "Đang tải tiến độ…"}</span></div>
     {error && <p role="alert" className={ui.error}>{error}</p>}
     <fieldset disabled={busy || dirty} style={{ border: 0, padding: 0 }}>
       <div style={{ display: "grid", gap: 10 }}>

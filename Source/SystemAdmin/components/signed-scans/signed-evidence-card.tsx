@@ -110,7 +110,6 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
           <div className="flex flex-wrap items-center gap-2">
             <EvidenceStatusBadge status={evidence.status} />
             <Badge variant="outline">Phiên bản {evidence.versionNo}</Badge>
-            <span className="text-xs text-muted-foreground">#{evidence.evidenceId}</span>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -133,11 +132,9 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
           <p>
             Tải lên bởi {evidence.uploadedBy.displayName} lúc {formatDateTime(evidence.uploadedAt)}
           </p>
-          <p className="break-all text-xs">SHA-256: {evidence.sha256}</p>
           {evidence.supersedesEvidenceId && (
             <p>
-              Thay cho bản #{evidence.supersedesEvidenceId}
-              {evidence.supersedeReason ? `. Lý do: ${evidence.supersedeReason}` : ""}
+              Thay cho bản đã nộp trước đó{evidence.supersedeReason ? `. Lý do: ${evidence.supersedeReason}` : ""}
             </p>
           )}
           {evidence.supersededAt && (

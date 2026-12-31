@@ -62,10 +62,3 @@ export const screensFor = (permissions: string[]) => {
 
 export const isSalesWorkspace = (permissions: string[]) => permissions.includes("draft.write")
   && !["contract.check", "contract.approve", "legal.manage", "employee.manage"].some(permission => permissions.includes(permission));
-
-export function groupedOverviewRole(permissions: string[]) {
-  if (permissions.includes("legal.manage")) return "office";
-  if (permissions.includes("contract.approve") || permissions.includes("employee.manage")) return "director";
-  if (permissions.includes("contract.check")) return "office";
-  return null;
-}

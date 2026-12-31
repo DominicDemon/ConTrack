@@ -135,7 +135,7 @@ export const formatSignDate = (value: string) => {
 
 export const formatMoney = (amount: number) => `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
 
-export const formatDateTime = (value: string) => format(parseApiDate(value), "HH:mm, dd/MM/yyyy");
+export const formatDateTime = (value: string) => format(parseApiDate(value), "HH:mm dd/MM/yyyy");
 
 export const personLabel = (person: PersonRef) =>
   person.roleName ? `${person.displayName} (${person.roleName})` : person.displayName;

@@ -72,12 +72,12 @@ class _StaffScanPageState extends State<StaffScanPage> {
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(c.documentCode ?? 'Chưa cấp mã', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(c.documentName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(c.documentName, maxLines: 2, overflow: TextOverflow.ellipsis),
                   Text(c.customerName, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                   if (c.stampedCopy) Text(c.paperEvidenceStatus == 'Accepted' ? 'Ký OTP · đã có bản đóng dấu đỏ' : 'Ký OTP · cần bản đóng dấu đỏ', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                 ])),
                 const SizedBox(width: 8),
-                StatusPill(c.stepLabel, scanStatusColor(c.paperEvidenceStatus ?? (c.stampedCopy ? 'PendingSignature' : c.contractStatus))),
+                StatusPill(c.stepLabel, scanStatusColor(c.paperEvidenceStatus ?? (c.stampedCopy ? 'PendingReview' : c.contractStatus))),
               ])),
             ),
           )),
@@ -187,7 +187,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
           if (o.evidences.isEmpty) const EmptyState(icon: Icons.document_scanner_outlined, title: 'Chưa có bản ký nào', message: 'Quét bản giấy đã ký và đóng dấu để gửi kiểm tra.'),
           ...o.evidences.map((e) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
             leading: const Icon(Icons.picture_as_pdf_outlined),
-            title: Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(e.fileName, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}'),
               ScanFileActions(enabled: !_opening && !_busy, open: (save) => _open(e, save)),
             ]),

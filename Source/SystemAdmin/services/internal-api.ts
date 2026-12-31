@@ -113,7 +113,9 @@ export async function internalApi<T>(path: string, method = "GET", body?: unknow
   catch { throw new InternalApiError(response.status, `Máy chủ trả dữ liệu không hợp lệ cho ${normalizedMethod} ${path}.`); }
 }
 export const money = (amount: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(amount);
-export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN");
+/** "16:30 02/12/2026": the one way both sites write a time. */
+export const dateTime = (value: string) => new Date(value.endsWith("Z") ? value : value + "Z").toLocaleString("vi-VN",
+  { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export const estimateTotals = (content: DraftContent): DraftTotals => draftTotals(content);
 export type ReviewComment = { id: string; termKey: string | null; termTitle: string | null; parentId: string | null; content: string; authorName: string; fromCustomer: boolean; resolved: boolean; createdAt: string; section?: string | null; carried?: boolean };
 export type ReviewSummary = { id: string; versionId: string; versionNo: string; status: string; sentAt: string; sentByName: string; message: string | null; firstViewedAt: string | null; customerNote: string | null; respondedAt: string | null; followupDecision: string | null; followupNote: string | null; followupDecidedAt: string | null; rowVersion: string; comments: ReviewComment[]; linkExpiresAt: string | null; linkEmailSent?: boolean | null };

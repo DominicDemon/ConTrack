@@ -15,7 +15,7 @@ type Profile = {
   businesses: { legalName: string; taxCode: string; address: string | null; representative: string | null }[];
 };
 
-const when = (value: string | null) => value ? new Date(value).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—";
+const when = (value: string | null) => value ? new Date(value).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return <div style={{ display: "grid", gridTemplateColumns: "minmax(120px, 34%) 1fr", gap: 12, padding: "8px 0", borderBottom: "1px solid var(--border)" }}>

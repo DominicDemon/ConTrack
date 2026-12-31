@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, FilePlus2, FileSpreadsheet, Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Copy, FilePlus2, FileSpreadsheet, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,7 +19,9 @@ import { toast } from "@/components/ui/sonner";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import { quotationApi, type QuotationDocument } from "@/services/quotations-api";
-import { reviewStatusLabel } from "@/services/internal-api";
+import { dateTime, reviewStatusLabel } from "@/services/internal-api";
+import { RowMenu } from "@/components/internal/row-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 export default function QuotationsPage() {
   const router = useRouter();
@@ -97,7 +99,7 @@ export default function QuotationsPage() {
       <div className={s.titleRow}>
         <div>
           <span className={s.eyebrow}>Tài liệu</span>
-          <h1>Báo giá Word và Excel</h1>
+          <h1>Báo giá</h1>
         </div>
         <Link href="/workspace/quotations/new" className={ui.primaryButton}><FilePlus2 size={17}/> Tạo báo giá</Link>
       </div>
@@ -106,18 +108,15 @@ export default function QuotationsPage() {
 
       <section className={ui.card}>
         <div className={s.toolbar}>
-          <label className="flex min-w-[240px] flex-1 items-center gap-2">
-            <Search size={16}/>
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm tên file hoặc khách hàng" aria-label="Tìm báo giá"/>
-          </label>
-          <button type="button" className={ui.secondaryButton} onClick={load} disabled={busy}><RefreshCw size={15}/> Tải lại</button>
+          <input className={ui.field} value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm mã, tên file hoặc khách hàng…" aria-label="Tìm báo giá"/>
+          <button type="button" className={ui.secondaryButton} onClick={load} disabled={busy} aria-label="Làm mới"><RefreshCw size={16}/></button>
         </div>
 
         {busy ? <p className={s.empty} role="status">Đang tải…</p> : filtered.length === 0 ? (
-          <div className={s.empty}><FileSpreadsheet size={38}/><strong>Chưa có báo giá</strong><p>Tải file Word hoặc Excel để bắt đầu.</p></div>
+          <div className={s.empty}><FileSpreadsheet size={38}/><strong>{search.trim() ? "Không tìm thấy báo giá phù hợp" : "Chưa có báo giá"}</strong><p>{search.trim() ? "Thử đổi từ khóa." : "Tải file Word hoặc Excel để bắt đầu."}</p></div>
         ) : (
           <div className={s.tableWrap}>
-            <table className={s.table}>
+            <table className={`${s.table} ${s.cards}`}>
               <thead>
                 <tr><th>Mã / tài liệu</th><th>Khách hàng</th><th>Trạng thái</th><th>Phiên bản</th><th>Cập nhật</th><th><span className="sr-only">Thao tác</span></th></tr>
               </thead>
@@ -125,25 +124,17 @@ export default function QuotationsPage() {
                 {filtered.map(row => (
                   <tr key={row.id}>
                     <td><Link href={`/workspace/quotations/${row.id}`}>{row.number}</Link><div className={s.muted}>{row.title} · {row.fileName}</div></td>
-                    <td>{row.customerName ?? <span className={s.muted}>Chưa chọn khách hàng</span>}</td>
-                    <td><span className={`${s.badge} ${row.reviewStatus === "APPROVED" ? s.good : row.reviewStatus === "REJECTED" ? s.danger : row.reviewStatus === "CHANGES_REQUESTED" ? s.warning : ""}`}>{row.reviewStatus ? reviewStatusLabel[row.reviewStatus] ?? row.reviewStatus : row.status === "Draft" ? "Bản nháp" : row.status}</span></td>
-                    <td>{row.versionNo}</td>
-                    <td>{new Date(row.updatedAt).toLocaleString("vi-VN")}</td>
+                    <td data-label="Khách hàng">{row.customerName ?? <span className={s.muted}>Chưa chọn khách hàng</span>}</td>
+                    <td data-label="Trạng thái"><span className={`${s.badge} ${row.reviewStatus === "APPROVED" ? s.good : row.reviewStatus === "REJECTED" ? s.danger : row.reviewStatus === "CHANGES_REQUESTED" ? s.warning : ""}`}>{row.reviewStatus ? reviewStatusLabel[row.reviewStatus] ?? row.reviewStatus : row.status === "Draft" ? "Bản nháp" : row.status}</span></td>
+                    <td data-label="Phiên bản">{row.versionNo}</td>
+                    <td data-label="Cập nhật" className={s.muted}>{dateTime(row.updatedAt)}</td>
                     <td>
                       <div className="flex flex-nowrap items-center justify-end gap-2">
-                        {row.status === "Draft" && (
-                          <button
-                            type="button"
-                            className={`${ui.secondaryButton} text-destructive`}
-                            onClick={() => { setDeleteError(""); setDeleting(row); }}
-                            aria-label={`Xóa nháp ${row.number}`}
-                          >
-                            <Trash2 size={14}/> Xóa nháp
-                          </button>
-                        )}
-                        <button type="button" className={ui.secondaryButton} onClick={() => openDuplicate(row)} aria-label={`Nhân bản ${row.number}`}>
-                          <Copy size={14}/> Nhân bản
-                        </button>
+                        <Link className={ui.secondaryButton} href={`/workspace/quotations/${row.id}`} aria-label={`Mở ${row.number}`}>Mở</Link>
+                        <RowMenu name={row.number}>
+                          <DropdownMenuItem onSelect={() => openDuplicate(row)}><Copy/>Nhân bản</DropdownMenuItem>
+                          {row.status === "Draft" && <DropdownMenuItem variant="destructive" onSelect={() => { setDeleteError(""); setDeleting(row); }}><Trash2/>Xóa nháp</DropdownMenuItem>}
+                        </RowMenu>
                       </div>
                     </td>
                   </tr>
@@ -177,7 +168,7 @@ export default function QuotationsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Xóa báo giá nháp?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting && <>Báo giá <strong>{deleting.number} · {deleting.title}</strong> và các phiên bản Excel sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.</>}
+              {deleting && <>Báo giá <strong>{deleting.number} · {deleting.title}</strong> và các phiên bản của file sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && <p role="alert" className={ui.error}>{deleteError}</p>}

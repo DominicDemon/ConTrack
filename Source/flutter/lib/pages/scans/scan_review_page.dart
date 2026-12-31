@@ -23,7 +23,7 @@ Color _scanSurface(BuildContext context) => Theme.of(context).brightness == Brig
     ? Theme.of(context).colorScheme.surface : Colors.white;
 
 ButtonStyle _scanActionStyle(BuildContext context) => FilledButton.styleFrom(
-  foregroundColor: Colors.black, backgroundColor: scanAccent,
+  foregroundColor: Theme.of(context).colorScheme.onPrimary, backgroundColor: Theme.of(context).colorScheme.primary,
   minimumSize: const Size(0, 50), padding: const EdgeInsets.symmetric(horizontal: 14),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
@@ -506,7 +506,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         if (await _confirmLeave() && context.mounted) Navigator.pop(context);
       },
       child: Scaffold(
-        backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerLowest : const Color(0xfff6f5f3),
+        backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerLowest : scheme.surface,
         appBar: AppBar(
           backgroundColor: _scanSurface(context), surfaceTintColor: Colors.transparent,
           titleSpacing: 0, centerTitle: false,
@@ -534,7 +534,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
           color: _scanSurface(context),
           child: SafeArea(top: false, minimum: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: _finishing ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: scanAccent)),
+              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
               const SizedBox(width: 12),
               Flexible(child: Text(_readingText ? 'Đang đọc chữ trên ${_pages.length} trang…' :
                 _exportPage == 0 ? 'Đang tạo PDF…' : 'Đang xử lý trang $_exportPage/${_pages.length}…')),
@@ -554,12 +554,12 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     );
   }
 
-  Color get _noticeColor => Theme.of(context).brightness == Brightness.dark ? scanAccent : const Color(0xffa44900);
+  Color get _noticeColor => Theme.of(context).brightness == Brightness.dark ? Colors.amberAccent : const Color(0xff8a4b00);
 
   Widget _emptyDocument(ColorScheme scheme) => Center(child: SingleChildScrollView(
     padding: const EdgeInsets.all(24),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.document_scanner_outlined, size: 56, color: scanAccent),
+      Icon(Icons.document_scanner_outlined, size: 56, color: scheme.primary),
       const SizedBox(height: 16),
       const Text('Chưa có trang nào', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
@@ -568,7 +568,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       const SizedBox(height: 20),
       if (ScanReviewPage.scannerAvailable)
         FilledButton.icon(style: _scanActionStyle(context), onPressed: _scanMore, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp trang')),
-      TextButton.icon(style: TextButton.styleFrom(foregroundColor: _noticeColor), onPressed: _pickMore,
+      TextButton.icon(onPressed: _pickMore,
         icon: const Icon(Icons.photo_library_outlined), label: const Text('Nhập ảnh')),
       if (_history.canStepWithPages(redo: false))
         OutlinedButton.icon(onPressed: () => _step(false), icon: const Icon(Icons.restore), label: const Text('Khôi phục trang')),
@@ -626,7 +626,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: candidates.isNotEmpty ? scanAccent : Colors.transparent, width: 2),
+                border: Border.all(color: candidates.isNotEmpty ? scheme.primary : Colors.transparent, width: 2),
               ),
               child: picture(),
             )),

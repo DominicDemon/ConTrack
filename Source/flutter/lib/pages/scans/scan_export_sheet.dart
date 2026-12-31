@@ -25,7 +25,7 @@ class _ExportSheetState extends State<_ExportSheet> {
   late ScanPageSize size = widget.size;
   _Quality quality = _Quality.high;
   bool ocr = false;
-  Color get ink => Theme.of(context).brightness == Brightness.dark ? scanAccent : const Color(0xffa44900);
+  Color get ink => Theme.of(context).colorScheme.primary;
 
   void choose(_Export action, {int reviewAt = 0}) {
     Navigator.pop<_ExportChoice>(context, (action: action, quality: quality, ocr: ocr, reviewAt: reviewAt));
@@ -60,7 +60,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                 padding: const EdgeInsets.only(right: 8),
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: ink,
+                    foregroundColor: dark ? Colors.amberAccent : const Color(0xff8a4b00),
                     backgroundColor: dark ? const Color(0xff412d19) : const Color(0xffffefd9),
                     minimumSize: const Size(0, 44),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -102,7 +102,7 @@ class _ExportSheetState extends State<_ExportSheet> {
           decoration: BoxDecoration(
             color: scheme.brightness == Brightness.dark
                 ? scheme.surfaceContainerHighest
-                : const Color(0xfff1f1f3),
+                : scheme.surface,
             borderRadius: BorderRadius.circular(14),
           ),
           child: Padding(
@@ -116,7 +116,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                       button: true,
                       child: Material(
                         borderRadius: BorderRadius.circular(11),
-                        color: current == item ? scanAccent : Colors.transparent,
+                        color: current == item ? scheme.primary : Colors.transparent,
                         child: InkWell(
                           borderRadius: BorderRadius.circular(11),
                           onTap: () => select(item),
@@ -130,7 +130,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                                 label(item),
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: current == item ? Colors.black : scheme.onSurface,
+                                  color: current == item ? scheme.onPrimary : scheme.onSurface,
                                   fontSize: 14,
                                   fontWeight: current == item ? FontWeight.w700 : FontWeight.w500,
                                 ),
@@ -275,7 +275,8 @@ class _ExportSheetState extends State<_ExportSheet> {
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               activeThumbColor: Colors.white,
-              activeTrackColor: const Color(0xffc46300),
+              activeTrackColor: scheme.primary,
+              inactiveThumbColor: Colors.white,
               inactiveTrackColor: scheme.outlineVariant,
               title: const Text(
                 'PDF có thể tìm kiếm',

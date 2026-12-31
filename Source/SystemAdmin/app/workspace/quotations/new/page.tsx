@@ -77,7 +77,7 @@ export default function NewQuotationDocumentPage() {
     <main className={s.page}>
       <div className={s.titleRow}>
         <div>
-          <span className={s.eyebrow}>Báo giá Word và Excel</span>
+          <span className={s.eyebrow}>Báo giá</span>
           <h1>Tạo báo giá</h1>
         </div>
       </div>
@@ -96,15 +96,15 @@ export default function NewQuotationDocumentPage() {
         </p>
         {customersError && <p role="alert" className={ui.error}>{customersError} Bạn vẫn có thể lưu nháp chưa gắn khách hàng.</p>}
         <label className={s.label}>
-          Khách hàng <span className={s.muted}>(có thể bổ sung sau)</span>
+          Khách hàng
           <select className={ui.field} value={customerId} onChange={event => setCustomerId(event.target.value)} disabled={customerBusy || saving}>
-            <option value="">Chưa chọn khách hàng</option>
+            <option value="">Chưa chọn (có thể bổ sung sau)</option>
             {customers.map(customer =>
               <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone ?? "Thiếu số điện thoại"}</option>)}
           </select>
         </label>
         <label className={s.label}>
-          Tên báo giá <span className={s.muted}>(không bắt buộc)</span>
+          Tên báo giá
           <input className={ui.field} maxLength={300} value={title}
             onChange={event => setTitle(event.target.value)} placeholder={file ? fileNameWithoutExtension(file.name) : "Mặc định lấy theo tên file"} disabled={saving}/>
         </label>

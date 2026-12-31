@@ -30,6 +30,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   lucide_icons: 0.257.0
   google_fonts: ^6.1.0
 

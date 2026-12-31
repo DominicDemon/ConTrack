@@ -10,6 +10,7 @@ import DocumentTabs from "@/components/portal/document-tabs";
 import Pager, { byDate, DateSortHeader, usePaged, type DateOrder } from "@/components/portal/pager";
 import { toast } from "@/components/ui/sonner";
 import { REMEMBER_MINUTES, touchFileKey, useRememberedFileKey } from "@/lib/remembered-file-key";
+import { DateInput } from "@/components/ui/custom/date-input";
 import PortalHeader from "@/components/portal/portal-header";
 import { CustomerApiError, customerApi, customerApiForm, handleAuthError, type CustomerSession } from "@/services/customer-api";
 import { imagesToPdf } from "@/lib/images-to-pdf";
@@ -153,8 +154,8 @@ export default function CustomerScansPage() {
 
 
   return <><PortalHeader name={session?.name}/><div className={s.page}>
-    <DocumentTabs active="scans"/><div className={s.titleRow}><div><h1 style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6 }}><FileScan/>Bản scan hợp đồng</h1></div>
-      <button className={ui.secondaryButton} onClick={() => void refresh()}><RefreshCw size={16}/>Tải lại</button></div>
+    <DocumentTabs active="scans"/><div className={s.titleRow}><div><span className={s.eyebrow}>Tài liệu của tôi</span><h1>Bản scan hợp đồng</h1></div>
+      <button className={ui.secondaryButton} onClick={() => void refresh()}><RefreshCw size={16}/>Làm mới</button></div>
     {error && <p role="alert" className={ui.error} style={{ marginTop: 12 }}>{error}</p>}{notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
     {keyStatus && !keyStatus.hasKey && <p className={ui.notice} style={{ marginTop: 18 }}>Tạo key để mở các bản scan đã được chia sẻ. <Link href="/portal/file-key">Tạo key</Link></p>}
     {keyStatus?.hasKey && <section className={ui.card} style={{ marginTop: 18, padding: 20, display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
@@ -162,7 +163,7 @@ export default function CustomerScansPage() {
       <Link href="/portal/file-key" className={ui.secondaryButton}><KeyRound size={16}/>Đổi / quên key</Link></section>}
 
     <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><div className={s.toolbar} style={{ border: 0, padding: 0 }}><input className={ui.field} aria-label="Tìm hợp đồng và bản scan" placeholder="Tìm theo mã, tên hợp đồng hoặc tên tệp" value={query} onChange={e => setQuery(e.target.value)}/><span className={s.muted} style={{ whiteSpace: "nowrap" }}>{visibleContracts.length + visibleScans.length} kết quả</span></div>
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end", marginTop: 12 }}>
+      <div className="mt-3 grid grid-cols-2 items-end gap-3 text-sm lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
         <label>Trạng thái hợp đồng<select className={ui.field} value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">Tất cả</option>
           {[...new Set(contracts?.map(c => c.contractStatus))].map(key => <option key={key} value={key}>{contractStatusText[key] ?? key}</option>)}
@@ -170,8 +171,8 @@ export default function CustomerScansPage() {
         <label>Bản scan<select className={ui.field} value={presence} onChange={e => setPresence(e.target.value)}>
           <option value="">Tất cả</option><option value="yes">Đã có bản scan</option><option value="no">Chưa có bản scan</option>
         </select></label>
-        <label>Ngày lưu từ<input type="date" className={ui.field} max={to} value={from} onChange={e => setFrom(e.target.value)}/></label>
-        <label>Đến ngày<input type="date" className={ui.field} min={from} value={to} onChange={e => setTo(e.target.value)}/></label>
+        <label>Ngày lưu từ<DateInput aria-label="Ngày lưu từ" className={ui.field} max={to || undefined} value={from} onChange={setFrom}/></label>
+        <label>Đến ngày<DateInput aria-label="Đến ngày" className={ui.field} min={from || undefined} value={to} onChange={setTo}/></label>
         <label>Sắp xếp bản scan<select className={ui.field} value={scanOrder} onChange={e => setScanOrder(e.target.value as DateOrder)}>
           <option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option>
         </select></label>
@@ -184,7 +185,7 @@ export default function CustomerScansPage() {
 
     <section style={{ marginTop: 28 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Hợp đồng với công ty</h2></div><span className={s.badge}>{contracts?.length ?? 0} hợp đồng</span></div>
       {!contracts ? <p className={s.muted}>Đang tải hợp đồng…</p> : visibleContracts.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>{filtered ? "Không có hợp đồng phù hợp" : "Bạn chưa có hợp đồng nào với công ty nên chưa tải bản scan được"}</strong>{!filtered && <p>Muốn lưu tài liệu riêng, kể cả hợp đồng với đối tác khác? <Link href="/portal/vault">Mở Kho lưu trữ riêng</Link></p>}</div> : <section className={ui.card}><div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Hợp đồng</th><th>Trạng thái</th><th>Phiên bản</th><th>Bản scan</th><th/></tr></thead><tbody>{contractPage.rows.map(contract => <tr key={contract.documentId}>
-        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td data-label="Trạng thái">{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</td><td data-label="Phiên bản">{contract.versionNo ?? "—"}</td><td data-label="Bản scan">{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : linked.has(contract.documentId) ? "Đã có bản scan" : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
+        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td data-label="Trạng thái"><span className={`${s.badge} ${contract.contractStatus === "Signed" || contract.contractStatus === "Completed" ? s.good : ""}`}>{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</span></td><td data-label="Phiên bản">{contract.versionNo ?? "—"}</td><td data-label="Bản scan">{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : linked.has(contract.documentId) ? "Đã có bản scan" : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
       </tr>)}</tbody></table></div><Pager {...contractPage} label="hợp đồng"/></section>}
     </section>
 
@@ -198,9 +199,9 @@ export default function CustomerScansPage() {
 
     <section style={{ marginTop: 30 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Bản scan hợp đồng</h2></div><span className={s.badge}>{visibleScans.length} bản scan</span></div>
       {scans && scans.length > 0 && <section className={ui.card}>
-        {visibleScans.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>Không tìm thấy bản scan phù hợp</strong></div> : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Bản scan</th><th>Hợp đồng</th><DateSortHeader label="Ngày lưu" order={scanOrder} onChange={setScanOrder}/><th>Trạng thái</th><th/></tr></thead><tbody>{scanPage.rows.map(scan => <tr key={scan.fileId}>
-          <td><strong style={{ overflowWrap: "anywhere" }}>{scan.fileName}</strong><div className={s.muted} style={{ fontSize: 13 }}>{scan.kind === "customer-upload" ? "Bạn đã tải lên" : scan.kind === "evidence" ? "Bản scan hợp đồng" : "Được chia sẻ"}</div></td><td>{scan.contractCode ?? "—"}{scan.contractName && <div className={s.muted} style={{ fontSize: 13 }}>{scan.contractName}</div>}</td><td className={s.muted}>{when(scan.uploadedAt)}</td><td><span className={`${s.badge} ${scan.status === "Rejected" ? s.warning : ""}`}>{statusText[scan.status] ?? (scan.ready ? "Sẵn sàng xem" : "Đang chờ cấp quyền")}</span></td><td>{scan.ready && <><button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan)}>{loadingContract === scan.fileId ? "…" : "Xem"}</button>
-          <button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan, true)}>Tải về</button></>}</td>
+        {visibleScans.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>Không tìm thấy bản scan phù hợp</strong></div> : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Bản scan</th><th>Hợp đồng</th><DateSortHeader label="Ngày lưu" order={scanOrder} onChange={setScanOrder}/><th>Trạng thái</th><th/></tr></thead><tbody>{scanPage.rows.map(scan => <tr key={scan.fileId}>
+          <td><strong style={{ overflowWrap: "anywhere" }}>{scan.fileName}</strong><div className={s.muted} style={{ fontSize: 13 }}>{scan.kind === "customer-upload" ? "Bạn đã tải lên" : scan.kind === "evidence" ? "Bản scan hợp đồng" : "Được chia sẻ"}</div></td><td data-label="Hợp đồng"><span>{scan.contractCode ?? "—"}{scan.contractName && <span className={s.muted} style={{ display: "block", fontSize: 13 }}>{scan.contractName}</span>}</span></td><td data-label="Ngày lưu" className={s.muted}>{when(scan.uploadedAt)}</td><td data-label="Trạng thái"><span className={`${s.badge} ${scan.status === "Rejected" ? s.warning : ""}`}>{statusText[scan.status] ?? (scan.ready ? "Sẵn sàng xem" : "Đang chờ cấp quyền")}</span></td><td>{scan.ready && <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan)}>{loadingContract === scan.fileId ? "…" : "Xem"}</button>
+          <button className={ui.secondaryButton} disabled={loadingContract !== null || !keyStatus?.hasKey} onClick={() => void open(scan, true)}>Tải về</button></div>}</td>
         </tr>)}</tbody></table><Pager {...scanPage} label="bản scan"/></div>}</section>}
       {scans?.length === 0 && <div className={s.empty}><FileScan size={42}/><strong>Chưa có bản scan nào</strong><p>Bản scan khách hàng gửi sẽ hiển thị tại đây.</p></div>}
     </section>

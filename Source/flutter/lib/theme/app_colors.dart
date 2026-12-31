@@ -16,6 +16,10 @@ abstract class AppColors {
   static const Color lightSecondary = Color(0xFFE6EDF4);
   static const Color lightSecondaryForeground = Color(0xFF1F2A37);
 
+  /// What is chosen: chips, tabs, tonal buttons (no counterpart in globals.css).
+  static const Color lightSelected = Color(0xFFC3DAEE);
+  static const Color lightSelectedForeground = Color(0xFF123F68);
+
   static const Color lightMuted = Color(0xFFDDE5EC);
   static const Color lightMutedForeground = Color(0xFF4A5868);
 
@@ -53,6 +57,9 @@ abstract class AppColors {
 
   static const Color darkSecondary = Color(0xFF141C21);
   static const Color darkSecondaryForeground = Color(0xFFDBDEE1);
+
+  static const Color darkSelected = Color(0xFF123A56);
+  static const Color darkSelectedForeground = Color(0xFFCDE6F8);
 
   static const Color darkMuted = Color(0xFF1B2328);
   static const Color darkMutedForeground = Color(0xFF8A9095);

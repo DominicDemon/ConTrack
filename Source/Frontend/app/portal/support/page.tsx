@@ -1,382 +1,70 @@
 "use client";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ColumnDef } from "@tanstack/react-table";
-import {
-  CalendarDays,
-  CheckCircle2,
-  Clock,
-  Copy,
-  Eye,
-  Headset,
-  Loader2,
-  Plus,
-  RefreshCw,
-} from "lucide-react";
-import { toast } from "@/components/ui/sonner";
-
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import PortalHeader from "@/components/portal/portal-header";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, Clock, Headset, Loader2, Plus, RefreshCw } from "lucide-react";
+import { ListPager } from "@/components/internal/contract-list-pager";
+import { SortHeader, useListView } from "@/components/internal/list-tools";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
-import { DataTable } from "@/components/ui/custom/data-table";
-import { SelectFilter } from "@/components/ui/custom/select-filter";
-import { SplitActionMenu } from "@/components/ui/custom/split-action-menu";
-import {
-  SummaryCardItem,
-  SummaryCards,
-} from "@/components/ui/custom/summary-cards";
-import { cn } from "@/lib/utils";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import type { Column } from "@tanstack/react-table";
+import PortalHeader from "@/components/portal/portal-header";
+import { TicketStatusBadge } from "@/components/portal/ticket-status";
+import { SummaryCards } from "@/components/ui/custom/summary-cards";
+import { dateTime } from "@/services/internal-api";
+import { customerTicketApi, TicketStatus, type TicketDto } from "@/services/portal-ticket-api";
 
-/** A column heading that sorts the list, like the other portal lists (SortHeader). */
-const sortable = (label: string, align?: "center") => function SortableHeader({ column }: { column: Column<TicketDto, unknown> }) {
-  const state = column.getIsSorted(); const Icon = state === "asc" ? ArrowUp : state === "desc" ? ArrowDown : ArrowUpDown;
-  return <button type="button" title="Bấm để sắp xếp" onClick={() => column.toggleSorting(state === "asc")}
-    className={cn("inline-flex items-center gap-1 whitespace-nowrap font-medium", align === "center" && "w-full justify-center")}>
-    {label}<Icon className={cn("size-3.5", !state && "opacity-40")} aria-hidden/></button>;
-};
-import {
-  customerTicketApi,
-  TicketDto,
-  TicketStatus,
-} from "@/services/portal-ticket-api";
-
-const STATUS_FILTER_OPTIONS = [
-  { label: "Tất cả yêu cầu", value: "All" },
-  { label: "Chờ xử lý", value: TicketStatus.Open },
-  { label: "Đang xử lý", value: TicketStatus.InProgress },
-  { label: "Chờ phản hồi", value: TicketStatus.PendingHeadApproval },
-  { label: "Đã xử lý / Đóng", value: TicketStatus.Resolved },
-];
-
-function TicketStatusBadge({ status }: { status: TicketStatus }) {
-  const config: Record<TicketStatus, { label: string; className: string }> = {
-    [TicketStatus.Open]: {
-      label: "Chờ xử lý",
-      className:
-        "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20",
-    },
-    [TicketStatus.InProgress]: {
-      label: "Đang xử lý",
-      className:
-        "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20",
-    },
-    [TicketStatus.PendingHeadApproval]: {
-      label: "Chờ phản hồi",
-      className:
-        "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-400 dark:border-violet-500/20",
-    },
-    [TicketStatus.Resolved]: {
-      label: "Đã đóng",
-      className:
-        "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20",
-    },
-  };
-  const current = config[status] ?? config[TicketStatus.Open];
-  return (
-    <Badge variant="outline" className={cn("font-medium", current.className)}>
-      {current.label}
-    </Badge>
-  );
-}
+const service = (t: TicketDto) => t.serviceName || t.module || "Dịch vụ chung";
+/** What the customer sees as one step: see TicketStatusBadge. */
+const step = (t: TicketDto) => t.ticketStatus === TicketStatus.PendingHeadApproval ? TicketStatus.InProgress : t.ticketStatus;
 
 export default function CustomerSupportTicketsPage() {
-  const router = useRouter();
-  const [tickets, setTickets] = useState<TicketDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingId, setLoadingId] = useState<number | null>(null);
-  const [filterStatus, setFilterStatus] = useState("All");
+  const [tickets, setTickets] = useState<TicketDto[] | null>(null);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
+  const load = useCallback(() => customerTicketApi.getAll()
+    .then(rows => { setTickets(rows); setError(""); })
+    .catch(() => setError("Không tải được danh sách yêu cầu hỗ trợ. Bấm Làm mới để thử lại."))
+    .finally(() => setBusy(false)), []);
+  useEffect(() => { void load(); }, [load]);
 
-  const loadTickets = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await customerTicketApi.getAll({
-        status: filterStatus,
-      });
-      setTickets(data);
-    } catch {
-      toast.error("Không thể tải danh sách yêu cầu hỗ trợ");
-    } finally {
-      setLoading(false);
-    }
-  }, [filterStatus]);
+  const rows = tickets ?? [];
+  const list = useListView(rows, { search, fields: t => [t.ticketCode, t.ticketSubject, service(t), t.department], filterKey: status,
+    filter: t => !status || step(t) === status,
+    sorts: { subject: t => t.ticketSubject, service, department: t => t.department, status: t => step(t), created: t => t.createdAt },
+    initial: { key: "created", dir: "desc" } });
+  const count = (key: TicketStatus) => rows.filter(t => step(t) === key).length;
+  const filtered = !!(search || status);
 
-  useEffect(() => {
-    void loadTickets();
-  }, [loadTickets]);
-
-  const handleCopy = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    toast.success(`Đã sao chép ${label}: ${text}`);
-  };
-
-  const handleView = useCallback(
-    (id: number) => {
-      setLoadingId(id);
-      router.push(`/portal/support/${id}`);
-    },
-    [router],
-  );
-
-  const summaryItems: SummaryCardItem[] = useMemo(() => {
-    const total = tickets.length;
-    const openCount = tickets.filter(
-      (t) => t.ticketStatus === TicketStatus.Open,
-    ).length;
-    const inProgressCount = tickets.filter(
-      (t) =>
-        t.ticketStatus === TicketStatus.InProgress ||
-        t.ticketStatus === TicketStatus.PendingHeadApproval,
-    ).length;
-    const resolvedCount = tickets.filter(
-      (t) => t.ticketStatus === TicketStatus.Resolved,
-    ).length;
-
-    return [
-      {
-        title: "Tổng yêu cầu của bạn",
-        value: total,
-        icon: <Headset className="w-6 h-6" />,
-        iconWrapperClassName: "bg-primary/10 text-primary",
-      },
-      {
-        title: "Chờ xử lý",
-        value: openCount,
-        icon: <Clock className="w-6 h-6" />,
-        iconWrapperClassName:
-          "bg-amber-500/10 text-amber-600 dark:text-amber-500",
-      },
-      {
-        title: "Đang xử lý",
-        value: inProgressCount,
-        icon: <Loader2 className="w-6 h-6" />,
-        iconWrapperClassName: "bg-sky-500/10 text-sky-600 dark:text-sky-500",
-      },
-      {
-        title: "Đã xử lý / Đóng",
-        value: resolvedCount,
-        icon: <CheckCircle2 className="w-6 h-6" />,
-        iconWrapperClassName:
-          "bg-emerald-500/10 text-emerald-600 dark:text-emerald-500",
-      },
-    ];
-  }, [tickets]);
-
-  const columns: ColumnDef<TicketDto>[] = useMemo(
-    () => [
-      {
-        id: "select",
-        header: ({ table }) => (
-          <div className="flex justify-center">
-            <Checkbox
-              checked={
-                table.getIsAllPageRowsSelected() ||
-                (table.getIsSomePageRowsSelected() && "indeterminate")
-              }
-              onCheckedChange={(value) =>
-                table.toggleAllPageRowsSelected(!!value)
-              }
-              aria-label="Select all"
-              className="translate-y-[2px]"
-            />
-          </div>
-        ),
-        cell: ({ row }) => (
-          <div
-            className="flex justify-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Checkbox
-              checked={row.getIsSelected()}
-              onCheckedChange={(value) => row.toggleSelected(!!value)}
-              aria-label="Select row"
-              className="translate-y-[2px]"
-            />
-          </div>
-        ),
-        enableSorting: false,
-      },
-      {
-        accessorKey: "ticketCode",
-        header: "Mã yêu cầu & Thời gian",
-        cell: ({ row }) => {
-          const item = row.original;
-          const d = new Date(item.createdAt);
-          return (
-            <div className="flex flex-col pl-1">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-primary font-mono hover:underline">
-                  {item.ticketCode}
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCopy(item.ticketCode, "mã yêu cầu");
-                  }}
-                  className="text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded hover:bg-muted"
-                  title="Sao chép mã yêu cầu"
-                >
-                  <Copy className="w-3 h-3" />
-                </button>
-              </div>
-              <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                <CalendarDays className="w-3 h-3" />
-                {d.toLocaleDateString("vi-VN", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        id: "searchInfo",
-        accessorFn: (row) =>
-          `${row.ticketCode} ${row.ticketSubject} ${row.ticketDescription} ${row.department} ${row.serviceName || row.module || ""}`,
-        header: sortable("Tiêu đề yêu cầu"),
-        cell: ({ row }) => {
-          const item = row.original;
-          return (
-            <div className="min-w-[140px] max-w-[360px] whitespace-normal">
-              <p className="line-clamp-2 font-medium text-foreground">
-                {item.ticketSubject}
-              </p>
-              <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-                {item.ticketDescription}
-              </p>
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: "department",
-        header: sortable("Gửi đến (Phòng ban)"),
-        cell: ({ row }) => {
-          const item = row.original;
-          return (
-            <span className="font-medium text-foreground text-sm">
-              {item.department}
-            </span>
-          );
-        },
-      },
-      {
-        accessorKey: "serviceName",
-        header: sortable("Dịch vụ"),
-        cell: ({ row }) => {
-          const item = row.original;
-          const serviceLabel =
-            item.serviceName || item.module || "Dịch vụ chung";
-          return (
-            <span className="font-semibold text-foreground text-sm">
-              {serviceLabel}
-            </span>
-          );
-        },
-      },
-      {
-        accessorKey: "ticketStatus",
-        header: sortable("Trạng thái", "center"),
-        cell: ({ row }) => (
-          <div className="flex justify-center min-w-[120px]">
-            <TicketStatusBadge status={row.original.ticketStatus} />
-          </div>
-        ),
-      },
-      {
-        id: "action",
-        header: () => <div className="text-right pr-4">Thao tác</div>,
-        cell: ({ row }) => {
-          const item = row.original;
-          return (
-            <SplitActionMenu
-              primaryLabel="Chi tiết"
-              primaryIcon={<Eye className="w-4 h-4" />}
-              onPrimaryClick={() => handleView(item.ticketSupportId)}
-              isLoading={loadingId === item.ticketSupportId}
-              menuItems={[
-                {
-                  label: "Sao chép mã yêu cầu",
-                  icon: <Copy className="w-4 h-4" />,
-                  onClick: () => handleCopy(item.ticketCode, "mã yêu cầu"),
-                },
-              ]}
-            />
-          );
-        },
-      },
-    ],
-    [handleView, loadingId],
-  );
-
-  const CustomFilters = (
-    <SelectFilter
-      value={filterStatus}
-      onChange={(val) => setFilterStatus(val)}
-      options={STATUS_FILTER_OPTIONS}
-      placeholder="Trạng thái"
-    />
-  );
-
-  return (
-    <>
-      <PortalHeader loadName />
-
-      <div className={`${s.page} space-y-6`}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[27px] font-semibold tracking-tight text-foreground">
-              Danh sách yêu cầu hỗ trợ
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadTickets()}
-              disabled={loading}
-              className="h-9 gap-1.5"
-            >
-              <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
-              <span>Làm mới</span>
-            </Button>
-            <Button
-              onClick={() => router.push("/portal/support/create")}
-              className="h-9 gap-1.5 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Gửi yêu cầu hỗ trợ</span>
-            </Button>
-          </div>
-        </div>
-
-        <SummaryCards items={summaryItems} isLoading={loading} />
-
-        <Card className="border-border shadow-sm overflow-hidden">
-          <CardContent className="px-4">
-            <DataTable
-              columns={columns}
-              data={tickets}
-              isLoading={loading}
-              searchKey="searchInfo"
-              searchPlaceholder="Tìm theo mã yêu cầu, tiêu đề, dịch vụ, phòng ban..."
-              filterSlot={CustomFilters}
-              onRowClick={(row) => handleView(row.ticketSupportId)}
-            />
-          </CardContent>
-        </Card>
+  return <><PortalHeader loadName/><div className={s.page}>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Cổng khách hàng</span><h1>Yêu cầu hỗ trợ</h1></div>
+      <Link href="/portal/support/create" className={ui.primaryButton}><Plus size={17}/>Gửi yêu cầu hỗ trợ</Link></div>
+    {error && <p role="alert" className={ui.error} style={{ marginBottom: 16 }}>{error}</p>}
+    <div style={{ marginBottom: 16 }}><SummaryCards isLoading={!tickets && !error} items={[
+      { title: "Tổng yêu cầu", value: rows.length, icon: <Headset/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
+      { title: "Chờ tiếp nhận", value: count(TicketStatus.Open), icon: <Clock/>, iconWrapperClassName: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400" },
+      { title: "Đang xử lý", value: count(TicketStatus.InProgress), icon: <Loader2/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
+      { title: "Đã xử lý", value: count(TicketStatus.Resolved), icon: <CheckCircle2/>, iconWrapperClassName: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" },
+    ]}/></div>
+    <section className={ui.card}>
+      <div className={s.toolbar}>
+        <input aria-label="Tìm yêu cầu hỗ trợ" className={ui.field} placeholder="Tìm mã, tiêu đề, dịch vụ…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <select aria-label="Lọc trạng thái" className={ui.field} style={{ maxWidth: 220 }} value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">Tất cả trạng thái</option><option value={TicketStatus.Open}>Chờ tiếp nhận</option><option value={TicketStatus.InProgress}>Đang xử lý</option><option value={TicketStatus.Resolved}>Đã xử lý</option></select>
+        <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => { setBusy(true); void load(); }} aria-label="Làm mới"><RefreshCw size={16}/></button>
       </div>
-    </>
-  );
+      {!tickets ? <div className={s.empty}>{error ? "" : "Đang tải…"}</div>
+        : list.total === 0 ? <div className={s.empty}><Headset size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy yêu cầu phù hợp" : "Bạn chưa gửi yêu cầu hỗ trợ nào"}</strong>{filtered && <p>Thử đổi từ khóa hoặc bộ lọc.</p>}</div>
+        : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr>
+            <SortHeader label="Yêu cầu" column="subject" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Dịch vụ" column="service" sort={list.sort} onSort={list.sortBy}/>
+            <SortHeader label="Phòng ban" column="department" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/>
+            <SortHeader label="Ngày gửi" column="created" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
+          <tbody>{list.rows.map(t => <tr key={t.ticketSupportId}>
+            <td><strong>{t.ticketSubject}</strong><div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{t.ticketCode}</div></td>
+            <td data-label="Dịch vụ">{service(t)}</td><td data-label="Phòng ban">{t.department}</td>
+            <td data-label="Trạng thái"><TicketStatusBadge status={t.ticketStatus}/></td>
+            <td data-label="Ngày gửi" className={s.muted}>{dateTime(t.createdAt)}</td>
+            <td><Link href={`/portal/support/${t.ticketSupportId}`} className={ui.secondaryButton} aria-label={`Xem ${t.ticketCode}`}>Xem</Link></td>
+          </tr>)}</tbody></table></div>}
+      <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="yêu cầu"/>
+    </section>
+  </div></>;
 }

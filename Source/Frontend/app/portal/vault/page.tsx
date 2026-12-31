@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Archive, BellRing, Camera, Eye, EyeOff, FileUp, Mail, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
+import { DateInput } from "@/components/ui/custom/date-input";
 import PortalHeader from "@/components/portal/portal-header";
 import DocumentTabs from "@/components/portal/document-tabs";
 import Pager, { byDate, DateSortHeader, usePaged, type DateOrder } from "@/components/portal/pager";
@@ -55,8 +56,6 @@ const mb = (bytes: number) => `${(bytes / 1048576).toLocaleString("vi-VN", { max
 const day = (value: string) => new Date(value).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** dd/mm/yyyy typed with the slashes added; "" or yyyy-mm-dd for the API, and back. */
-const maskDay = (typed: string) => { const d = typed.replace(/\D/g, "").slice(0, 8); return [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join("/"); };
-const isoDay = (text: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 const viDay = (iso: string | null) => iso ? iso.split("-").reverse().join("/") : "";
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 
@@ -116,8 +115,8 @@ export default function CustomerVaultPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
-    if (isoDay(from)) params.set("from", isoDay(from));
-    if (isoDay(to)) params.set("to", isoDay(to));
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
     if (folder) params.set("category", folder);
     if (trash) params.set("trash", "true");
     const [list, used, folders] = await Promise.all([customerApi<Item[]>(`/vault?${params}`), customerApi<Usage>("/vault/usage"), customerApi<string[]>("/vault/categories")]);
@@ -177,7 +176,7 @@ export default function CustomerVaultPage() {
       try {
         if (entry.file.size > MAX_BYTES) throw new Error(`“${entry.file.name}” vượt 20 MB.`);
         const form = new FormData(); form.append("file", entry.file, entry.file.name); form.append("title", entry.title); form.append("note", note);
-        form.append("category", category); form.append("expiresOn", isoDay(expires));
+        form.append("category", category); form.append("expiresOn", expires);
         await customerApiForm(`/vault`, form); done.push(entry.title);
       } catch (e) {
         const match = e instanceof CustomerApiError && e.code?.match(/^vault_(existing|trash):(\d+)$/);
@@ -211,13 +210,14 @@ export default function CustomerVaultPage() {
     void run(item.id, async () => { await customerApi(`/vault/trash/${item.id}`, "DELETE"); setNotice("Đã xóa hẳn tài liệu."); await load(); }); };
   const openEdit = (item: Item) => {
     setAdding(null);
-    setEditing({ id: item.id, title: item.title, note: item.note ?? "", category: item.category ?? "", expiresOn: viDay(item.expiresOn), remindDays: String(item.remindDays ?? 30) });
+    setEditing({ id: item.id, title: item.title, note: item.note ?? "", category: item.category ?? "", expiresOn: item.expiresOn?.slice(0, 10) ?? "", remindDays: String(item.remindDays ?? 30) });
     setTimeout(() => editPanel.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   };
   const editingItem = editing ? items?.find(i => i.id === editing.id) ?? null : null;
   const saveEdit = () => editing && void run(editing.id, async () => {
-    const expiresOn = isoDay(editing.expiresOn);
-    if (editing.expiresOn && !expiresOn) throw new Error("Ngày hết hạn theo dạng dd/mm/yyyy.");
+    const expiresOn = editing.expiresOn;
+    // A half-typed day reads as no day: it must not be saved as "never expires".
+    if (editPanel.current?.querySelector("input:invalid")) throw new Error("Ngày hết hạn theo dạng dd/mm/yyyy.");
     await customerApi(`/vault/${editing.id}`, "PUT", { title: editing.title, note: editing.note, category: editing.category, expiresOn: expiresOn || null,
       remindDays: expiresOn && editing.remindDays ? Number(editing.remindDays) : null });
     setEditing(null); setNotice("Đã lưu thông tin tài liệu."); await load(); });
@@ -232,7 +232,7 @@ export default function CustomerVaultPage() {
   const folderOptions = <>{categories.map(c => <option key={c} value={c}>{c}</option>)}</>;
   return <><PortalHeader name={session?.name}/><div className={s.page}>
     <DocumentTabs active="vault"/>
-    <h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><Archive/>Kho lưu trữ của tôi</h1>
+    <span className={s.eyebrow}>Tài liệu của tôi</span><h1>Kho lưu trữ của tôi</h1>
     <details style={{ marginTop: 6, fontSize: 13 }} className={s.muted}><summary style={{ cursor: "pointer" }}>Ai có thể mở tài liệu của tôi?</summary>
       <ul style={{ margin: "6px 0 0 18px", display: "grid", gap: 3 }}>
         <li>Chỉ bạn, bằng key bạn tự đặt. Không nhân viên nào được cấp quyền mở kho lưu trữ riêng.</li>
@@ -247,7 +247,7 @@ export default function CustomerVaultPage() {
     {keyStatus && !keyStatus.hasKey && <p className={ui.notice} style={{ marginTop: 16 }}>Bạn cần <Link href="/portal/file-key">tạo key xem bản scan</Link> trước khi lưu tài liệu: tài liệu được mã hóa bằng key đó.</p>}
 
     {keyStatus?.hasKey && !trash && <section className={ui.card} style={{ marginTop: 16, padding: 20, display: "grid", gap: 12 }}>
-      <h2 style={{ fontSize: 16 }}>Thêm tài liệu</h2>
+      <h2 style={{ fontSize: 16, fontWeight: 650 }}>Thêm tài liệu</h2>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => camera.current?.click()}><Camera size={16}/>Chụp bằng camera</button>
         <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => picker.current?.click()}><FileUp size={16}/>Chọn PDF / ảnh (nhiều tệp)</button>
@@ -260,7 +260,7 @@ export default function CustomerVaultPage() {
       <label className={s.label}>Tên tài liệu{documents > 1 ? " (để trống: lấy theo tên tệp)" : ""}<input className={ui.field} maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Tên tài liệu"/></label>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <label className={s.label} style={{ flex: "1 1 220px" }}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={category} onChange={e => setCategory(e.target.value)} placeholder="Chọn hoặc gõ tên mới"/></label>
-        <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn (nếu có)<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={expires} onChange={e => setExpires(maskDay(e.target.value))}/></label>
+        <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn (nếu có)<DateInput aria-label="Ngày hết hạn" className={ui.field} value={expires} onChange={setExpires}/></label>
       </div>
       <label className={s.label}>Ghi chú / từ khóa (không bắt buộc)<input className={ui.field} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="Ghi chú"/></label>
       <div><button type="button" className={ui.primaryButton} disabled={busy !== null || !files.length} onClick={upload}>{busy?.startsWith("upload") ? `Đang lưu ${busy.slice(7)}…` : "Lưu vào kho"}</button></div>
@@ -277,15 +277,15 @@ export default function CustomerVaultPage() {
         <label className={s.label} style={{ flex: "2 1 240px" }}><span style={{ display: "flex", gap: 6, alignItems: "center" }}><Search size={14}/>Tìm theo tên, thư mục, ghi chú, số HĐ, MST, SĐT, email</span>
           <input className={ui.field} value={query} onChange={e => setQuery(e.target.value)}/></label>
         <label className={s.label} style={{ flex: "1 1 170px" }}>Thư mục<select className={ui.field} value={folder} onChange={e => setFolder(e.target.value)}><option value="">Tất cả</option>{folderOptions}</select></label>
-        <label className={s.label} style={{ flex: "0 1 130px" }}>Từ ngày<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={from} onChange={e => setFrom(maskDay(e.target.value))}/></label>
-        <label className={s.label} style={{ flex: "0 1 130px" }}>Đến ngày<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={to} onChange={e => setTo(maskDay(e.target.value))}/></label>
+        <label className={s.label} style={{ flex: "1 1 150px" }}>Từ ngày<DateInput aria-label="Từ ngày" className={ui.field} value={from} max={to || undefined} onChange={setFrom}/></label>
+        <label className={s.label} style={{ flex: "1 1 150px" }}>Đến ngày<DateInput aria-label="Đến ngày" className={ui.field} value={to} min={from || undefined} onChange={setTo}/></label>
         {!trash && <label className={s.label} style={{ flex: "1 1 220px" }}>Key để xem / gửi / đọc lại<div style={{ display: "flex", gap: 6 }}>
           <input ref={keyInput} type={showKey ? "text" : "password"} autoComplete="off" spellCheck={false} maxLength={64} className={ui.field} value={key} onChange={e => setKey(e.target.value)} style={{ fontFamily: "monospace" }}/>
           <button type="button" className={s.iconButton} aria-label={showKey ? "Ẩn key" : "Hiện key"} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={16}/> : <Eye size={16}/>}</button></div>{remembered && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Key được nhớ trong tab này {REMEMBER_MINUTES} phút kể từ lần dùng cuối. <button type="button" onClick={forget} style={{ border: 0, background: "none", padding: 0, color: "var(--primary)", cursor: "pointer", fontSize: 13 }}>Quên key ngay</button></div>}</label>}
       </div>
       {!items ? <p className={s.muted}>Đang tải…</p> : items.length === 0 ? <div className={s.empty}>{trash ? <Trash2 size={40} strokeWidth={1.3}/> : <Archive size={40} strokeWidth={1.3}/>}
           <strong>{query || from || to || folder ? "Không tìm thấy tài liệu phù hợp" : trash ? "Thùng rác trống" : "Kho của bạn chưa có tài liệu"}</strong></div>
-        : <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Tài liệu</th><th>Thông tin chính</th><DateSortHeader label={trash ? "Ngày xóa" : "Ngày lưu"} order={order} onChange={setOrder}/><th><span className="sr-only">Thao tác</span></th></tr></thead>
+        : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Tài liệu</th><th>Thông tin chính</th><DateSortHeader label={trash ? "Ngày xóa" : "Ngày lưu"} order={order} onChange={setOrder}/><th><span className="sr-only">Thao tác</span></th></tr></thead>
           <tbody>{itemPage.rows.map(item => <tr key={item.id}>
             <td style={{ maxWidth: 320 }}><strong style={{ overflowWrap: "anywhere" }}><Highlight text={item.title} query={query}/></strong>
               <div className={s.muted} style={{ fontSize: 13 }}>{item.category ? <><Highlight text={item.category} query={query}/> · </> : ""}<Highlight text={item.fileName} query={query}/> · {mb(item.sizeBytes)}{item.pageCount ? ` · ${item.pageCount} trang` : ""}</div>
@@ -303,7 +303,7 @@ export default function CustomerVaultPage() {
                   {hidden > 0 ? `+${hidden} thông tin` : "Thêm thông tin"}</button>}
                 {trash && hidden > 0 && <span className={s.muted}>+{hidden}</span>}
               </div>; })()}</td>
-            <td className={s.muted}>{day(item.trashedAt ?? item.uploadedAt)}{item.trashedAt && <div style={{ fontSize: 13 }}>xóa hẳn sau {Math.max(0, TRASH_DAYS - Math.floor((loadedAt - new Date(item.trashedAt).getTime()) / 86_400_000))} ngày</div>}</td>
+            <td data-label={trash ? "Ngày xóa" : "Ngày lưu"} className={s.muted}><span>{day(item.trashedAt ?? item.uploadedAt)}{item.trashedAt && <span style={{ display: "block", fontSize: 13 }}>xóa hẳn sau {Math.max(0, TRASH_DAYS - Math.floor((loadedAt - new Date(item.trashedAt).getTime()) / 86_400_000))} ngày</span>}</span></td>
             <td><div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {trash ? <>
                 <button type="button" className={ui.secondaryButton} disabled={busy !== null} onClick={() => restore(item)}><RotateCcw size={14}/>Khôi phục</button>
@@ -321,13 +321,13 @@ export default function CustomerVaultPage() {
     </section>
 
     {editing && <section ref={editPanel} className={ui.card} style={{ marginTop: 16, padding: 20, display: "grid", gap: 10, scrollMarginTop: 16 }} aria-label="Sửa tài liệu">
-      <h2 style={{ fontSize: 16 }}>Sửa thông tin tài liệu</h2>
+      <h2 style={{ fontSize: 16, fontWeight: 650 }}>Sửa thông tin tài liệu</h2>
       <label className={s.label}>Tên tài liệu<input className={ui.field} maxLength={300} value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })}/></label>
       <label className={s.label}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })}/></label>
       <label className={s.label}>Ghi chú / từ khóa<input className={ui.field} maxLength={1000} value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}/></label>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn<input className={ui.field} inputMode="numeric" placeholder="dd/mm/yyyy" value={editing.expiresOn} onChange={e => setEditing({ ...editing, expiresOn: maskDay(e.target.value) })}/></label>
-        <label className={s.label} style={{ flex: "0 1 220px" }}>Email nhắc trước (ngày)<input className={ui.field} type="text" inputMode="numeric" autoComplete="off" disabled={!isoDay(editing.expiresOn)} value={editing.remindDays}
+        <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn<DateInput aria-label="Ngày hết hạn" className={ui.field} value={editing.expiresOn} onChange={expiresOn => setEditing({ ...editing, expiresOn })}/></label>
+        <label className={s.label} style={{ flex: "0 1 220px" }}>Email nhắc trước (ngày)<input className={ui.field} type="text" inputMode="numeric" autoComplete="off" disabled={!editing.expiresOn} value={editing.remindDays}
           onFocus={e => e.target.select()}
           onChange={e => setEditing({ ...editing, remindDays: cleanNumberText(e.target.value).slice(0, 3) })}
           onBlur={() => setEditing({ ...editing, remindDays: editing.remindDays === "" ? "" : String(clampNumber(Number(editing.remindDays), 1, 365)) })}/></label>
@@ -353,7 +353,7 @@ export default function CustomerVaultPage() {
     </section>}
 
     {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, padding: 20, display: "grid", gap: 10 }} aria-label="Gửi email">
-      <h2 style={{ fontSize: 16 }}>Gửi “{mailing.title}” qua email</h2>
+      <h2 style={{ fontSize: 16, fontWeight: 650 }}>Gửi “{mailing.title}” qua email</h2>
       <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="Các email cách nhau bằng dấu phẩy"/></label>
       <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={2000} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>
       <p className={s.muted} style={{ fontSize: 13 }}>Tệp gửi đi không còn được mã hóa. Thư trả lời sẽ về email của bạn. Mỗi giờ gửi tối đa 20 địa chỉ.</p>

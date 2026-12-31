@@ -20,30 +20,26 @@ import '../../widgets/app_ui.dart';
 
 bool get _isCustomer => SessionService.current?.isCustomer ?? true;
 
-const _amber = Color(0xFFD97706), _cyan = Color(0xFF0891B2), _purple = Color(0xFF7C3AED), _green = Color(0xFF059669);
+const _amber = Color(0xFFD97706), _blue = Color(0xFF1C5A94), _grey = Color(0xFF475569), _green = Color(0xFF059669);
 
-/// The web's label for each stage: the portal's words for customers, SystemAdmin's for employees.
+/// The web's label and tone for each stage. A customer sees three steps: waiting for the head's approval is still being handled.
 (String, Color) _stageLabel(TicketStage s) => switch (s) {
-      TicketStage.open => (_isCustomer ? 'Chờ xử lý' : 'Chờ tiếp nhận', _amber),
-      TicketStage.inProgress => ('Đang xử lý', _cyan),
-      TicketStage.pendingHeadApproval => (_isCustomer ? 'Chờ phản hồi' : 'Chờ duyệt kết quả', _purple),
-      TicketStage.resolved => (_isCustomer ? 'Đã đóng' : 'Đã xử lý', _green),
+      TicketStage.open => ('Chờ tiếp nhận', _amber),
+      TicketStage.inProgress => ('Đang xử lý', _blue),
+      TicketStage.pendingHeadApproval => _isCustomer ? ('Đang xử lý', _blue) : ('Chờ duyệt kết quả', _amber),
+      TicketStage.resolved => ('Đã xử lý', _green),
     };
 
 const _priorities = ['Urgent', 'High', 'Medium', 'Low'];
 
 (String, Color) _priorityLabel(String p) => switch (p.toLowerCase()) {
       'urgent' => ('Khẩn cấp', const Color(0xFFDC2626)),
-      'high' => ('Cao', const Color(0xFFEA580C)),
-      'low' => ('Thấp', const Color(0xFF64748B)),
-      _ => ('Bình thường', const Color(0xFF2563EB)),
+      'high' => ('Cao', _amber),
+      'low' => ('Thấp', _grey),
+      _ => ('Bình thường', _grey),
     };
 
-String _date(DateTime d) {
-  final l = d.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(l.day)}/${two(l.month)}/${l.year} ${two(l.hour)}:${two(l.minute)}';
-}
+String _date(DateTime d) => dateTimeText(d);
 
 String _message(Object e) => e is CustomerScanException ? e.message : e is InternalApiException ? e.message : 'Không kết nối được máy chủ.';
 
@@ -100,19 +96,22 @@ class _TicketsPageState extends State<TicketsPage> {
       if (mounted) setState(() { _tickets = tickets; _error = null; });
     } catch (e) {
       if (silent || !mounted) return;
-      setState(() => _error = e is InternalApiException && e.statusCode == 403 ? 'Tài khoản của bạn không xử lý phiếu hỗ trợ.' : _message(e));
+      setState(() => _error = e is InternalApiException && e.statusCode == 403 ? 'Tài khoản của bạn không xử lý yêu cầu hỗ trợ.' : _message(e));
     }
   }
 
   List<TicketModel> get _visible {
     final q = _query.trim().toLowerCase();
     return (_tickets ?? const <TicketModel>[]).where((t) =>
-        (_stage == null || t.stage == _stage) &&
+        (_stage == null || _shownStage(t.stage) == _stage) &&
         (_priority == null || t.priority.toLowerCase() == _priority!.toLowerCase()) &&
         (q.isEmpty || [t.code, t.subject, t.tenantName, t.department, t.serviceName].whereType<String>().join(' ').toLowerCase().contains(q))).toList();
   }
 
-  int _count(TicketStage? s) => (_tickets ?? const []).where((t) => s == null || t.stage == s).length;
+  /// A customer has one "Đang xử lý": work waiting for the head's approval counts in it.
+  TicketStage _shownStage(TicketStage s) => _isCustomer && s == TicketStage.pendingHeadApproval ? TicketStage.inProgress : s;
+
+  int _count(TicketStage? s) => (_tickets ?? const []).where((t) => s == null || _shownStage(t.stage) == s).length;
 
   Future<void> _open(TicketModel ticket) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => TicketDetailPage(ticketId: ticket.id)));
@@ -129,7 +128,7 @@ class _TicketsPageState extends State<TicketsPage> {
     final scheme = Theme.of(context).colorScheme;
     final visible = _visible;
     return Scaffold(
-      appBar: AppBar(title: Text(_isCustomer ? 'Hỗ trợ' : 'Phiếu hỗ trợ'), actions: const [AccountButton()]),
+      appBar: AppBar(title: Text('Yêu cầu hỗ trợ'), actions: const [AccountButton()]),
       floatingActionButton: _isCustomer ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: const Text('Gửi yêu cầu')) : null,
       body: RefreshIndicator(
         onRefresh: _load,
@@ -153,7 +152,7 @@ class _TicketsPageState extends State<TicketsPage> {
           ]),
           const SizedBox(height: 10),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            for (final s in [null, ...TicketStage.values])
+            for (final s in [null, ...TicketStage.values.where((s) => _shownStage(s) == s)])
               Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(
                 label: Text('${s == null ? 'Tất cả' : _stageLabel(s).$1} (${_count(s)})'),
                 selected: _stage == s,
@@ -165,7 +164,7 @@ class _TicketsPageState extends State<TicketsPage> {
           if (_error == null && _tickets == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
           if (_error == null && _tickets != null && visible.isEmpty) EmptyState(
             icon: Icons.support_agent_outlined,
-            title: _tickets!.isEmpty ? (_isCustomer ? 'Bạn chưa gửi yêu cầu nào' : 'Chưa có phiếu hỗ trợ nào') : 'Không có phiếu phù hợp',
+            title: _tickets!.isEmpty ? (_isCustomer ? 'Bạn chưa gửi yêu cầu nào' : 'Chưa có yêu cầu hỗ trợ nào') : 'Không có yêu cầu phù hợp',
             message: _tickets!.isEmpty && _isCustomer ? 'Bấm "Gửi yêu cầu" khi cần công ty hỗ trợ.' : '',
           ),
           ...visible.map((t) => _TicketCard(ticket: t, onTap: () => _open(t))),
@@ -208,6 +207,7 @@ class _TicketCard extends StatelessWidget {
             if (!_isCustomer) ...[StatusPill(pLabel, pColor), const SizedBox(width: 8)],
             Expanded(child: Text([if (t.serviceName != null) t.serviceName!, if (t.department != null) t.department!].join(' · '),
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 10),
             Text(_date(t.createdAt), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
           ]),
         ])),
@@ -467,8 +467,8 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     // The latest report of the employee in charge is the starting point of the answer, as on the web.
     final lastReport = t.messages.where((m) => m.type == 'STAFF_COMPLETION').lastOrNull?.content ?? '';
     final text = await _askText(context, title: 'Gửi kết quả cho khách hàng', hint: 'Nội dung kết quả xử lý gửi cho khách hàng',
-        action: 'Gửi & đóng phiếu', initial: lastReport);
-    if (text != null) await _run(() => StaffTicketApi.resolve(t.id, text), 'Đã gửi kết quả xử lý cho khách hàng và đóng phiếu hỗ trợ.');
+        action: 'Gửi & đóng yêu cầu', initial: lastReport);
+    if (text != null) await _run(() => StaffTicketApi.resolve(t.id, text), 'Đã gửi kết quả xử lý cho khách hàng và đóng yêu cầu.');
   }
 
   @override
@@ -489,7 +489,7 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     final conversation = t?.messages.where((m) => !m.isInternal).toList() ?? const <TicketMessage>[];
     final internal = t?.messages.where((m) => m.isInternal).toList() ?? const <TicketMessage>[];
     return Scaffold(
-      appBar: AppBar(title: Text(t?.code ?? 'Phiếu hỗ trợ')),
+      appBar: AppBar(title: Text(t?.code ?? 'Yêu cầu hỗ trợ')),
       body: RefreshIndicator(onRefresh: _load, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
         if (_error != null && t == null) EmptyState(icon: Icons.error_outline, title: _error!),
         if (_error == null && t == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -556,7 +556,7 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
           ]),
           if (!_isCustomer && !t.isResolved && !t.viewerIsHead && !t.viewerIsAssignee) Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('Bạn không còn phụ trách phiếu này. Trưởng phòng đã chuyển cho người khác xử lý.', style: TextStyle(color: scheme.onSurfaceVariant)),
+            child: Text('Bạn không còn phụ trách yêu cầu này. Trưởng phòng đã chuyển cho người khác xử lý.', style: TextStyle(color: scheme.onSurfaceVariant)),
           ),
         ],
       ])),
@@ -627,9 +627,9 @@ class _AssignSheetState extends State<_AssignSheet> {
           onChanged: (v) => setState(() => v == true ? _selected.add(s.id) : _selected.remove(s.id)),
           title: Row(children: [
             Flexible(child: Text(s.name, overflow: TextOverflow.ellipsis)),
-            if (s.isManager) ...[const SizedBox(width: 6), StatusPill('Trưởng phòng', _purple)],
+            if (s.isManager) ...[const SizedBox(width: 6), StatusPill('Trưởng phòng', _grey)],
           ]),
-          subtitle: Text([if (s.code != null) s.code!, s.activeTickets == 0 ? 'Đang rảnh' : '${s.activeTickets} phiếu đang xử lý'].join(' · ')),
+          subtitle: Text([if (s.code != null) s.code!, s.activeTickets == 0 ? 'Đang rảnh' : '${s.activeTickets} yêu cầu đang xử lý'].join(' · ')),
         ),
         const SizedBox(height: 12),
         const _SectionTitle('Độ ưu tiên'),
@@ -906,11 +906,11 @@ class _MessageTile extends StatelessWidget {
   const _MessageTile({required this.message});
 
   static (String, Color)? _kind(String type) => switch (type) {
-        'ASSIGNMENT' => ('Phân công', _cyan),
+        'ASSIGNMENT' => ('Phân công', _blue),
         'STAFF_COMPLETION' => ('Báo cáo hoàn thành', _green),
         'STAFF_REPORT' => ('Đề xuất chuyển người xử lý', _amber),
         'TRANSFER' => ('Chuyển phòng ban', _amber),
-        'INTERNAL_NOTE' => ('Ghi chú nội bộ', _purple),
+        'INTERNAL_NOTE' => ('Ghi chú nội bộ', _grey),
         _ => null,
       };
 

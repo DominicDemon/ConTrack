@@ -17,7 +17,7 @@ import '../../widgets/app_ui.dart';
 import 'scan_review_page.dart';
 import 'staff_scan_page.dart';
 
-const _green = Color(0xFF059669), _amber = Color(0xFFD97706), _blue = Color(0xFF2563EB), _red = Color(0xFFDC2626);
+const _green = Color(0xFF059669), _amber = Color(0xFFD97706), _blue = Color(0xFF1C5A94), _red = Color(0xFFDC2626);
 
 Color _jobColor(String status) => switch (status) {
       'SUCCESS' => _green,
@@ -26,11 +26,7 @@ Color _jobColor(String status) => switch (status) {
       _ => _blue,
     };
 
-String _date(DateTime d) {
-  final l = d.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(l.day)}/${two(l.month)}/${l.year} ${two(l.hour)}:${two(l.minute)}';
-}
+String _date(DateTime d) => dateTimeText(d);
 
 String _size(int bytes) => bytes >= 1024 * 1024 ? '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
 
@@ -435,7 +431,7 @@ class _ScannedJobPageState extends State<ScannedJobPage> {
             if (j.keywords.isEmpty) Text(j.reading ? 'Đang đọc…' : 'Chưa có từ khóa.', style: TextStyle(color: scheme.onSurfaceVariant)),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final k in j.keywords) InputChip(
-                label: Text('${ScannedLabels.keywordTypes[k.type] ?? k.type}: ${k.value}${k.page == null ? '' : ' (tr. ${k.page})'}'),
+                label: Text('${ScannedLabels.keywordTypes[k.type] ?? k.type}: ${k.value}${k.page == null ? '' : ' (tr. ${k.page})'}', softWrap: true, maxLines: 4),
                 onDeleted: _canEdit && !_busy ? () => _run(() => ScannedContractApi.removeKeyword(widget.jobId, k.id), 'Đã xóa từ khóa.') : null,
               ),
             ]),
@@ -447,7 +443,7 @@ class _ScannedJobPageState extends State<ScannedJobPage> {
             _Row('Ngày ký', contract['signedDate'] as String?),
             _Row('Giá trị', contract['contractValue'] == null ? null : '${contract['contractValue']} ${contract['currency'] ?? ''}'),
           ]),
-          if (contract == null) Text('Lập hồ sơ hợp đồng từ bản scan làm trên web (SystemAdmin › Hợp đồng scan).',
+          if (contract == null) Text('Muốn lập hồ sơ hợp đồng từ bản scan này, mở mục Hợp đồng giấy scan trên web.',
               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         ],
       ])),

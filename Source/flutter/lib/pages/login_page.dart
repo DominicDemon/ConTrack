@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/session.dart';
 
 /// One sign-in for everybody: a customer uses their phone number, an employee their user name;
@@ -56,7 +57,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     if (_restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: scheme.surface,
       body: SingleChildScrollView(child: Column(children: [
         // Brand header.
@@ -129,6 +130,6 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
       ])),
-    );
+    ));
   }
 }

@@ -279,25 +279,25 @@ export function DocumentCategoryDialog({ category, onClose, onSaved }: { categor
     <label className={field}>Mã loại trong số hợp đồng *<Input required maxLength={10} value={numberCode} disabled={busy} placeholder="Mã loại văn bản"
       aria-invalid={!!numberCode && !codeValid} onChange={e => setNumberCode(e.target.value.toUpperCase())}/>
       <span className="text-xs font-normal text-muted-foreground">Tối đa 10 chữ cái A–Z, Đ hoặc chữ số. Số văn bản sẽ có dạng DTC-{code || "NT"}-ngày-số thứ tự.</span></label>
-    <fieldset className={field} disabled={busy}><legend>Ngày trên văn bản</legend>
-      <div className="grid gap-4 sm:grid-cols-2">
+    <fieldset className="grid gap-3" disabled={busy}><legend className="mb-2 text-sm font-semibold">Ngày trên văn bản</legend>
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <label className={field}>Tên ngày thứ nhất *<Input maxLength={100} value={rule.effectiveLabel} placeholder="Ngày hiệu lực, Ngày bàn giao…" onChange={e => set({ effectiveLabel: e.target.value })}/>
           {check("Bắt buộc", rule.effectiveRequired, value => set({ effectiveRequired: value }))}</label>
         <label className={field}>Tên ngày thứ hai<Input maxLength={100} value={rule.expireLabel} disabled={!rule.expireShown} placeholder="Ngày hết hạn, Hạn thanh toán…" onChange={e => set({ expireLabel: e.target.value })}/>
           {check("Có ngày này", rule.expireShown, value => set({ expireShown: value, expireRequired: value && rule.expireRequired }))}
           {check("Bắt buộc", rule.expireRequired, value => set({ expireRequired: value }), !rule.expireShown)}</label>
       </div></fieldset>
-    <fieldset className={field} disabled={busy}><legend>Bảng nội dung</legend>
+    <fieldset className="grid gap-3" disabled={busy}><legend className="mb-2 text-sm font-semibold">Bảng nội dung</legend>
       <label className={field}>Tên bảng *<Input maxLength={100} value={rule.itemsLabel} placeholder="Danh mục bàn giao, Khoản thu…" onChange={e => set({ itemsLabel: e.target.value })}/></label>
       <div className="grid gap-2 sm:grid-cols-2">
         {check("Phải có ít nhất một dòng", rule.itemsRequired, value => set({ itemsRequired: value }))}
         {check("Có đơn giá và tổng tiền", rule.itemPrices, value => set({ itemPrices: value, amountRequired: value && rule.amountRequired, milestones: value && rule.milestones }))}
         {check("Tổng tiền phải lớn hơn 0", rule.amountRequired, value => set({ amountRequired: value }), !rule.itemPrices)}
       </div></fieldset>
-    <fieldset className={field} disabled={busy}><legend>Thanh toán</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+    <fieldset className="grid gap-3" disabled={busy}><legend className="mb-2 text-sm font-semibold">Thanh toán</legend>
+      <div className="grid gap-3">
         {check("Có lịch thanh toán", rule.milestones, value => set({ milestones: value, milestonesRequired: value ? rule.milestonesRequired : false }), !rule.itemPrices)}
-        <label className="flex items-center gap-2 text-sm font-normal">Lịch thanh toán<select className={ui.field} disabled={busy || !rule.milestones}
+        <label className={field}>Khi nào bắt buộc có lịch thanh toán<select className={ui.field} disabled={busy || !rule.milestones}
           value={rule.milestonesRequired === null ? "ITEMS" : rule.milestonesRequired ? "ALWAYS" : "NEVER"}
           onChange={e => set({ milestonesRequired: e.target.value === "ITEMS" ? null : e.target.value === "ALWAYS" })}>
           <option value="ALWAYS">Luôn bắt buộc</option><option value="ITEMS">Bắt buộc khi có dòng</option><option value="NEVER">Không bắt buộc</option></select></label>

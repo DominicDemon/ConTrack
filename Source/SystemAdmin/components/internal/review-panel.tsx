@@ -13,10 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { internalApi, dateTime, documentStatusLabel, reviewStatusLabel, InternalApiError, type DraftRecord, type DraftVersionHistoryItem, type ReviewSummary, type ReviewComment, type InternalApprovalState, type SigningMonitorDetail } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
+import { DateTimeInput } from "@/components/ui/custom/date-time-input";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
 type Confirm = { title: string; description: string; action: string; note?: { label: string; required?: boolean; max: number }; expiry?: boolean; run: (note: string, linkExpiresAt: string) => Promise<unknown> };
+/** Old versions keep "Duyệt nội bộ" with a stored UTC time as their note: shown as a normal time. */
+const versionNote = (note?: string | null) => (note || "Chưa có ghi chú thay đổi").replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, time => dateTime(time));
 const inSevenDays = () => { const d = new Date(Date.now() + 7 * 864e5); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const customerPortalLoginUrl = process.env.NEXT_PUBLIC_CUSTOMER_PORTAL_URL || "http://localhost:3000/portal/login";
 
@@ -140,7 +143,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
   const newVersion = () => ask({ title: "Tạo phiên bản mới", action: "Tạo phiên bản", description: `Tạo phiên bản ${Number(record.versionNo) + 1} từ nội dung hiện tại. Phiên bản ${record.versionNo} vẫn được giữ trong lịch sử.`,
     note: { label: "Ghi chú thay đổi (tùy chọn)", max: 1000 },
     run: n => internalApi(`/contract-drafts/${record.id}/versions`, "POST", { rowVersion: record.rowVersion, changeNote: n || null }) });
-  const followup = (decision: "NEGOTIATE" | "CLOSE") => latest && ask({ title: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng draft", action: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng draft",
+  const followup = (decision: "NEGOTIATE" | "CLOSE") => latest && ask({ title: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng hồ sơ", action: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng hồ sơ",
     description: decision === "NEGOTIATE" ? "Hồ sơ quay lại trạng thái thương lượng; bạn tạo phiên bản mới để sửa và gửi lại." : "Hồ sơ sẽ bị đóng và không thể gửi lại.",
     note: { label: "Ghi chú (tùy chọn)", max: 2000 },
     run: n => internalApi(`/contract-reviews/${latest.id}/followup`, "POST", { decision, note: n || null, rowVersion: latest.rowVersion }) });
@@ -196,7 +199,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
           aria-describedby="review-send-guidance" title={dirty ? "Lưu nháp trước khi gửi" : record.sendBlockedReason || undefined} onClick={send}><Send size={16}/>Gửi khách xem</button>}
         {(user.canWrite || user.canCheck) && canCreateVersion && <button className={latest?.status === "CHANGES_REQUESTED" ? ui.primaryButton : ui.secondaryButton} disabled={busy} onClick={newVersion}><CopyPlus size={16}/>Tạo phiên bản mới để chỉnh sửa</button>}
         {canSend && awaitingDecision && <><button className={ui.secondaryButton} disabled={busy} onClick={() => followup("NEGOTIATE")}><Handshake size={16}/>Thương lượng tiếp</button>
-          <button className={ui.secondaryButton} disabled={busy} onClick={() => followup("CLOSE")}><XCircle size={16}/>Đóng draft</button></>}
+          <button className={ui.secondaryButton} disabled={busy} onClick={() => followup("CLOSE")}><XCircle size={16}/>Đóng hồ sơ</button></>}
         {canSend && linkUsable && <button className={ui.secondaryButton} disabled={busy} title="Dùng khi khách mất email, link hết hạn hoặc email chưa gửi được" onClick={resendLink}><Mail size={16}/>Gửi lại link</button>}
         {canSend && linkUsable && latest && <button className={ui.secondaryButton} disabled={busy} title="Dùng khi khách không kịp nhập mã, nhập sai quá nhiều lần hoặc bị khóa đăng nhập"
           onClick={() => void act(() => internalApi(`/contract-reviews/${latest.id}/resend-otp`, "POST"), `Đã gửi mã OTP mới tới email của khách và mở khóa cho khách. Khách mở link trong email, chọn “Đã có mã” và nhập mã (hiệu lực 5 phút).`)}><KeyRound size={16}/>Gửi lại mã OTP</button>}
@@ -236,7 +239,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
     {notice && <p role="status" className={ui.notice} style={{ marginTop: 10 }}>{notice}</p>}
     {approval && <div className={ui.notice} style={{ marginTop: 10 }}>
       <strong>{approval.workflowName}:</strong>{" "}
-      {approval.status === 0 ? "Đang chờ Hành chính duyệt bản khách đã đồng ý" : approval.status === 1 ? "Hành chính đã duyệt, hồ sơ chờ Sếp ký" : "Đã từ chối phê duyệt"}
+      {approval.status === 0 ? "Đang chờ Hành chính duyệt bản khách đã đồng ý" : approval.status === 1 ? (signingComplete ? "Hành chính đã duyệt, hai bên đã ký xong" : paperWaiting ? "Hành chính đã duyệt, chờ bản ký giấy" : "Hành chính đã duyệt, chờ hai bên ký") : "Đã từ chối phê duyệt"}
       {approval.comment && <span> · {approval.comment}</span>}
     </div>}
 
@@ -245,8 +248,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
       <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
         {versions.map(version => <div key={version.id} className={s.lineItem}>
           <header><strong>Phiên bản {version.versionNo}{version.isCurrent ? signingComplete ? " · Đã ký" : record.status === 3 ? " · Chờ ký" : " · Đang chỉnh sửa / gửi khách" : ""}</strong><span className={s.muted}>{dateTime(version.createdAt)}</span></header>
-          <p className={s.muted}>{version.changeNote || "Chưa có ghi chú thay đổi"}{version.locked ? " · Đã khóa sau khi gửi khách" : " · Có thể chỉnh sửa"}</p>
-          {version.snapshotHash && <p className={s.muted}>Mã kiểm tra nội dung: {version.snapshotHash}</p>}
+          <p className={s.muted}>{versionNote(version.changeNote)}{version.locked ? " · Đã khóa sau khi gửi khách" : " · Có thể chỉnh sửa"}</p>
         </div>)}
       </div>
     </details>}
@@ -258,7 +260,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
         {r.linkExpiresAt && <p className={s.muted}>Link hết hạn: {dateTime(r.linkExpiresAt)}</p>}
         {r.firstViewedAt && <p className={s.muted}>Khách mở lần đầu: {dateTime(r.firstViewedAt)}</p>}
         {r.customerNote && <p><strong>Ghi chú của khách{r.respondedAt ? ` (${dateTime(r.respondedAt)})` : ""}:</strong> {r.customerNote}</p>}
-        {r.followupDecision && <p className={s.muted}>Quyết định: {r.followupDecision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng draft"}{r.followupNote ? ` — ${r.followupNote}` : ""}</p>}
+        {r.followupDecision && <p className={s.muted}>Quyết định: {r.followupDecision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng hồ sơ"}{r.followupNote ? ` — ${r.followupNote}` : ""}</p>}
         {r.comments.map(c => <div key={c.id} style={{ borderLeft: "3px solid var(--border)", paddingLeft: 10, marginLeft: c.parentId ? 20 : 0, opacity: c.resolved ? 0.65 : 1 }}>
           <p style={{ fontSize: 13 }}><strong>{c.authorName}</strong>{c.termTitle && <span className={s.muted}> · {c.termTitle}</span>}<span className={s.muted}> · {dateTime(c.createdAt)}</span>{c.resolved && <span className={s.badge} style={{ marginLeft: 6 }}>Đã xử lý</span>}</p>
           <p style={{ whiteSpace: "pre-wrap" }}>{c.content}</p>
@@ -281,7 +283,7 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
       {(confirm?.action === "Gửi khách xem" || confirm?.action === "Duyệt, chuyển Sếp ký") && <>{/* A Word-template contract is checked on its real PDF, as the editor shows it: the HTML layout would re-split the Word text into numbered clauses. */}
         {record.content.templateSnapshot?.wordStorageKey
           ? <WordDraftPreview content={record.content} draftId={String(record.id)} dirty={dirty}/>
-          : <DraftPreview content={record.content} code={record.code} signed={signingComplete}/>}<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{confirm.action === "Gửi khách xem" ? "Tôi đã kiểm tra bên giao dịch, số tiền, lịch thanh toán và các nội dung viết cố định trong mẫu." : "Tôi đã mở và kiểm tra chi tiết bản khách đã đồng ý; xác nhận duyệt và tạo phiên ký cho Sếp."}</label></>}{confirm?.expiry && <label className="grid gap-2 text-sm font-medium">Link hết hạn lúc *<input required type="datetime-local" className={ui.field} value={expiry} disabled={busy} onChange={e => setExpiry(e.target.value)}/></label>}{confirm?.note && <label className="grid gap-2 text-sm font-medium">{confirm.note.label}<Textarea maxLength={confirm.note.max} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>}
+          : <DraftPreview content={record.content} code={record.code} signed={signingComplete}/>}<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{confirm.action === "Gửi khách xem" ? "Tôi đã kiểm tra bên giao dịch, số tiền, lịch thanh toán và các nội dung viết cố định trong mẫu." : "Tôi đã mở và kiểm tra chi tiết bản khách đã đồng ý; xác nhận duyệt và tạo phiên ký cho Sếp."}</label></>}{confirm?.expiry && <div className="grid gap-2 text-sm font-medium"><span>Link hết hạn lúc *</span><DateTimeInput label="Link hết hạn lúc" className={ui.field} value={expiry} disabled={busy} onChange={setExpiry}/></div>}{confirm?.note && <label className="grid gap-2 text-sm font-medium">{confirm.note.label}<Textarea maxLength={confirm.note.max} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>}
       <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Hủy</Button>
         <Button type="button" disabled={busy || (!!confirm?.expiry && !expiry) || ((confirm?.action === "Gửi khách xem" || confirm?.action === "Duyệt, chuyển Sếp ký") && !confirmed) || (!!confirm?.note?.required && !note.trim())} onClick={() => void run()}>{busy ? "Đang xử lý…" : confirm?.action}</Button></DialogFooter>
     </DialogContent></Dialog>

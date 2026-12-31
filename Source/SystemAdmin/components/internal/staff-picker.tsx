@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import type { DepartmentStaffDto } from "@/services/ticket-api";
 
-const workload = (s: DepartmentStaffDto) => `${s.activeTicketCount ?? 0} task`;
+const workload = (s: DepartmentStaffDto) => `${s.activeTicketCount ?? 0} việc`;
 
 /**
  * Who handles a support ticket: a drop-down with search by name, phone or employee code, one or several people,
@@ -51,9 +51,9 @@ export default function StaffPicker({ staff, selected, onToggle, disabled, activ
       </PopoverContent>
     </Popover>
     {chosen.length > 0 && <div className="flex flex-wrap gap-1.5">{chosen.map(s =>
-      <span key={s.employeeId} className="inline-flex items-center gap-1 rounded-full border bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+      <span key={s.employeeId} className="inline-flex items-center gap-1 rounded-full border bg-secondary px-2 py-0.5 text-xs font-medium text-primary">
         {s.employeeName} — {workload(s)}
-        {!disabled && <button type="button" aria-label={`Bỏ chọn ${s.employeeName}`} className="rounded-full hover:bg-blue-100 dark:hover:bg-blue-900" onClick={() => onToggle(s.employeeId)}><X className="size-3"/></button>}
+        {!disabled && <button type="button" aria-label={`Bỏ chọn ${s.employeeName}`} className="rounded-full hover:bg-accent" onClick={() => onToggle(s.employeeId)}><X className="size-3"/></button>}
       </span>)}</div>}
   </div>;
 }

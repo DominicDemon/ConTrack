@@ -64,18 +64,18 @@ export default function CustomersPage() {
       {all && <select aria-label="Lọc người phụ trách" className={ui.field} style={{ maxWidth: 240 }} value={owner} onChange={e => setOwner(e.target.value)}><option value="">Mọi người phụ trách</option><option value="NONE">Chưa giao ai</option>{owners.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}
       <button className={ui.secondaryButton} disabled={busy} onClick={() => { setBusy(true); setError(""); setReload(reload + 1); }} aria-label="Làm mới"><RefreshCw size={16}/></button></div>
       {busy ? <div className={s.empty}>Đang tải danh sách khách hàng…</div> : list.total === 0 ? <div className={s.empty}><Contact size={42} strokeWidth={1.3}/><strong>{filtered ? "Không tìm thấy khách hàng phù hợp" : "Chưa có khách hàng"}</strong><p>{filtered ? "Thử đổi từ khóa hoặc bộ lọc." : "Thêm khách hàng đầu tiên để soạn hợp đồng."}</p></div>
-      : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Khách hàng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Liên hệ" column="contact" sort={list.sort} onSort={list.sortBy}/>
+      : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Khách hàng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Liên hệ" column="contact" sort={list.sort} onSort={list.sortBy}/>
           <SortHeader label="Loại khách hàng" column="business" sort={list.sort} onSort={list.sortBy} firstDir="desc"/>{all && <SortHeader label="Người phụ trách" column="owner" sort={list.sort} onSort={list.sortBy}/>}
           <SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Ngày tạo" column="created" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Thao tác</span></th></tr></thead>
         <tbody>{list.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong>{r.address && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.address}</div>}</td>
-          <td>{r.phone}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.email ?? "Chưa có email"}</div></td>
-          <td>{partyOf(r) === "PERSON" ? <span className={s.muted}>Cá nhân</span> : <><span className={s.badge}>{PARTY_TYPE_LABELS[partyOf(r)]}</span>
+          <td data-label="Liên hệ">{r.phone}<div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.email ?? "Chưa có email"}</div></td>
+          <td data-label="Loại khách hàng">{partyOf(r) === "PERSON" ? <span className={s.muted}>Cá nhân</span> : <><span className={s.badge}>{PARTY_TYPE_LABELS[partyOf(r)]}</span>
             <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.businessCount} công ty{r.groupName ? ` · ${r.groupName}` : ""}</div></>}</td>
-          {all && <td><select aria-label={`Người phụ trách ${r.name}`} className={ui.field} style={{ minWidth: 170 }} disabled={acting} value={r.ownerId ?? ""} onChange={e => transfer(r, e.target.value)}>
+          {all && <td data-label="Người phụ trách"><select aria-label={`Người phụ trách ${r.name}`} className={ui.field} style={{ minWidth: 170 }} disabled={acting} value={r.ownerId ?? ""} onChange={e => transfer(r, e.target.value)}>
             <option value="">Chưa giao ai</option>{owners.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             {r.ownerId && !owners.some(o => o.id === r.ownerId) && <option value={r.ownerId}>{r.ownerName ?? "Nhân viên khác"}</option>}</select></td>}
-          <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang hoạt động" : "Đã khóa"}</span></td>
-          <td className={s.muted}>{dateTime(r.createdAt)}</td>
+          <td data-label="Trạng thái"><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang hoạt động" : "Đã khóa"}</span></td>
+          <td data-label="Ngày tạo" className={s.muted}>{dateTime(r.createdAt)}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button className={ui.secondaryButton} disabled={acting} onClick={() => setForm({ customer: r })}>Sửa</button>
             <RowMenu name={r.name} disabled={acting}>

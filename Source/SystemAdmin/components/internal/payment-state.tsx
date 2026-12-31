@@ -4,6 +4,7 @@ import { internalApi } from "@/services/internal-api";
 import { DateInput } from "@/components/signed-scans/date-input";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 /** State of an installment or of a whole contract, as the API gives it. */
 export const paymentStates: Record<string, string> = {
@@ -72,9 +73,9 @@ export function HandoverForm({ documentId, versionId, current, signedOn, onSaved
     <label className="grid gap-1 text-sm">Ngày bàn giao/nghiệm thu *
       <DateInput required className={ui.field} value={date} min={signedOn ?? undefined} max={today()} disabled={busy} onChange={setDate}/></label>
     {current && <label className="grid gap-1 text-sm">Lý do sửa *
-      <input required maxLength={500} className={ui.field} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/></label>}
+      <input required maxLength={MAX_NOTE_LENGTH} className={ui.field} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/></label>}
     <label className="grid gap-1 text-sm">Ghi chú
-      <textarea maxLength={500} rows={2} className={ui.field} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>
+      <textarea maxLength={MAX_NOTE_LENGTH} rows={2} className={ui.field} value={note} disabled={busy} onChange={e => setNote(e.target.value)}/></label>
     <p className={`${s.muted} text-sm`}>Hạn của các đợt tính từ ngày bàn giao sẽ được tính lại theo ngày này. Đợt đã thanh toán giữ nguyên trạng thái.</p>
     {error && <p role="alert" className={ui.error}>{error}</p>}
     <div className="flex flex-wrap justify-end gap-2">

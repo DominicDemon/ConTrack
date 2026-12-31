@@ -13,6 +13,7 @@ import '../../services/scans/internal_api_client.dart';
 import '../../services/session.dart';
 import '../../services/support/staff_ticket_api.dart';
 import '../../utils/app_toast.dart';
+import '../../utils/note_limits.dart';
 import '../../widgets/app_ui.dart';
 
 // Hỗ trợ works as on the web: the customer portal's support for customers, SystemAdmin's support tickets
@@ -332,7 +333,7 @@ class _CreateTicketPageState extends State<CreateTicketPage> {
         TextField(controller: _subject, maxLength: 200, textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Tiêu đề', border: OutlineInputBorder())),
         const SizedBox(height: 6),
-        TextField(controller: _description, minLines: 5, maxLines: 10, maxLength: 4000, textCapitalization: TextCapitalization.sentences,
+        TextField(controller: _description, minLines: 5, maxLines: 10, maxLength: maxNoteLength, textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Câu hỏi / mô tả chi tiết', alignLabelWithHint: true, border: OutlineInputBorder())),
         const SizedBox(height: 6),
         Row(children: [
@@ -639,7 +640,7 @@ class _AssignSheetState extends State<_AssignSheet> {
           onSelectionChanged: (v) => setState(() => _priority = v.first),
         ),
         const SizedBox(height: 14),
-        TextField(controller: _note, minLines: 2, maxLines: 4, decoration: InputDecoration(
+        TextField(controller: _note, minLines: 2, maxLines: 4, maxLength: maxNoteLength, decoration: InputDecoration(
           labelText: _transfer ? 'Lý do chuyển người xử lý (bắt buộc)' : 'Ghi chú cho người xử lý', border: const OutlineInputBorder())),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: scheme.error))),
         const SizedBox(height: 16),
@@ -705,7 +706,7 @@ class _TransferSheetState extends State<_TransferSheet> {
           onTap: () { if (t.headName != null) setState(() => _target = t); },
         )),
         const SizedBox(height: 8),
-        TextField(controller: _reason, minLines: 2, maxLines: 4, maxLength: 500, textCapitalization: TextCapitalization.sentences,
+        TextField(controller: _reason, minLines: 2, maxLines: 4, maxLength: maxNoteLength, textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Lý do chuyển (khách hàng sẽ đọc được)', alignLabelWithHint: true, border: OutlineInputBorder())),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: scheme.error))),
         const SizedBox(height: 16),
@@ -743,7 +744,7 @@ class _ReportSheetState extends State<_ReportSheet> {
       _ChoiceTile(selected: !_resolved, icon: Icons.report_problem_outlined, title: 'Chưa xử lý được', subtitle: 'Đề xuất Trưởng phòng chuyển người xử lý khác',
           onTap: () => setState(() => _resolved = false)),
       const SizedBox(height: 14),
-      TextField(controller: _text, minLines: 4, maxLines: 8, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(
+      TextField(controller: _text, minLines: 4, maxLines: 8, maxLength: maxNoteLength, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(
         labelText: _resolved ? 'Kết quả xử lý' : 'Lý do chưa xử lý được', alignLabelWithHint: true, border: const OutlineInputBorder())),
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       const SizedBox(height: 16),
@@ -770,7 +771,7 @@ Future<String?> _askText(BuildContext context, {required String title, required 
   final controller = TextEditingController(text: initial);
   return showDialog<String>(context: context, builder: (dialog) => AlertDialog(
     title: Text(title),
-    content: TextField(controller: controller, autofocus: true, minLines: 3, maxLines: 8, textCapitalization: TextCapitalization.sentences,
+    content: TextField(controller: controller, autofocus: true, minLines: 3, maxLines: 8, maxLength: maxNoteLength, textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(hintText: hint, border: const OutlineInputBorder())),
     actions: [
       TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Hủy')),

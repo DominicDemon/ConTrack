@@ -4,6 +4,7 @@ using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
 using ContractManagement.Infrastructure.Persistence.Master;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +28,7 @@ public sealed class TicketDepartmentTransferTests : IDisposable
     public TicketDepartmentTransferTests()
     {
         var name = Guid.NewGuid().ToString();
-        _services = new ServiceCollection().AddDbContext<MasterDbContext>(o => o.UseInMemoryDatabase(name)).BuildServiceProvider();
+        _services = new ServiceCollection().AddDbContext<MasterDbContext>(o => o.UseInMemoryDatabase(name).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))).BuildServiceProvider();
         using var db = Db();
         db.Departments.AddRange(Department(2, "Phòng Kỹ thuật", TechHead), Department(5, "Phòng Hành chính", AdminHead));
         foreach (var (id, department, display) in new[] { (TechHead, 2, "Trưởng Kỹ Thuật"), (TechStaff, 2, "Nhân viên Kỹ thuật"), (AdminHead, 5, "Trưởng Hành Chính"), (AdminStaff, 5, "Nhân viên Hành chính") })

@@ -16,6 +16,7 @@ import { DateTimeInput } from "@/components/ui/custom/date-time-input";
 import { InternalApiError, dateTime, internalApi, reviewStatusLabel, type CustomerInput, type CustomerOption } from "@/services/internal-api";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
+import { MAX_NOTE_LENGTH } from "../../../../../Shared/note-limits";
 
 const invalidFileNameCharacters = new Set(["<", ">", ":", '"', "|", "?", "*", "/", "\\"]);
 const vietnamOffsetMs = 7 * 60 * 60 * 1000;
@@ -409,11 +410,11 @@ export default function QuotationDocumentPage() {
         </div>
       </div>
       <label htmlFor="quotation-customer-message" className={`${s.label} mt-4 block`}>Lời nhắn kèm theo
-        <textarea id="quotation-customer-message" className={ui.field} rows={3} maxLength={1000} value={message}
+        <textarea id="quotation-customer-message" className={ui.field} rows={3} maxLength={MAX_NOTE_LENGTH} value={message}
           aria-describedby="quotation-message-hint"
           onChange={event => setMessage(event.target.value)} placeholder="Lời nhắn cho khách hàng"/>
       </label>
-      <p id="quotation-message-hint" className={`${s.muted} mt-1`}>Tối đa 1.000 ký tự. Khách đọc lời nhắn này trong email và khi mở báo giá.</p>
+      <p id="quotation-message-hint" className={`${s.muted} mt-1`}>Tối đa 4.000 ký tự. Khách đọc lời nhắn này trong email và khi mở báo giá.</p>
       <label htmlFor="quotation-link-expiry" className={`${s.label} mt-4 mb-2 block`}>Link xem báo giá hết hạn lúc</label>
       <DateTimeInput id="quotation-link-expiry" label="Link hết hạn lúc" className={ui.field} value={linkExpiresAt} onChange={setLinkExpiresAt}/>
       <p id="quotation-link-expiry-hint" className={linkExpiryError ? "mt-1 text-sm text-red-700" : `${s.muted} mt-1`}

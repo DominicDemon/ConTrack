@@ -22,8 +22,7 @@ import { DateInput, isoToVn } from "./date-input";
 import { formatSignDate } from "./format";
 import { imagesToPdf } from "./images-to-pdf";
 import { MAX_SCAN_BYTES, pageCountLabel, ScanPagesPicker, type ScanPages } from "./scan-pages-picker";
-
-const MAX_REASON_LENGTH = 1000;
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 function Required() {
   return <span className="text-destructive">*</span>;
@@ -208,7 +207,7 @@ export function SupersedeEvidenceForm({
         <Textarea
           id={reasonId}
           value={reason}
-          maxLength={MAX_REASON_LENGTH}
+          maxLength={MAX_NOTE_LENGTH}
           disabled={submitting}
           placeholder="Lý do thay bản ký"
           aria-invalid={errors.reason ? true : undefined}
@@ -358,7 +357,7 @@ export function AcceptEvidenceDialog({
           <Textarea
             id={`${baseId}-note`}
             value={note}
-            maxLength={MAX_REASON_LENGTH}
+            maxLength={MAX_NOTE_LENGTH}
             disabled={saving}
             placeholder="Ghi chú đối chiếu"
             onChange={(event) => {
@@ -429,7 +428,7 @@ export function RejectEvidenceDialog({
           <Textarea
             id={reasonId}
             value={reason}
-            maxLength={MAX_REASON_LENGTH}
+            maxLength={MAX_NOTE_LENGTH}
             disabled={saving}
             placeholder="Lý do từ chối"
             onChange={(event) => {

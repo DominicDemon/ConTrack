@@ -7,6 +7,7 @@ using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Files;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf;
@@ -19,7 +20,8 @@ public sealed class InternalSigningService(
     InternalTemplateStorage storage,
     InternalWordTemplates word,
     IElectronicSigningPdfService signatures,
-    CustomerContractMailer? customerMail = null) : IInternalSigningService
+    CustomerContractMailer? customerMail = null,
+    ILogger<InternalSigningService>? logger = null) : IInternalSigningService
 {
     static InternalSigningService()
     {
@@ -375,7 +377,7 @@ public sealed class InternalSigningService(
         return (document, version, customer, content);
     }
 
-    public async Task<byte[]> CompanyDocument(long signatureId, InternalUser actor, CancellationToken ct)
+    public async Task<CompanySigningDocument> CompanyDocument(long signatureId, InternalUser actor, CancellationToken ct)
     {
         RequireManager(actor);
         var signature = await db.ContractElectronicSignatures.SingleOrDefaultAsync(x => x.ContractElectronicSignatureId == signatureId
@@ -404,10 +406,12 @@ public sealed class InternalSigningService(
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
-            // Keep an existing signing session usable while a Word template or PDF renderer is temporarily unavailable.
-            return bytes;
+            // Keep an existing signing session usable while a Word template or PDF renderer is temporarily unavailable:
+            // the stored copy was checked above. The next opening tries again.
+            logger?.LogError(ex, "Không tạo lại được PDF để ký của hợp đồng {DocumentId}; dùng bản đã lưu.", signature.ContractDocumentId);
+            return new(bytes, IsStoredCopy: true);
         }
         var renderedHash = Convert.ToHexString(SHA256.HashData(rendered.Content)).ToLowerInvariant();
         if (renderedHash.Equals(path.FileStorageSha256, StringComparison.OrdinalIgnoreCase))
@@ -415,7 +419,7 @@ public sealed class InternalSigningService(
             SetPlacement(signature, rendered.Company);
             SetPlacement(customerSignature, rendered.Customer);
             await db.SaveChangesAsync(ct);
-            return bytes;
+            return new(bytes, IsStoredCopy: false);
         }
 
         // Refresh the unsigned source in place. Keeping the existing primary relation avoids violating
@@ -433,14 +437,18 @@ public sealed class InternalSigningService(
             SetPlacement(signature, rendered.Company);
             SetPlacement(customerSignature, rendered.Customer);
             await db.SaveChangesAsync(ct);
-            return rendered.Content;
+            return new(rendered.Content, IsStoredCopy: false);
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogError(ex, "Không lưu được PDF mới để ký của hợp đồng {DocumentId}.", signature.ContractDocumentId);
+            // The save may have gone through with only its answer lost: the new file is removed only when no row points to it.
+            db.ChangeTracker.Clear();
+            if (await db.FileStorages.AnyAsync(f => f.FileStorageStoragekey == key, CancellationToken.None))
+                return new(rendered.Content, IsStoredCopy: false);
             File.Delete(Path.Combine(signingRoot, key));
-            // The existing signed session must remain viewable if refreshing its unsigned PDF fails.
-            db.Entry(path).State = EntityState.Unchanged;
-            return bytes;
+            ct.ThrowIfCancellationRequested();
+            return new(bytes, IsStoredCopy: true);
         }
     }
 

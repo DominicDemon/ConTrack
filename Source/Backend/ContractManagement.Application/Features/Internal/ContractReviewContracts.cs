@@ -56,11 +56,14 @@ public interface IContractReviewRepository
     Task<ResetTemporaryPasswordResult> CreateCustomerAccount(long customerId, InternalUser actor, CancellationToken ct);
 }
 
+/// <summary>The PDF the company signs. <c>IsStoredCopy</c>: it could not be made again from the Word template, so the approved copy kept at sending is shown.</summary>
+public sealed record CompanySigningDocument(byte[] Content, bool IsStoredCopy);
+
 public interface IInternalSigningService
 {
     Task<IReadOnlyList<CompanySigningQueueItem>> Queue(InternalUser actor, CancellationToken ct);
     Task<SigningStartResult?> StartAfterFinalApproval(long documentId, InternalUser actor, CancellationToken ct);
-    Task<byte[]> CompanyDocument(long signatureId, InternalUser actor, CancellationToken ct);
+    Task<CompanySigningDocument> CompanyDocument(long signatureId, InternalUser actor, CancellationToken ct);
     Task<SigningStartResult> SignCompany(long signatureId, CompanySignatureRequest request, InternalUser actor, CancellationToken ct);
     /// <summary>The approved PDF of a business contract, printed to be signed and stamped with the red seal on paper.</summary>
     Task<(byte[] Pdf, string FileName)> PrintPdf(long documentId, InternalUser actor, CancellationToken ct);

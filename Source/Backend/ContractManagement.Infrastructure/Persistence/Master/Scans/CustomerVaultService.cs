@@ -183,7 +183,7 @@ public sealed class CustomerVaultService(
                 var created = new CustomerVaultFile
                 {
                     CustomerId = customerId, FileStorageFileid = file.FileStorageFileid, CustomerVaultFileTitle = cleanTitle,
-                    CustomerVaultFileNote = Clean(note, 1000), CustomerVaultFileCategory = Clean(category, 100),
+                    CustomerVaultFileNote = Clean(note, NoteLimits.MaxLength), CustomerVaultFileCategory = Clean(category, 100),
                     CustomerVaultFileExpiresOn = expires, CustomerVaultFileOcrStatus = "QUEUED", CreatedAt = now,
                 };
                 db.CustomerVaultFiles.Add(created);
@@ -208,7 +208,7 @@ public sealed class CustomerVaultService(
     {
         var row = await Own(customerId, id, cancellationToken);
         row.CustomerVaultFileTitle = Clean(edit.Title, 300) ?? throw new ArgumentException("Nhập tên tài liệu.");
-        row.CustomerVaultFileNote = Clean(edit.Note, 1000);
+        row.CustomerVaultFileNote = Clean(edit.Note, NoteLimits.MaxLength);
         row.CustomerVaultFileCategory = Clean(edit.Category, 100);
         var expires = ParseExpiry(edit.ExpiresOn);
         if (edit.RemindDays is < 1 or > 365) throw new ArgumentException("Nhắc trước từ 1 đến 365 ngày.");

@@ -33,7 +33,7 @@ public sealed record HandoverInput(DateOnly? Date, string? Note = null, string? 
 /// <summary>Signed contracts over time: handover, payments due and received, expiry. Reading never writes.</summary>
 public sealed class ContractAfterSigningService(MasterDbContext db)
 {
-    private const int Size = 10, MaxText = 500;
+    private const int Size = 10;
     private const string Entity = "CONTRACT_VERSION", Recorded = "HANDOVER_RECORDED", Changed = "HANDOVER_CHANGED";
     private sealed record HandoverAudit(DateOnly? Date, string? Note = null, string? Reason = null);
 
@@ -166,7 +166,7 @@ public sealed class ContractAfterSigningService(MasterDbContext db)
     private static string? Text(string? value, string label)
     {
         value = value?.Trim();
-        if (value?.Length > MaxText) throw new ArgumentException($"{label} tối đa {MaxText} ký tự.");
+        if (value?.Length > NoteLimits.MaxLength) throw new ArgumentException($"{label} tối đa {NoteLimits.MaxLength} ký tự.");
         return string.IsNullOrEmpty(value) ? null : value;
     }
 

@@ -1,9 +1,11 @@
 using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
 using ContractManagement.Infrastructure.Persistence.Master;
+using ContractManagement.Infrastructure.Persistence.Master.Scans;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -98,33 +100,6 @@ public interface ISupportTicketService
         HeadResolveTicketRequestDto request,
         CancellationToken cancellationToken = default);
 
-    Task<SupportTicketMessageDto?> AddCustomerMessageAsync(
-        int ticketId,
-        int tenantId,
-        string tenantCode,
-        string tenantName,
-        int employeeId,
-        string senderName,
-        CustomerReplyTicketRequestDto request,
-        CancellationToken cancellationToken = default);
-
-    Task<SupportTicketMessageDto?> AddStaffMessageAsync(
-        int ticketId,
-        int employeeId,
-        string employeeName,
-        string content,
-        bool isInternalNote = false,
-        string? attachmentUrl = null,
-        string? attachmentName = null,
-        CancellationToken cancellationToken = default);
-
-    Task<SupportTicketMessageDto?> AddAdminMessageAsync(
-        int ticketId,
-        int systemAdminId,
-        string adminFullName,
-        AdminReplyTicketRequestDto request,
-        CancellationToken cancellationToken = default);
-
     /// <summary>A customer reopens a closed ticket of theirs that did not solve the problem.</summary>
     Task<SupportTicketDto?> ReopenByCustomerAsync(int ticketId, int customerId, string customerName, string? reason, CancellationToken cancellationToken = default);
     Task<SupportTicketDto?> UpdateTicketStatusAsync(
@@ -138,10 +113,6 @@ public interface ISupportTicketService
         int currentEmployeeId,
         string? status,
         int limit,
-        CancellationToken cancellationToken = default);
-
-    Task<int> GetAdminUnreadNotificationCountAsync(
-        int currentEmployeeId,
         CancellationToken cancellationToken = default);
 
     Task<bool> MarkAdminNotificationReadAsync(
@@ -182,7 +153,6 @@ public interface ISupportTicketService
 
 public sealed class SupportTicketStoreState
 {
-    public int NextTicketId { get; set; } = 100;
     public int NextMessageId { get; set; } = 1000;
     public int NextNotificationId { get; set; } = 100;
     public List<SupportTicketDto> Tickets { get; set; } = [];
@@ -388,9 +358,9 @@ public sealed class SupportTicketService : ISupportTicketService
                 var oldStatus = entity.TicketStatus;
                 entity.TicketStatus = DeletedStatus;
                 entity.UpdatedAt = now;
-                await db.SaveChangesAsync(cancellationToken);
-                await TryInsertTicketHistoryAsync(db, ticketId, null, null, directorId, oldStatus, DeletedStatus,
-                    $"Giám đốc {directorName} xóa ticket.", CancellationToken.None);
+                AddHistory(db, ticketId, null, null, directorId, oldStatus, DeletedStatus,
+                    $"Giám đốc {directorName} xóa ticket.");
+                await SaveTicketAsync(db, ticketId);
             }
 
             var state = await EnsureStateLoadedAsync(CancellationToken.None);
@@ -477,143 +447,105 @@ public sealed class SupportTicketService : ISupportTicketService
                 : request.Module?.Trim();
             Department? dept = null;
             var ticketCode = $"TK-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
-            int? persistedTicketId = null;
+            int ticketId;
 
             using (var scope = _scopeFactory.CreateScope())
             {
-                var db = scope.ServiceProvider.GetService<MasterDbContext>();
-                if (db != null)
+                var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+                if (string.IsNullOrWhiteSpace(tenantName) || string.IsNullOrWhiteSpace(tenantCode))
                 {
-                    if (string.IsNullOrWhiteSpace(tenantName) || string.IsNullOrWhiteSpace(tenantCode))
+                    var customer = await db.Customers.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.CustomerId == employeeId, cancellationToken);
+                    if (customer != null)
                     {
-                        var customer = await db.Customers.AsNoTracking()
-                            .FirstOrDefaultAsync(c => c.CustomerId == employeeId, cancellationToken);
-                        if (customer != null)
-                        {
-                            if (string.IsNullOrWhiteSpace(tenantName))
-                                tenantName = customer.CustomerDisplayName ?? senderName;
-                            if (string.IsNullOrWhiteSpace(tenantCode))
-                                tenantCode = customer.CustomerPersonalPhone ?? string.Empty;
-                        }
-                    }
-
-                    if (resolvedServiceId.HasValue && resolvedServiceId.Value > 0 && string.IsNullOrWhiteSpace(resolvedServiceName))
-                    {
-                        var svc = await db.Services.AsNoTracking()
-                            .FirstOrDefaultAsync(s => s.ServiceId == resolvedServiceId.Value, cancellationToken);
-                        if (svc != null && !string.IsNullOrWhiteSpace(svc.ServiceName))
-                        {
-                            resolvedServiceName = svc.ServiceName;
-                        }
-                    }
-                    else if (!resolvedServiceId.HasValue && !string.IsNullOrWhiteSpace(resolvedServiceName))
-                    {
-                        var svc = await db.Services.AsNoTracking()
-                            .FirstOrDefaultAsync(s => s.ServiceName == resolvedServiceName, cancellationToken);
-                        if (svc != null)
-                        {
-                            resolvedServiceId = svc.ServiceId;
-                        }
-                    }
-
-                    dept = await db.Departments.AsNoTracking()
-                        .FirstOrDefaultAsync(d => d.DepartmentId == resolvedDeptId, cancellationToken);
-                    if (dept != null && !string.IsNullOrWhiteSpace(dept.DepartmentName))
-                    {
-                        departmentDisplayName = dept.DepartmentName;
-                    }
-
-                    // NGHIỆP VỤ: Tìm đúng TRƯỞNG PHÒNG của phòng ban mà khách hàng gửi yêu cầu (KHÔNG gửi cho sysadmin hay phòng ban khác)
-                    head = await FindDepartmentHeadAsync(db, resolvedDeptId, cancellationToken);
-
-                    try
-                    {
-                        var entity = new TicketSupport
-                        {
-                            CustomerId = employeeId,
-                            TenantId = tenantId > 0 ? tenantId : 1,
-                            ProductId = request.ProductId,
-                            ServiceId = resolvedServiceId,
-                            TicketCode = ticketCode,
-                            TicketTitle = request.ResolvedSubject,
-                            TicketDescription = request.ResolvedDescription,
-                            TicketPriority = NormalizePriority(request.ResolvedPriority),
-                            TicketStatus = "Open",
-                            CreatedAt = DateTime.UtcNow
-                        };
-
-                        db.TicketSupports.Add(entity);
-                        await db.SaveChangesAsync(cancellationToken);
-                        persistedTicketId = (int)entity.TicketSupportId;
-
-                        await TryUpdateTicketDepartmentIdAsync(db, entity.TicketSupportId, resolvedDeptId, cancellationToken);
-
-                        // Lưu vào TICKET_SUPPORT_EMPLOYEE với role = DEPARTMENT_HEAD (chỉ Trưởng phòng của phòng ban này)
-                        if (head != null)
-                        {
-                            var headAssignment = new TicketSupportEmployee
-                            {
-                                TicketSupportId = entity.TicketSupportId,
-                                EmployeeId = head.EmployeeId,
-                                TicketSupportEmployeeAssignmentRole = "DEPARTMENT_HEAD",
-                                TicketSupportEmployeeAssignedAt = DateTime.UtcNow,
-                                TicketSupportEmployeeAssignedByEmployeeId = null
-                            };
-                            db.TicketSupportEmployees.Add(headAssignment);
-                        }
-
-                        var initMsg = new TicketMessage
-                        {
-                            TicketSupportId = entity.TicketSupportId,
-                            TicketMessageSenderCustomerId = employeeId,
-                            TicketMessageContent = request.ResolvedDescription,
-                            TicketMessageType = "INITIAL",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        db.TicketMessages.Add(initMsg);
-                        await db.SaveChangesAsync(cancellationToken);
-
-                        if (!string.IsNullOrWhiteSpace(request.AttachmentUrls?.FirstOrDefault())
-                            || !string.IsNullOrWhiteSpace(request.AttachmentNames?.FirstOrDefault()))
-                        {
-                            var rawUrl = request.AttachmentUrls?.FirstOrDefault() ?? request.AttachmentNames?.FirstOrDefault();
-                            var safeDbUrl = rawUrl != null && rawUrl.Length > 950
-                                ? (request.AttachmentNames?.FirstOrDefault() ?? "image-attachment.png")
-                                : rawUrl;
-                            var safeDbName = request.AttachmentNames?.FirstOrDefault();
-                            if (safeDbName != null && safeDbName.Length > 950)
-                            {
-                                safeDbName = safeDbName[..950];
-                            }
-
-                            await TryInsertTicketAttachmentAsync(db, initMsg.TicketMessageId, safeDbUrl, safeDbName, cancellationToken);
-                        }
-
-                        await TryInsertTicketHistoryAsync(
-                            db,
-                            entity.TicketSupportId,
-                            head != null ? (int)head.EmployeeId : null,
-                            null,
-                            null,
-                            null,
-                            "Open",
-                            $"Khởi tạo phiếu hỗ trợ bởi {senderName} gửi tới {departmentDisplayName}.",
-                            cancellationToken);
-
-                        _logger.LogInformation("Đã lưu Ticket {TicketCode} cho phòng ban #{DeptId} ({DeptName}), Trưởng phòng nhận: {HeadName}.",
-                            ticketCode, resolvedDeptId, departmentDisplayName, head?.EmployeeDisplayName ?? "Chưa xác định");
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Lưu vào database thất bại, sử dụng backup store.");
+                        if (string.IsNullOrWhiteSpace(tenantName))
+                            tenantName = customer.CustomerDisplayName ?? senderName;
+                        if (string.IsNullOrWhiteSpace(tenantCode))
+                            tenantCode = customer.CustomerPersonalPhone ?? string.Empty;
                     }
                 }
-            }
 
-            var ticketId = persistedTicketId ?? state.NextTicketId++;
-            if (state.NextTicketId <= ticketId)
-            {
-                state.NextTicketId = ticketId + 1;
+                if (resolvedServiceId.HasValue && resolvedServiceId.Value > 0 && string.IsNullOrWhiteSpace(resolvedServiceName))
+                {
+                    var svc = await db.Services.AsNoTracking()
+                        .FirstOrDefaultAsync(s => s.ServiceId == resolvedServiceId.Value, cancellationToken);
+                    if (svc != null && !string.IsNullOrWhiteSpace(svc.ServiceName))
+                    {
+                        resolvedServiceName = svc.ServiceName;
+                    }
+                }
+                else if (!resolvedServiceId.HasValue && !string.IsNullOrWhiteSpace(resolvedServiceName))
+                {
+                    var svc = await db.Services.AsNoTracking()
+                        .FirstOrDefaultAsync(s => s.ServiceName == resolvedServiceName, cancellationToken);
+                    if (svc != null)
+                    {
+                        resolvedServiceId = svc.ServiceId;
+                    }
+                }
+
+                dept = await db.Departments.AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.DepartmentId == resolvedDeptId, cancellationToken);
+                if (dept != null && !string.IsNullOrWhiteSpace(dept.DepartmentName))
+                {
+                    departmentDisplayName = dept.DepartmentName;
+                }
+
+                // NGHIỆP VỤ: Tìm đúng TRƯỞNG PHÒNG của phòng ban mà khách hàng gửi yêu cầu (KHÔNG gửi cho sysadmin hay phòng ban khác)
+                head = await FindDepartmentHeadAsync(db, resolvedDeptId, cancellationToken);
+
+                // The ticket, who receives it, its first message, picture and history are saved together or not at all.
+                ticketId = await SaveTicketAsync(ticketCode, () => db.ExecuteInTransactionAsync(async () =>
+                {
+                    var now = DateTime.UtcNow;
+                    var entity = new TicketSupport
+                    {
+                        CustomerId = employeeId,
+                        TenantId = tenantId > 0 ? tenantId : 1,
+                        ProductId = request.ProductId,
+                        ServiceId = resolvedServiceId,
+                        DepartmentId = resolvedDeptId,
+                        TicketCode = ticketCode,
+                        TicketTitle = request.ResolvedSubject,
+                        TicketDescription = request.ResolvedDescription,
+                        TicketPriority = NormalizePriority(request.ResolvedPriority),
+                        TicketStatus = "Open",
+                        CreatedAt = now
+                    };
+                    db.TicketSupports.Add(entity);
+                    await db.SaveChangesAsync(CancellationToken.None);
+
+                    // Lưu vào TICKET_SUPPORT_EMPLOYEE với role = DEPARTMENT_HEAD (chỉ Trưởng phòng của phòng ban này)
+                    if (head != null)
+                    {
+                        db.TicketSupportEmployees.Add(new TicketSupportEmployee
+                        {
+                            TicketSupportId = entity.TicketSupportId,
+                            EmployeeId = head.EmployeeId,
+                            TicketSupportEmployeeAssignmentRole = "DEPARTMENT_HEAD",
+                            TicketSupportEmployeeAssignedAt = now
+                        });
+                    }
+
+                    var firstMessage = new TicketMessage
+                    {
+                        TicketSupportId = entity.TicketSupportId,
+                        TicketMessageSenderCustomerId = employeeId,
+                        TicketMessageContent = request.ResolvedDescription,
+                        TicketMessageType = "INITIAL",
+                        CreatedAt = now
+                    };
+                    db.TicketMessages.Add(firstMessage);
+                    AddHistory(db, entity.TicketSupportId, (int?)head?.EmployeeId, null, null, null, "Open",
+                        $"Khởi tạo phiếu hỗ trợ bởi {senderName} gửi tới {departmentDisplayName}.");
+                    await db.SaveChangesAsync(CancellationToken.None);
+
+                    AddAttachment(db, firstMessage.TicketMessageId, request.AttachmentUrls?.FirstOrDefault(), request.AttachmentNames?.FirstOrDefault());
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    return (int)entity.TicketSupportId;
+                }, CancellationToken.None));
+                _logger.LogInformation("Đã lưu Ticket {TicketCode} cho phòng ban #{DeptId} ({DeptName}), Trưởng phòng nhận: {HeadName}.",
+                    ticketCode, resolvedDeptId, departmentDisplayName, head?.EmployeeDisplayName ?? "Chưa xác định");
             }
 
             var ticket = new SupportTicketDto
@@ -695,7 +627,7 @@ public sealed class SupportTicketService : ISupportTicketService
             };
             state.AdminNotifications.Insert(0, notification);
 
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
             createdTicket = ticket;
         }
         finally
@@ -717,8 +649,8 @@ public sealed class SupportTicketService : ISupportTicketService
         var db = scope.ServiceProvider.GetService<MasterDbContext>();
         if (db == null) return [];
 
-        var deptMap = await LoadTicketDepartmentIdsAsync(db, [ticketId], cancellationToken);
-        int? deptId = deptMap.TryGetValue(ticketId, out var dbDeptId) ? dbDeptId : null;
+        var deptId = (int?)await db.TicketSupports.AsNoTracking()
+            .Where(t => t.TicketSupportId == ticketId).Select(t => t.DepartmentId).FirstOrDefaultAsync(cancellationToken);
         if (!deptId.HasValue)
         {
             var state = await EnsureStateLoadedAsync(cancellationToken);
@@ -962,8 +894,7 @@ public sealed class SupportTicketService : ISupportTicketService
                     };
                     db.TicketMessages.Add(msg);
 
-                    await db.SaveChangesAsync(cancellationToken);
-                    await TryInsertTicketHistoryAsync(
+                    AddHistory(
                         db,
                         ticketId,
                         currentEmployeeId,
@@ -971,8 +902,8 @@ public sealed class SupportTicketService : ISupportTicketService
                         currentEmployeeId,
                         oldStatus,
                         "In_Progress",
-                        historyNotes,
-                        cancellationToken);
+                        historyNotes);
+                    await SaveTicketAsync(db, ticketId);
                 }
             }
 
@@ -1103,7 +1034,7 @@ public sealed class SupportTicketService : ISupportTicketService
 
                 TellHeadAboutDirector(state, ticket, roleInfo.Role, targetStaffIds, $"Giám đốc đã phân công Ticket [{ticket.TicketCode}]",
                     $"Giám đốc {currentEmployeeName} giao cho {joinedNames}: {ticket.TicketSubject}", "director-assigned");
-                await SaveStateAsync(state, cancellationToken);
+                await SaveStateAsync(state, CancellationToken.None);
                 assignedTicket = ticket;
             }
         }
@@ -1163,7 +1094,7 @@ public sealed class SupportTicketService : ISupportTicketService
         CancellationToken cancellationToken = default)
     {
         var reason = (request.Reason ?? string.Empty).Trim();
-        if (reason.Length is < 5 or > 500) throw new ArgumentException("Nhập lý do chuyển phòng ban (5–500 ký tự).");
+        if (reason.Length is < 5 or > NoteLimits.MaxLength) throw new ArgumentException($"Nhập lý do chuyển phòng ban (5–{NoteLimits.MaxLength} ký tự).");
         if (!TicketDepartmentIds.Contains(request.DepartmentId)) throw new ArgumentException("Phòng ban này không xử lý yêu cầu hỗ trợ.");
 
         SupportTicketDto transferred;
@@ -1227,9 +1158,9 @@ public sealed class SupportTicketService : ISupportTicketService
                 TicketMessageType = "TRANSFER",
                 CreatedAt = now
             });
-            await db.SaveChangesAsync(cancellationToken);
-            await TryInsertTicketHistoryAsync(db, ticketId, currentEmployeeId, (int)newHead.EmployeeId, currentEmployeeId,
-                oldStatus, "Open", $"{currentEmployeeName}: {content}", cancellationToken);
+            AddHistory(db, ticketId, currentEmployeeId, (int)newHead.EmployeeId, currentEmployeeId,
+                oldStatus, "Open", $"{currentEmployeeName}: {content}");
+            await SaveTicketAsync(db, ticketId);
 
             var previousAssignees = ticket.Assignments
                 .Where(a => a.AssignmentRole == "ASSIGNEE" && a.UnassignedAt == null && a.EmployeeId != currentEmployeeId)
@@ -1292,7 +1223,7 @@ public sealed class SupportTicketService : ISupportTicketService
                 $"Bạn đã gửi tới {fromDepartment}, nhưng nội dung này do {toDepartment} phụ trách. Trưởng phòng {newHeadName} sẽ tiếp nhận, bạn không cần gửi lại. "
                 + $"Lần sau với nội dung tương tự, hãy chọn {toDepartment}.", "ticket-transferred");
 
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
             transferred = CloneTicket(ticket);
 
             AdminNotificationDto TransferNotification(int employeeId, int? departmentId, string departmentName, string actionKey, string title, string body) => new()
@@ -1410,8 +1341,7 @@ public sealed class SupportTicketService : ISupportTicketService
                     };
                     db.TicketMessages.Add(msg);
 
-                    await db.SaveChangesAsync(cancellationToken);
-                    await TryInsertTicketHistoryAsync(
+                    AddHistory(
                         db,
                         ticketId,
                         currentEmployeeId,
@@ -1421,8 +1351,8 @@ public sealed class SupportTicketService : ISupportTicketService
                         newStatus,
                         isUnresolved
                             ? $"Nhân viên {currentEmployeeName} báo cáo chưa xử lý được / đề xuất chuyển người: {request.Resolution.Trim()}"
-                            : $"Nhân viên {currentEmployeeName} gửi kết quả hoàn tất lên Trưởng phòng: {request.Resolution.Trim()}",
-                        cancellationToken);
+                            : $"Nhân viên {currentEmployeeName} gửi kết quả hoàn tất lên Trưởng phòng: {request.Resolution.Trim()}");
+                    await SaveTicketAsync(db, ticketId);
                 }
             }
 
@@ -1470,7 +1400,7 @@ public sealed class SupportTicketService : ISupportTicketService
                 CreatedAtUtc = DateTime.UtcNow
             });
 
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
 
             return CloneTicketWithViewer(ticket, roleInfo.Role, currentEmployeeId, roleInfo.DepartmentId);
         }
@@ -1550,8 +1480,7 @@ public sealed class SupportTicketService : ISupportTicketService
                     };
                     db.TicketMessages.Add(msg);
 
-                    await db.SaveChangesAsync(cancellationToken);
-                    await TryInsertTicketHistoryAsync(
+                    AddHistory(
                         db,
                         ticketId,
                         currentEmployeeId,
@@ -1559,8 +1488,8 @@ public sealed class SupportTicketService : ISupportTicketService
                         currentEmployeeId,
                         oldStatus,
                         targetStatus,
-                        $"{roleLabel} {currentEmployeeName} gửi kết quả cho khách hàng: {customerNotice}",
-                        cancellationToken);
+                        $"{roleLabel} {currentEmployeeName} gửi kết quả cho khách hàng: {customerNotice}");
+                    await SaveTicketAsync(db, ticketId);
                 }
             }
 
@@ -1651,7 +1580,7 @@ public sealed class SupportTicketService : ISupportTicketService
 
                 TellHeadAboutDirector(state, ticket, roleInfo.Role, ticket.AssignedEmployeeIds, $"Giám đốc đã gửi kết quả Ticket [{ticket.TicketCode}] cho khách",
                     $"Giám đốc {currentEmployeeName} đã {(request.CloseTicket ? "gửi kết quả và đóng phiếu" : "cập nhật kết quả")}: {ticket.TicketSubject}", "director-resolved");
-                await SaveStateAsync(state, cancellationToken);
+                await SaveStateAsync(state, CancellationToken.None);
                 resolvedTicket = ticket;
                 noticeToEmail = customerNotice;
             }
@@ -1669,307 +1598,6 @@ public sealed class SupportTicketService : ISupportTicketService
         return resolvedTicket is null ? null : CloneTicketWithViewer(resolvedTicket, roleForViewer, currentEmployeeId, deptForViewer);
     }
 
-    public async Task<SupportTicketMessageDto?> AddCustomerMessageAsync(
-        int ticketId,
-        int tenantId,
-        string tenantCode,
-        string tenantName,
-        int employeeId,
-        string senderName,
-        CustomerReplyTicketRequestDto request,
-        CancellationToken cancellationToken = default)
-    {
-        // employeeId ở luồng khách là CUSTOMER.customer_id của người gửi; không có khách thì không ghi thay cho khách 1.
-        if (employeeId <= 0) throw new ArgumentException("Thiếu khách hàng gửi tin nhắn.");
-        request.AttachmentUrls = UploadedImages.SupportImages([request.AttachmentUrl, .. request.AttachmentUrls ?? []]);
-        request.AttachmentUrl = null;
-        SupportTicketDto? updatedTicket = null;
-        SupportTicketMessageDto? createdMsg = null;
-
-        await StoreLock.WaitAsync(cancellationToken);
-        try
-        {
-            var state = await EnsureStateLoadedAsync(cancellationToken);
-            var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
-                ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
-            if (ticket is null || !BelongsToCustomerTenant(ticket, tenantId, tenantCode, employeeId)) return null;
-
-            if (string.Equals(NormalizeStatus(ticket.TicketStatus), "Resolved", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng. Bấm Mở lại yêu cầu nếu vấn đề chưa được giải quyết.");
-            }
-
-            var rawContent = (request.MessageContent ?? request.Content ?? string.Empty).Trim();
-            var attUrls = request.AttachmentUrls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
-            if (!string.IsNullOrWhiteSpace(request.AttachmentUrl) && !attUrls.Contains(request.AttachmentUrl))
-            {
-                attUrls.Insert(0, request.AttachmentUrl);
-            }
-            var attNames = request.AttachmentNames?.Where(n => !string.IsNullOrWhiteSpace(n)).ToList() ?? [];
-            if (!string.IsNullOrWhiteSpace(request.AttachmentName) && !attNames.Contains(request.AttachmentName))
-            {
-                attNames.Insert(0, request.AttachmentName);
-            }
-
-            var firstUrl = attUrls.FirstOrDefault();
-            var firstName = attNames.FirstOrDefault();
-
-            if (string.IsNullOrWhiteSpace(rawContent) && string.IsNullOrWhiteSpace(firstUrl))
-            {
-                return null;
-            }
-            var content = string.IsNullOrWhiteSpace(rawContent) ? "[Hình ảnh đính kèm]" : rawContent;
-
-            using (var scope = _scopeFactory.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetService<MasterDbContext>();
-                if (db != null)
-                {
-                    try
-                    {
-                        var entity = new TicketMessage
-                        {
-                            TicketSupportId = ticketId,
-                            TicketMessageSenderCustomerId = employeeId,
-                            TicketMessageContent = content,
-                            TicketMessageType = "CUSTOMER_REPLY",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        db.TicketMessages.Add(entity);
-                        await db.SaveChangesAsync(cancellationToken);
-
-                        if (!string.IsNullOrWhiteSpace(firstUrl) || !string.IsNullOrWhiteSpace(firstName))
-                        {
-                            var safeDbUrl = firstUrl != null && firstUrl.Length > 950
-                                ? (firstName ?? "image-attachment.png")
-                                : (firstUrl ?? firstName);
-                            var safeDbName = firstName != null && firstName.Length > 950
-                                ? firstName[..950]
-                                : firstName;
-
-                            await TryInsertTicketAttachmentAsync(db, entity.TicketMessageId, safeDbUrl, safeDbName, cancellationToken);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        // Tin nhắn vẫn được giữ trong kho ticket; chỉ bản ghi trong database bị thiếu.
-                        _logger.LogError(ex, "Không lưu được tin nhắn của khách hàng vào database cho ticket {TicketId}.", ticketId);
-                    }
-                }
-            }
-
-            var msg = new SupportTicketMessageDto
-            {
-                TicketMessageId = state.NextMessageId++,
-                TicketSupportId = ticketId,
-                SenderCustomerId = employeeId,
-                SenderName = senderName,
-                IsFromEmployee = false,
-                TicketMessageContent = content,
-                TicketMessageType = "CUSTOMER_REPLY",
-                TicketMessageAttachmentName = firstName,
-                TicketMessageAttachmentUrl = firstUrl,
-                AttachmentUrls = attUrls,
-                AttachmentNames = attNames,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            ticket.Messages.Add(msg);
-            ticket.UpdatedAt = DateTime.UtcNow;
-            state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
-            state.Tickets.Insert(0, ticket);
-
-            // Chỉ tạo thông báo tin nhắn khách hàng cho Trưởng phòng (vì chỉ Trưởng phòng mới nhắn tin với khách hàng)
-            var targetEmpId = ticket.DepartmentHeadEmployeeId ?? ticket.AssignedEmployeeId;
-            state.AdminNotifications.Insert(0, new AdminNotificationDto
-            {
-                NotificationId = state.NextNotificationId++,
-                SubjectType = "SupportTicket",
-                SubjectId = ticket.TicketSupportId,
-                TicketCode = ticket.TicketCode,
-                TenantName = ticket.TenantName,
-                TenantCode = ticket.TenantCode,
-                Title = $"[{ticket.Department}] Khách hàng nhắn tin {ticket.TicketCode}",
-                Body = $"{senderName}: {content}",
-                Priority = ticket.TicketPriority,
-                DepartmentId = ticket.DepartmentId,
-                Department = ticket.Department,
-                TargetEmployeeId = targetEmpId,
-                ActionKey = "customer-replied-ticket",
-                CreatedAtUtc = DateTime.UtcNow
-            });
-
-            await SaveStateAsync(state, cancellationToken);
-            updatedTicket = ticket;
-            createdMsg = msg;
-        }
-        finally
-        {
-            StoreLock.Release();
-        }
-
-        // Gửi mail chỉ áp dụng cho 3 trường hợp nghiệp vụ chính theo yêu cầu (Khách tạo ticket, Phân công nhân viên, Gửi kết quả xử lý)
-        return createdMsg;
-    }
-
-    public async Task<SupportTicketMessageDto?> AddStaffMessageAsync(
-        int ticketId,
-        int employeeId,
-        string employeeName,
-        string content,
-        bool isInternalNote = false,
-        string? attachmentUrl = null,
-        string? attachmentName = null,
-        CancellationToken cancellationToken = default)
-    {
-        attachmentUrl = UploadedImages.SupportImages([attachmentUrl]).FirstOrDefault();
-        SupportTicketDto? updatedTicket = null;
-        SupportTicketMessageDto? createdMsg = null;
-
-        await StoreLock.WaitAsync(cancellationToken);
-        try
-        {
-            var normalizedContent = (content ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(normalizedContent) && string.IsNullOrWhiteSpace(attachmentUrl))
-            {
-                return null;
-            }
-            if (string.IsNullOrWhiteSpace(normalizedContent))
-            {
-                normalizedContent = "[Hình ảnh đính kèm]";
-            }
-
-            var roleInfo = await ResolveEmployeeRoleInfoAsync(employeeId, cancellationToken);
-            // Chỉ Trưởng phòng (DEPARTMENT_HEAD) mới được nhắn tin trao đổi trực tiếp với khách hàng; Nhân viên được phân công (STAFF) và SYSADMIN không nhắn tin.
-            if (!IsHeadOrDirector(roleInfo.Role))
-            {
-                throw new ArgumentException("Chỉ Trưởng phòng mới được phép nhắn tin trao đổi với khách hàng.");
-            }
-
-            var state = await EnsureStateLoadedAsync(cancellationToken);
-            var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
-                ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
-            if (ticket is null) return null;
-
-            if (!CanEmployeeViewTicket(ticket, employeeId, roleInfo.Role, roleInfo.DepartmentId))
-            {
-                return null;
-            }
-
-            if (string.Equals(NormalizeStatus(ticket.TicketStatus), "Resolved", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng, không thể gửi thêm tin nhắn.");
-            }
-
-            using (var scope = _scopeFactory.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetService<MasterDbContext>();
-                if (db != null)
-                {
-                    try
-                    {
-                        var entity = new TicketMessage
-                        {
-                            TicketSupportId = ticketId,
-                            TicketMessageSenderEmployeeId = employeeId,
-                            TicketMessageContent = normalizedContent,
-                            TicketMessageType = isInternalNote ? "INTERNAL_NOTE" : "STAFF_REPLY",
-                            CreatedAt = DateTime.UtcNow
-                        };
-                        db.TicketMessages.Add(entity);
-                        await db.SaveChangesAsync(cancellationToken);
-
-                        if (!string.IsNullOrWhiteSpace(attachmentUrl) || !string.IsNullOrWhiteSpace(attachmentName))
-                        {
-                            var safeDbUrl = attachmentUrl != null && attachmentUrl.Length > 950
-                                ? (attachmentName ?? "image-attachment.png")
-                                : (attachmentUrl ?? attachmentName);
-                            var safeDbName = attachmentName != null && attachmentName.Length > 950
-                                ? attachmentName[..950]
-                                : attachmentName;
-
-                            await TryInsertTicketAttachmentAsync(db, entity.TicketMessageId, safeDbUrl, safeDbName, cancellationToken);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        // Tin nhắn vẫn được giữ trong kho ticket; chỉ bản ghi trong database bị thiếu.
-                        _logger.LogError(ex, "Không lưu được tin nhắn của nhân viên vào database cho ticket {TicketId}.", ticketId);
-                    }
-                }
-            }
-
-            var msg = new SupportTicketMessageDto
-            {
-                TicketMessageId = state.NextMessageId++,
-                TicketSupportId = ticketId,
-                SenderEmployeeId = employeeId,
-                SenderName = employeeName,
-                IsFromEmployee = true,
-                TicketMessageContent = normalizedContent,
-                TicketMessageType = isInternalNote ? "INTERNAL_NOTE" : "STAFF_REPLY",
-                TicketMessageAttachmentName = attachmentName,
-                TicketMessageAttachmentUrl = attachmentUrl,
-                AttachmentUrls = !string.IsNullOrWhiteSpace(attachmentUrl) ? [attachmentUrl] : [],
-                AttachmentNames = !string.IsNullOrWhiteSpace(attachmentName) ? [attachmentName] : [],
-                CreatedAt = DateTime.UtcNow
-            };
-
-            ticket.Messages.Add(msg);
-            ticket.UpdatedAt = DateTime.UtcNow;
-            state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
-            state.Tickets.Insert(0, ticket);
-
-            if (!isInternalNote)
-            {
-                AddCustomerNotification(
-                    state,
-                    ticket,
-                    $"Phản hồi mới cho yêu cầu [{ticket.TicketCode}]",
-                    $"{employeeName} ({ticket.Department}): {TruncatePreview(normalizedContent, 160)}",
-                    "admin-replied-ticket");
-            }
-
-            await SaveStateAsync(state, cancellationToken);
-            updatedTicket = ticket;
-            createdMsg = msg;
-        }
-        finally
-        {
-            StoreLock.Release();
-        }
-
-        // Gửi mail chỉ áp dụng khi Trưởng phòng gửi kết quả chính thức (HeadResolveAsync), không gửi mail ở chat nội bộ / trao đổi tin nhắn
-        return createdMsg;
-    }
-
-    public async Task<SupportTicketMessageDto?> AddAdminMessageAsync(
-        int ticketId,
-        int systemAdminId,
-        string adminFullName,
-        AdminReplyTicketRequestDto request,
-        CancellationToken cancellationToken = default)
-    {
-        request.AttachmentUrls = UploadedImages.SupportImages([request.AttachmentUrl, .. request.AttachmentUrls ?? []]);
-        request.AttachmentUrl = null;
-        var attUrl = !string.IsNullOrWhiteSpace(request.AttachmentUrl)
-            ? request.AttachmentUrl
-            : request.AttachmentUrls?.FirstOrDefault(u => !string.IsNullOrWhiteSpace(u));
-        var attName = !string.IsNullOrWhiteSpace(request.AttachmentName)
-            ? request.AttachmentName
-            : request.AttachmentNames?.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
-
-        return await AddStaffMessageAsync(
-            ticketId,
-            systemAdminId,
-            adminFullName,
-            request.MessageContent ?? string.Empty,
-            request.IsInternalNote ?? false,
-            attUrl,
-            attName,
-            cancellationToken);
-    }
-
     /// <summary>
     /// The customer is not satisfied with the result: a closed (Resolved) ticket of theirs goes back to work. It returns to its
     /// assignees (In_Progress) or to the department head (Open); the reason is kept as a customer message and the head is notified.
@@ -1978,7 +1606,7 @@ public sealed class SupportTicketService : ISupportTicketService
     {
         if (customerId <= 0) throw new ArgumentException("Thiếu khách hàng mở lại yêu cầu.");
         var why = (reason ?? string.Empty).Trim();
-        if (why.Length is < 5 or > 2000) throw new ArgumentException("Cho biết lý do mở lại yêu cầu (5–2000 ký tự).");
+        if (why.Length is < 5 or > NoteLimits.MaxLength) throw new ArgumentException($"Cho biết lý do mở lại yêu cầu (5–{NoteLimits.MaxLength} ký tự).");
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
@@ -2012,8 +1640,8 @@ public sealed class SupportTicketService : ISupportTicketService
                         TicketMessageType = "CUSTOMER_REPLY",
                         CreatedAt = now
                     });
-                    await db.SaveChangesAsync(cancellationToken);
-                    await TryInsertTicketHistoryAsync(db, ticketId, null, null, null, oldStatus, newStatus, content, cancellationToken);
+                    AddHistory(db, ticketId, null, null, null, oldStatus, newStatus, content);
+                    await SaveTicketAsync(db, ticketId);
                 }
             }
 
@@ -2035,7 +1663,7 @@ public sealed class SupportTicketService : ISupportTicketService
                 Body = $"{customerName}: {TruncatePreview(why, 160)}", Priority = ticket.TicketPriority, DepartmentId = ticket.DepartmentId, Department = ticket.Department,
                 TargetEmployeeId = ticket.DepartmentHeadEmployeeId ?? ticket.AssignedEmployeeId, ActionKey = "customer-reopened-ticket", CreatedAtUtc = now
             });
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
             return CloneTicketWithViewer(ticket, "CUSTOMER", customerId, null);
         }
         finally
@@ -2102,8 +1730,7 @@ public sealed class SupportTicketService : ISupportTicketService
                         }
                         entity.UpdatedAt = DateTime.UtcNow;
 
-                        await db.SaveChangesAsync(cancellationToken);
-                        await TryInsertTicketHistoryAsync(
+                        AddHistory(
                             db,
                             ticketId,
                             null,
@@ -2111,8 +1738,8 @@ public sealed class SupportTicketService : ISupportTicketService
                             systemAdminId > 0 ? systemAdminId : null,
                             oldStatus,
                             normalizedStatus,
-                            request.Resolution,
-                            cancellationToken);
+                            request.Resolution);
+                        await SaveTicketAsync(db, ticketId);
                     }
                 }
             }
@@ -2143,7 +1770,7 @@ public sealed class SupportTicketService : ISupportTicketService
             }
             ticket.UpdatedAt = DateTime.UtcNow;
 
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
             updatedTicket = ticket;
         }
         finally
@@ -2195,27 +1822,6 @@ public sealed class SupportTicketService : ISupportTicketService
         }
     }
 
-    public async Task<int> GetAdminUnreadNotificationCountAsync(int currentEmployeeId, CancellationToken cancellationToken = default)
-    {
-        await StoreLock.WaitAsync(cancellationToken);
-        try
-        {
-            var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
-            if (roleInfo.Role == "SYSADMIN")
-            {
-                return 0;
-            }
-
-            var state = await EnsureStateLoadedAsync(cancellationToken);
-            var scopedList = FilterNotificationsForEmployee(state.AdminNotifications, state.Tickets, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId);
-            return scopedList.Count(n => n.ReadAtUtc == null);
-        }
-        finally
-        {
-            StoreLock.Release();
-        }
-    }
-
     public async Task<bool> MarkAdminNotificationReadAsync(int currentEmployeeId, int notificationId, CancellationToken cancellationToken = default)
     {
         await StoreLock.WaitAsync(cancellationToken);
@@ -2230,7 +1836,7 @@ public sealed class SupportTicketService : ISupportTicketService
             if (notif is null) return false;
 
             notif.ReadAtUtc = DateTime.UtcNow;
-            await SaveStateAsync(state, cancellationToken);
+            await SaveStateAsync(state, CancellationToken.None);
             return true;
         }
         finally
@@ -2257,7 +1863,7 @@ public sealed class SupportTicketService : ISupportTicketService
             }
             if (count > 0)
             {
-                await SaveStateAsync(state, cancellationToken);
+                await SaveStateAsync(state, CancellationToken.None);
             }
             return count;
         }
@@ -2331,7 +1937,7 @@ public sealed class SupportTicketService : ISupportTicketService
             if (notif.ReadAtUtc is null)
             {
                 notif.ReadAtUtc = DateTime.UtcNow;
-                await SaveStateAsync(state, cancellationToken);
+                await SaveStateAsync(state, CancellationToken.None);
             }
             return true;
         }
@@ -2356,7 +1962,7 @@ public sealed class SupportTicketService : ISupportTicketService
             }
             if (count > 0)
             {
-                await SaveStateAsync(state, cancellationToken);
+                await SaveStateAsync(state, CancellationToken.None);
             }
             return count;
         }
@@ -2398,44 +2004,20 @@ public sealed class SupportTicketService : ISupportTicketService
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength] + "…";
     }
 
+    /// <summary>What an employee may do with tickets. A database error is not caught: a guessed role would hide tickets or refuse their own.</summary>
     public async Task<(string Role, int? DepartmentId, string? DepartmentName)> ResolveEmployeeRoleInfoAsync(
         int employeeId,
         CancellationToken ct = default)
     {
-        if (employeeId <= 0)
-        {
-            return ("SYSADMIN", null, null);
-        }
+        if (employeeId <= 0) return ("SYSADMIN", null, null);
 
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetService<MasterDbContext>();
-            if (db == null)
-            {
-                return ("SYSADMIN", null, null);
-            }
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+        var emp = await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeId == employeeId, ct);
+        if (emp == null) return ("SYSADMIN", null, null);
 
-
-            var emp = await db.Employees
-                .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.EmployeeId == employeeId, ct);
-
-            if (emp == null)
-            {
-                return ("SYSADMIN", null, null);
-            }
-
-            var empDeptMap = await LoadEmployeeDepartmentMapAsync(db, ct);
-            var (role, deptId) = ClassifyEmployee(emp, empDeptMap);
-            var deptName = deptId.HasValue ? GetDepartmentDisplayName(deptId.Value, null) : null;
-            return (role, deptId, deptName);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Không thể xác định vai trò nhân viên {EmpId}", employeeId);
-            return ("SYSADMIN", null, null);
-        }
+        var (role, deptId) = ClassifyEmployee(emp, await LoadEmployeeDepartmentMapAsync(db, ct));
+        return (role, deptId, deptId.HasValue ? GetDepartmentDisplayName(deptId.Value, null) : null);
     }
 
     // ---------- Role & Department Scoping Helpers ----------
@@ -2639,170 +2221,82 @@ public sealed class SupportTicketService : ISupportTicketService
         }
     }
 
-    private sealed record TicketAttachmentRow(long TicketMessageId, string? FileName1, string? FileName2);
+    /// <summary>
+    /// Saves one ticket action in one go. EF retries a dropped connection by itself; when it still fails nothing is kept and the user is
+    /// told to try again. The save is not cancelled with the request: the store file must follow what the database has.
+    /// </summary>
+    private Task SaveTicketAsync(MasterDbContext db, object ticket) =>
+        SaveTicketAsync(ticket, () => db.SaveChangesAsync(CancellationToken.None));
 
-    private static async Task WithConnectionAsync(MasterDbContext db, Func<System.Data.Common.DbConnection, Task> action, CancellationToken ct)
+    private async Task<int> SaveTicketAsync(object ticket, Func<Task<int>> save)
     {
-        var conn = db.Database.GetDbConnection();
-        var shouldClose = conn.State != System.Data.ConnectionState.Open;
-        if (shouldClose) await conn.OpenAsync(ct);
         try
         {
-            await action(conn);
+            return await save();
         }
-        finally
+        catch (Exception ex)
         {
-            if (shouldClose) await conn.CloseAsync();
+            _logger.LogError(ex, "Không lưu được ticket {Ticket} vào database; thao tác bị hủy.", ticket);
+            throw new InternalAppException(503, "Chưa lưu được yêu cầu hỗ trợ. Vui lòng thử lại sau ít phút.");
         }
     }
 
-    private static void AddParam(System.Data.Common.DbCommand cmd, string name, object? value)
+    private static void AddHistory(MasterDbContext db, long ticketId, int? employeeStart, int? employeeFinished, int? changedByUserId,
+        string? oldStatus, string? newStatus, string? notes) =>
+        db.TicketHistories.Add(new TicketHistory
+        {
+            TicketSupportId = ticketId,
+            EmployeeIdStart = employeeStart,
+            EmployeeIdFinished = employeeFinished,
+            ChangedByUserId = changedByUserId,
+            OldStatus = oldStatus,
+            NewStatus = newStatus,
+            // The whole text is in the ticket message; the history column is short.
+            Notes = notes is null ? null : TruncatePreview(notes, NoteLimits.MaxLength - 1),
+            ChangedAt = DateTime.UtcNow
+        });
+
+    /// <summary>The first picture of a message. An image sent as data is too long for the column: its name is kept, its bytes stay in the store file.</summary>
+    private static void AddAttachment(MasterDbContext db, long messageId, string? url, string? name)
     {
-        var p = cmd.CreateParameter();
-        p.ParameterName = name;
-        p.Value = value ?? DBNull.Value;
-        cmd.Parameters.Add(p);
+        const int longest = 950;
+        if (string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(name)) return;
+        if (name?.Length > longest) name = name[..longest];
+        db.TicketAttachments.Add(new TicketAttachment
+        {
+            TicketMessageId = messageId,
+            FileName1 = url is null || url.Length > longest ? name ?? "image-attachment.png" : url,
+            FileName2 = name,
+            MimeType = "image/png",
+            UploadedAt = DateTime.UtcNow
+        });
     }
 
-    /// <summary>Phòng ban và trưởng phòng lấy từ dữ liệu: EMPLOYEE_DEPARTMENT + DEPARTMENT.department_manager_employee_id.</summary>
-    private async Task<Dictionary<int, (int DepartmentId, bool IsHead)>> LoadEmployeeDepartmentMapAsync(MasterDbContext db, CancellationToken ct)
+    private static async Task<Dictionary<int, (int DepartmentId, bool IsHead)>> LoadEmployeeDepartmentMapAsync(MasterDbContext db, CancellationToken ct)
     {
+        var rows = await db.EmployeeDepartments.AsNoTracking()
+            .Join(db.Departments.AsNoTracking(), ed => ed.DepartmentId, d => d.DepartmentId,
+                (ed, d) => new { ed.EmployeeId, ed.DepartmentId, IsHead = d.DepartmentManagerEmployeeId == ed.EmployeeId })
+            .ToListAsync(ct);
         var map = new Dictionary<int, (int DepartmentId, bool IsHead)>();
-        try
-        {
-            var rows = await db.EmployeeDepartments.AsNoTracking()
-                .Join(db.Departments.AsNoTracking(), ed => ed.DepartmentId, d => d.DepartmentId,
-                    (ed, d) => new { ed.EmployeeId, ed.DepartmentId, IsHead = d.DepartmentManagerEmployeeId == ed.EmployeeId })
-                .ToListAsync(ct);
-            foreach (var row in rows)
-            {
-                map[(int)row.EmployeeId] = ((int)row.DepartmentId, row.IsHead);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Không đọc được phòng ban: nhân viên được coi là chưa xếp phòng (ClassifyEmployee).
-            _logger.LogError(ex, "Không đọc được phòng ban của nhân viên khi xử lý ticket.");
-        }
+        foreach (var row in rows) map[(int)row.EmployeeId] = ((int)row.DepartmentId, row.IsHead);
         return map;
     }
 
-    private async Task TryUpdateTicketDepartmentIdAsync(MasterDbContext db, long ticketId, int departmentId, CancellationToken ct)
+    /// <summary>A ticket is still worth showing without its picture, and the store file usually has it: only here a read error is not passed on.</summary>
+    private async Task<List<TicketAttachment>> LoadTicketAttachmentsAsync(MasterDbContext db, IReadOnlyList<long> ticketIds, CancellationToken ct)
     {
         try
         {
-            await WithConnectionAsync(db, async conn =>
-            {
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = "IF COL_LENGTH('dbo.TICKET_SUPPORT', 'department_id') IS NOT NULL UPDATE [TICKET_SUPPORT] SET [department_id] = @deptId WHERE [ticket_support_id] = @id";
-                AddParam(cmd, "@deptId", departmentId);
-                AddParam(cmd, "@id", ticketId);
-                await cmd.ExecuteNonQueryAsync(ct);
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Không lưu được phòng ban {DepartmentId} cho ticket {TicketId}.", departmentId, ticketId);
-        }
-    }
-
-    private async Task<Dictionary<long, int>> LoadTicketDepartmentIdsAsync(MasterDbContext db, IReadOnlyList<long> ticketIds, CancellationToken ct)
-    {
-        var map = new Dictionary<long, int>();
-        if (ticketIds.Count == 0) return map;
-        try
-        {
-            var rows = await db.TicketSupports.AsNoTracking()
-                .Where(t => ticketIds.Contains(t.TicketSupportId) && t.DepartmentId != null)
-                .Select(t => new { t.TicketSupportId, DepartmentId = t.DepartmentId!.Value })
+            return await db.TicketAttachments.AsNoTracking()
+                .Where(a => db.TicketMessages.Any(m => m.TicketMessageId == a.TicketMessageId && m.TicketSupportId != null && ticketIds.Contains(m.TicketSupportId.Value)))
+                .OrderBy(a => a.TicketAttachmentId)
                 .ToListAsync(ct);
-            foreach (var row in rows) map[row.TicketSupportId] = (int)row.DepartmentId;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Không đọc được phòng ban của {Count} ticket.", ticketIds.Count);
-        }
-        return map;
-    }
-
-    private async Task TryInsertTicketAttachmentAsync(MasterDbContext db, long messageId, string? fileName1, string? fileName2, CancellationToken ct)
-    {
-        try
-        {
-            await WithConnectionAsync(db, async conn =>
-            {
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = "IF OBJECT_ID('dbo.TICKET_ATTACHMENTS', 'U') IS NOT NULL INSERT INTO [TICKET_ATTACHMENTS] ([ticket_message_id],[file_name_1],[file_name_2],[mime_type],[uploaded_at]) VALUES (@msgId,@f1,@f2,'image/png',SYSUTCDATETIME())";
-                AddParam(cmd, "@msgId", messageId);
-                AddParam(cmd, "@f1", fileName1);
-                AddParam(cmd, "@f2", fileName2);
-                await cmd.ExecuteNonQueryAsync(ct);
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Không lưu được tệp đính kèm của tin nhắn ticket {MessageId}.", messageId);
-        }
-    }
-
-    private async Task<List<TicketAttachmentRow>> LoadTicketAttachmentsAsync(MasterDbContext db, IReadOnlyList<long> messageIds, CancellationToken ct)
-    {
-        var list = new List<TicketAttachmentRow>();
-        if (messageIds.Count == 0) return list;
-        try
-        {
-            await WithConnectionAsync(db, async conn =>
-            {
-                using var cmd = conn.CreateCommand();
-                var idList = string.Join(",", messageIds);
-                cmd.CommandText = $"IF OBJECT_ID('dbo.TICKET_ATTACHMENTS', 'U') IS NOT NULL SELECT [ticket_message_id], [file_name_1], [file_name_2] FROM [TICKET_ATTACHMENTS] WHERE [ticket_message_id] IN ({idList})";
-                using var reader = await cmd.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                {
-                    list.Add(new TicketAttachmentRow(
-                        reader.GetInt64(0),
-                        reader.IsDBNull(1) ? null : reader.GetString(1),
-                        reader.IsDBNull(2) ? null : reader.GetString(2)));
-                }
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Không đọc được tệp đính kèm của {Count} tin nhắn ticket.", messageIds.Count);
-        }
-        return list;
-    }
-
-    private async Task TryInsertTicketHistoryAsync(
-        MasterDbContext db,
-        long ticketId,
-        int? employeeStart,
-        int? employeeFinished,
-        int? changedByUserId,
-        string? oldStatus,
-        string? newStatus,
-        string? notes,
-        CancellationToken ct)
-    {
-        try
-        {
-            await WithConnectionAsync(db, async conn =>
-            {
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = "IF OBJECT_ID('dbo.TICKET_HISTORY', 'U') IS NOT NULL INSERT INTO [TICKET_HISTORY] ([ticket_support_id],[employee_id_start],[employee_id_finished],[changed_by_user_id],[old_status],[new_status],[notes],[changed_at]) VALUES (@tid,@s,@f,@u,@old,@new,@notes,SYSUTCDATETIME())";
-                AddParam(cmd, "@tid", ticketId);
-                AddParam(cmd, "@s", employeeStart);
-                AddParam(cmd, "@f", employeeFinished);
-                AddParam(cmd, "@u", changedByUserId);
-                AddParam(cmd, "@old", oldStatus);
-                AddParam(cmd, "@new", newStatus);
-                AddParam(cmd, "@notes", notes);
-                await cmd.ExecuteNonQueryAsync(ct);
-            }, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Không ghi được lịch sử ticket {TicketId} ({OldStatus} -> {NewStatus}).", ticketId, oldStatus, newStatus);
+            _logger.LogError(ex, "Không đọc được tệp đính kèm của {Count} ticket; ticket vẫn hiện với ảnh trong kho lưu.", ticketIds.Count);
+            return [];
         }
     }
 
@@ -2830,7 +2324,7 @@ public sealed class SupportTicketService : ISupportTicketService
         return (isHead ? "DEPARTMENT_HEAD" : "STAFF", membership.DepartmentId);
     }
 
-    private async Task<Employee?> FindDepartmentHeadAsync(MasterDbContext db, int departmentId, CancellationToken ct)
+    private static async Task<Employee?> FindDepartmentHeadAsync(MasterDbContext db, int departmentId, CancellationToken ct)
     {
         var dept = await db.Departments.AsNoTracking()
             .FirstOrDefaultAsync(d => d.DepartmentId == departmentId, ct);
@@ -2892,53 +2386,27 @@ public sealed class SupportTicketService : ISupportTicketService
 
     // ---------- Helper methods & Db loaders ----------
 
+    // A database error here reaches the user as "try again": an empty or old list would look like the ticket is gone.
     private async Task<List<SupportTicketDto>> LoadTicketsFromDbAsync(CancellationToken ct, int? limit = 100)
     {
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetService<MasterDbContext>();
-            if (db == null) return [];
-
-            var newest = db.TicketSupports
-                .AsNoTracking()
-                .Where(t => t.TicketStatus != DeletedStatus)
-                .OrderByDescending(t => t.CreatedAt);
-            var ticketEntities = await (limit is { } count ? newest.Take(count) : newest).ToListAsync(ct);
-
-            return ticketEntities.Count == 0
-                ? []
-                : await HydrateTicketDtosAsync(db, ticketEntities, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Không thể đọc tickets từ MasterDbContext, sử dụng file cache.");
-            return [];
-        }
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+        var newest = db.TicketSupports
+            .AsNoTracking()
+            .Where(t => t.TicketStatus != DeletedStatus)
+            .OrderByDescending(t => t.CreatedAt);
+        var tickets = await (limit is { } count ? newest.Take(count) : newest).ToListAsync(ct);
+        return tickets.Count == 0 ? [] : await HydrateTicketDtosAsync(db, tickets, ct);
     }
 
     private async Task<SupportTicketDto?> LoadSingleTicketFromDbAsync(int ticketId, CancellationToken ct)
     {
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetService<MasterDbContext>();
-            if (db == null) return null;
-
-            var entity = await db.TicketSupports
-                .AsNoTracking()
-                .FirstOrDefaultAsync(t => t.TicketSupportId == ticketId && t.TicketStatus != DeletedStatus, ct);
-
-            if (entity == null) return null;
-
-            var list = await HydrateTicketDtosAsync(db, [entity], ct);
-            return list.FirstOrDefault();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Không thể đọc ticket {Id} từ MasterDbContext.", ticketId);
-            return null;
-        }
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
+        var ticket = await db.TicketSupports
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.TicketSupportId == ticketId && t.TicketStatus != DeletedStatus, ct);
+        return ticket == null ? null : (await HydrateTicketDtosAsync(db, [ticket], ct)).FirstOrDefault();
     }
 
     private async Task<List<SupportTicketDto>> HydrateTicketDtosAsync(
@@ -2947,15 +2415,13 @@ public sealed class SupportTicketService : ISupportTicketService
         CancellationToken ct)
     {
         var ticketIds = ticketEntities.Select(t => t.TicketSupportId).ToList();
-        var deptIdMap = await LoadTicketDepartmentIdsAsync(db, ticketIds, ct);
 
         var messages = await db.TicketMessages
             .AsNoTracking()
             .Where(m => m.TicketSupportId.HasValue && ticketIds.Contains(m.TicketSupportId.Value))
             .ToListAsync(ct);
 
-        var messageIds = messages.Select(m => m.TicketMessageId).ToList();
-        var attachments = await LoadTicketAttachmentsAsync(db, messageIds, ct);
+        var attachments = await LoadTicketAttachmentsAsync(db, ticketIds, ct);
 
         var assignments = await db.TicketSupportEmployees
             .AsNoTracking()
@@ -2970,7 +2436,7 @@ public sealed class SupportTicketService : ISupportTicketService
 
         return ticketEntities.Select(e =>
         {
-            int? resolvedDeptId = deptIdMap.TryGetValue(e.TicketSupportId, out var dId) ? dId : null;
+            var resolvedDeptId = (int?)e.DepartmentId;
             var ticketAssignments = assignments.Where(a => a.TicketSupportId == e.TicketSupportId).ToList();
             if (!resolvedDeptId.HasValue)
             {
@@ -3000,7 +2466,7 @@ public sealed class SupportTicketService : ISupportTicketService
         TicketSupport e,
         int? departmentId,
         IReadOnlyList<TicketMessage> messages,
-        IReadOnlyList<TicketAttachmentRow> attachments,
+        IReadOnlyList<TicketAttachment> attachments,
         IReadOnlyList<TicketSupportEmployee> assignments,
         Dictionary<long, string> departments,
         Dictionary<long, Employee> employees,
@@ -3051,7 +2517,8 @@ public sealed class SupportTicketService : ISupportTicketService
             .ToList();
 
         var attachmentDict = attachments
-            .GroupBy(a => a.TicketMessageId)
+            .Where(a => a.TicketMessageId.HasValue)
+            .GroupBy(a => a.TicketMessageId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
 
         return new SupportTicketDto
@@ -3340,11 +2807,14 @@ public sealed class SupportTicketService : ISupportTicketService
         try
         {
             var json = JsonSerializer.Serialize(state, JsonOptions);
-            await File.WriteAllTextAsync(_storeFilePath, json, cancellationToken);
+            // Written beside and swapped in: a stop halfway must not break the only copy of the customers' images.
+            var written = _storeFilePath + ".tmp";
+            await File.WriteAllTextAsync(written, json, cancellationToken);
+            File.Move(written, _storeFilePath, overwrite: true);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Không thể ghi file lưu trữ SupportTicket.");
+            _logger.LogError(ex, "Không thể ghi file lưu trữ SupportTicket.");
         }
     }
 

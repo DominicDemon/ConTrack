@@ -38,6 +38,7 @@ import {
   type ScannedJobDetail,
 } from "@/services/scans/scanned-contracts";
 import s from "@/components/internal/workspace.module.css";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 const POLL_MS = 2000;
 
@@ -396,7 +397,7 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
           </div>
           <div className="space-y-2">
             <Label htmlFor={ids.description}>Ghi chú</Label>
-            <Textarea id={ids.description} value={form.description} onChange={(e) => set("description", e.target.value)} rows={3} disabled={submitting} />
+            <Textarea id={ids.description} value={form.description} onChange={(e) => set("description", e.target.value)} rows={3} maxLength={MAX_NOTE_LENGTH} disabled={submitting} />
           </div>
           <Button type="submit" disabled={submitting}>
             {submitting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}

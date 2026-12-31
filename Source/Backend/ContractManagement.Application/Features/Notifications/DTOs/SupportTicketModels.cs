@@ -201,27 +201,6 @@ public sealed class HeadResolveTicketRequestDto
     public bool CloseTicket { get; set; } = true;
 }
 
-public sealed class CustomerReplyTicketRequestDto
-{
-    public string? Content { get; set; }
-    public string? MessageContent { get; set; }
-    public string? AttachmentName { get; set; }
-    public string? AttachmentUrl { get; set; }
-    public List<string>? AttachmentNames { get; set; }
-    public List<string>? AttachmentUrls { get; set; }
-    public string? AttachmentType { get; set; }
-}
-
-public sealed class AdminReplyTicketRequestDto
-{
-    public string? MessageContent { get; set; }
-    public bool? IsInternalNote { get; set; }
-    public string? AttachmentName { get; set; }
-    public string? AttachmentUrl { get; set; }
-    public List<string>? AttachmentNames { get; set; }
-    public List<string>? AttachmentUrls { get; set; }
-}
-
 public sealed class UpdateTicketStatusRequestDto
 {
     public string Status { get; set; } = "Open";

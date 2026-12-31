@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ticketApi, type TicketDto, type TicketTransferTargetDto } from "@/services/internal-ticket-api";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 /** The department head passes on a ticket the customer sent to the wrong department. */
 export default function TicketTransfer({ ticket, staysVisible, onTransferred }: { ticket: TicketDto; /** Ban Giám Đốc still sees it afterwards. */ staysVisible?: boolean; onTransferred: () => void }) {
@@ -92,7 +93,7 @@ export default function TicketTransfer({ ticket, staysVisible, onTransferred }: 
             </div>
             <div className="space-y-2">
               <Label htmlFor="transfer-reason">Lý do chuyển * (khách hàng sẽ đọc được)</Label>
-              <Textarea id="transfer-reason" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={500}
+              <Textarea id="transfer-reason" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={MAX_NOTE_LENGTH}
                 placeholder="Lý do chuyển yêu cầu" className="min-h-24" />
             </div>
           </div>

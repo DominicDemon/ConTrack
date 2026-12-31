@@ -85,7 +85,7 @@ public partial class MasterDbContext
             entity.Property(e => e.CustomerId).HasColumnName("customer_id");
             entity.Property(e => e.FileStorageFileid).HasColumnName("file_storage_fileid");
             entity.Property(e => e.CustomerVaultFileTitle).HasMaxLength(300).HasColumnName("customer_vault_file_title");
-            entity.Property(e => e.CustomerVaultFileNote).HasMaxLength(1000).HasColumnName("customer_vault_file_note");
+            entity.Property(e => e.CustomerVaultFileNote).HasMaxLength(NoteLimits.MaxLength).HasColumnName("customer_vault_file_note");
             entity.Property(e => e.CustomerVaultFileOcrStatus).HasMaxLength(20).IsUnicode(false).HasDefaultValue("QUEUED").HasColumnName("customer_vault_file_ocr_status");
             entity.Property(e => e.CustomerVaultFilePageCount).HasColumnName("customer_vault_file_page_count");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())").HasColumnName("created_at");
@@ -158,7 +158,7 @@ public partial class MasterDbContext
                 .IsUnicode(false)
                 .HasColumnName("contract_code");
             entity.Property(e => e.ContractDescription)
-                .HasMaxLength(2000)
+                .HasMaxLength(NoteLimits.MaxLength)
                 .HasColumnName("contract_description");
             entity.Property(e => e.ContractName)
                 .HasMaxLength(500)

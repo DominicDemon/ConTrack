@@ -16,6 +16,7 @@ import { useInternalUser } from "./internal-shell";
 import { DateTimeInput } from "@/components/ui/custom/date-time-input";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 type Confirm = { title: string; description: string; action: string; note?: { label: string; required?: boolean; max: number }; expiry?: boolean; run: (note: string, linkExpiresAt: string) => Promise<unknown> };
 /** Old versions keep "Duyệt nội bộ" with a stored UTC time as their note: shown as a normal time. */
@@ -136,16 +137,16 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
     description: prospect
       ? `Gửi phiên bản ${record.versionNo} cho khách tiềm năng ${record.customerName} (${record.customerPhoneMasked}). Phiên bản sẽ bị khóa; khách không cần tài khoản: nhận email có link, nhập số điện thoại và mã OTP gửi qua email rồi xem, góp ý và ký ngay trên link.`
       : `Gửi phiên bản ${record.versionNo} cho ${record.customerName} (${record.customerPhoneMasked}). Phiên bản sẽ bị khóa; khách đã có tài khoản nên nhận email mời đăng nhập Cổng khách hàng để xem và phản hồi.`,
-    note: { label: "Lời nhắn cho khách (tùy chọn)", max: 1000 }, expiry: prospect,
+    note: { label: "Lời nhắn cho khách (tùy chọn)", max: MAX_NOTE_LENGTH }, expiry: prospect,
     run: (n, linkExpiresAt) => internalApi<ReviewSummary>(`/contract-drafts/${record.id}/send-review`, "POST", { message: n || null, rowVersion: record.rowVersion, versionRowVersion: record.versionRowVersion, contentConfirmed: true, linkExpiresAt: linkExpiresAt || null }).then(mailed) });
   const resendLink = () => latest && ask({ title: "Gửi lại link", action: "Gửi lại link", description: "Gửi link mới qua email cho khách. Link cũ sẽ không dùng được nữa.", expiry: true,
     run: (_, linkExpiresAt) => internalApi<ReviewSummary>(`/contract-reviews/${latest.id}/resend-link`, "POST", { linkExpiresAt, rowVersion: latest.rowVersion }).then(mailed) });
   const newVersion = () => ask({ title: "Tạo phiên bản mới", action: "Tạo phiên bản", description: `Tạo phiên bản ${Number(record.versionNo) + 1} từ nội dung hiện tại. Phiên bản ${record.versionNo} vẫn được giữ trong lịch sử.`,
-    note: { label: "Ghi chú thay đổi (tùy chọn)", max: 1000 },
+    note: { label: "Ghi chú thay đổi (tùy chọn)", max: MAX_NOTE_LENGTH },
     run: n => internalApi(`/contract-drafts/${record.id}/versions`, "POST", { rowVersion: record.rowVersion, changeNote: n || null }) });
   const followup = (decision: "NEGOTIATE" | "CLOSE") => latest && ask({ title: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng hồ sơ", action: decision === "NEGOTIATE" ? "Thương lượng tiếp" : "Đóng hồ sơ",
     description: decision === "NEGOTIATE" ? "Hồ sơ quay lại trạng thái thương lượng; bạn tạo phiên bản mới để sửa và gửi lại." : "Hồ sơ sẽ bị đóng và không thể gửi lại.",
-    note: { label: "Ghi chú (tùy chọn)", max: 2000 },
+    note: { label: "Ghi chú (tùy chọn)", max: MAX_NOTE_LENGTH },
     run: n => internalApi(`/contract-reviews/${latest.id}/followup`, "POST", { decision, note: n || null, rowVersion: latest.rowVersion }) });
 
   const decideApproval = (approve: boolean) => ask({
@@ -155,8 +156,8 @@ export default function ReviewPanel({ record, dirty, onChanged, beforeReview }: 
       ? `Xác nhận đã kiểm tra bản khách đồng ý của hợp đồng ${record.code}, phiên bản ${record.versionNo}. Hồ sơ chuyển sang chờ Sếp ký.`
       : "Ghi rõ lý do để lưu vào nhật ký hồ sơ.",
     note: approve
-      ? { label: "Ghi chú kiểm tra (tùy chọn)", max: 2000 }
-      : { label: "Lý do từ chối (bắt buộc)", required: true, max: 2000 },
+      ? { label: "Ghi chú kiểm tra (tùy chọn)", max: MAX_NOTE_LENGTH }
+      : { label: "Lý do từ chối (bắt buộc)", required: true, max: MAX_NOTE_LENGTH },
     run: comment => internalApi(`/contract-drafts/${record.id}/internal-approval`, "POST", { approve, comment: comment || null }),
   });
   async function ensureSigning() {

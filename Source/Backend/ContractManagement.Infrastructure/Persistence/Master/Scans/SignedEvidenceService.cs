@@ -1001,7 +1001,7 @@ public sealed class SignedEvidenceService(
             NotificationSubjecttype = DocumentEntity,
             NotificationSubjectid = contract.DocumentId,
             NotificationTitle = title.Length > 600 ? title[..600] : title,
-            NotificationBody = body.Length > 2000 ? body[..2000] : body,
+            NotificationBody = body.Length > 1000 ? body[..1000] : body,
             EmployeeId = currentEmployee.EmployeeId,
             NotificationCreatedatutc = now,
         };

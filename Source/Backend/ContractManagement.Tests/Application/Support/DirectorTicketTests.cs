@@ -4,6 +4,7 @@ using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
 using ContractManagement.Infrastructure.Persistence.Master;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,7 +29,7 @@ public sealed class DirectorTicketTests : IDisposable
     public DirectorTicketTests()
     {
         var name = Guid.NewGuid().ToString();
-        _services = new ServiceCollection().AddDbContext<MasterDbContext>(o => o.UseInMemoryDatabase(name)).BuildServiceProvider();
+        _services = new ServiceCollection().AddDbContext<MasterDbContext>(o => o.UseInMemoryDatabase(name).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))).BuildServiceProvider();
         using var db = Db();
         db.Departments.AddRange(Department(1, "Ban Giám Đốc", Director), Department(2, "Phòng Kỹ thuật", TechHead), Department(5, "Phòng Hành chính", AdminHead));
         foreach (var (id, department) in new[] { (Director, 1), (TechHead, 2), (TechStaff, 2), (AdminHead, 5) })

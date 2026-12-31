@@ -1,5 +1,6 @@
 using System.Text;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Domain.Entities.Master;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
 
@@ -37,7 +38,7 @@ public sealed class ScanEmailOptions
 public static class ScanEmail
 {
     public const int MaxRecipients = 10;
-    public const int MaxNoteLength = 2000;
+    public const int MaxNoteLength = NoteLimits.MaxLength;
 
     /// <summary>Gmail refuses mail above 25 MB; the attachment grows by a third when encoded.</summary>
     public const int MaxAttachmentBytes = 18 * 1024 * 1024;

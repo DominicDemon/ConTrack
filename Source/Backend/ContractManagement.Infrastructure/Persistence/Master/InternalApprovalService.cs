@@ -59,7 +59,7 @@ public sealed class InternalApprovalService(MasterDbContext db, InternalWordTemp
             ReviewData.Expect(version.ContractVersionRowversion, input.VersionRowVersion);
             var approval = await Latest(id, version.ContractVersionId, ct);
             var now = DateTime.UtcNow;
-            var note = InternalDraftPolicy.Text(input.Note, 1000);
+            var note = InternalDraftPolicy.Text(input.Note, NoteLimits.MaxLength);
             if (action == "submit")
             {
                 if (!actor.CanWrite) throw new InternalAppException(403, "Chỉ kinh doanh được trình duyệt.");

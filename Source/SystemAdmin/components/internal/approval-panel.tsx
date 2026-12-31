@@ -6,6 +6,7 @@ import { internalApi, dateTime, type DraftRecord } from "@/services/internal-api
 import { useInternalUser } from "./internal-shell";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 type Event = { id: string; action: string; actor: string; at: string; data: string | null };
 type Approval = { stage: string; rowVersion: string | null; canSubmit: boolean; canDecide: boolean; history: Event[] };
@@ -68,7 +69,7 @@ export default function ApprovalPanel({ record, dirty, onChanged }: { record: Dr
           <button type="button" className={ui.secondaryButton} disabled={!filled.length} onClick={() => void sendComments()}>Gửi {filled.length > 1 ? `${filled.length} nhận xét` : "nhận xét"} nội bộ</button>
         </div>
       </div>
-      {(approval?.canSubmit || approval?.canDecide) && <label style={{ display: "grid", gap: 6, marginTop: 14 }}><strong style={{ fontSize: 14 }}>Ghi chú duyệt / lý do trả lại{approval?.canDecide ? " (bắt buộc khi trả lại)" : ""}</strong><textarea className={ui.field} maxLength={1000} value={note} onChange={e => setNote(e.target.value)}/></label>}
+      {(approval?.canSubmit || approval?.canDecide) && <label style={{ display: "grid", gap: 6, marginTop: 14 }}><strong style={{ fontSize: 14 }}>Ghi chú duyệt / lý do trả lại{approval?.canDecide ? " (bắt buộc khi trả lại)" : ""}</strong><textarea className={ui.field} maxLength={MAX_NOTE_LENGTH} value={note} onChange={e => setNote(e.target.value)}/></label>}
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
         {approval?.canSubmit && <button className={ui.primaryButton} onClick={() => void act("submit")}>Trình Hành chính</button>}
         {approval?.canDecide && <><button className={ui.primaryButton} onClick={() => void act("approve")}>Duyệt cho gửi khách</button><button className={ui.secondaryButton} disabled={!note.trim()} onClick={() => void act("return")}>Trả lại chỉnh sửa</button></>}

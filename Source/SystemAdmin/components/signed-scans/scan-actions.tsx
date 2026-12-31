@@ -15,6 +15,7 @@ import { signedEvidenceApi, type ScanEmailJob, type ScanSearchMatch } from "@/se
 import { EmailInput, isEmail, MAX_EMAILS } from "./email-input";
 import { formatKeywordValue, KEYWORD_TYPE_LABELS } from "./format";
 import { Highlight } from "./highlight";
+import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 /** A search result the actions work on: a paper-signing evidence or a scanned old contract. */
 export interface ScanTarget {
@@ -28,8 +29,6 @@ export interface ScanTarget {
   /** The page with everything about it. */
   href: string;
 }
-
-const MAX_NOTE = 2000;
 
 /** Each opened result starts its dialog afresh. */
 const keyOf = (target: ScanTarget) => `${target.kind}-${target.id}`;
@@ -351,7 +350,7 @@ function EmailForm({
           <Textarea
             id={noteId}
             rows={5}
-            maxLength={MAX_NOTE}
+            maxLength={MAX_NOTE_LENGTH}
             className="max-h-60 overflow-y-auto [overflow-wrap:anywhere]"
             value={note}
             disabled={sending}
@@ -359,7 +358,7 @@ function EmailForm({
             placeholder="Lời nhắn cho người nhận"
           />
           <p className="text-right text-xs text-muted-foreground">
-            {note.length}/{MAX_NOTE} ký tự
+            {note.length}/{MAX_NOTE_LENGTH} ký tự
           </p>
         </div>
         {problem && (

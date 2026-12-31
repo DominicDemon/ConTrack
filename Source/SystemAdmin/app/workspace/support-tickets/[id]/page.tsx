@@ -35,6 +35,7 @@ import {
   TicketStatus,
   TICKET_PRIORITY_LABELS,
 } from "@/services/internal-ticket-api";
+import { MAX_NOTE_LENGTH } from "../../../../../Shared/note-limits";
 
 const QUICK_RESOLUTION_TEMPLATES = [
   "Phòng ban chuyên môn đã trực tiếp kiểm tra và xử lý hoàn tất yêu cầu của Quý khách trên hệ thống. Quý khách vui lòng đăng nhập và kiểm tra lại dịch vụ.",
@@ -525,7 +526,7 @@ export default function AdminSupportTicketDetailPage() {
                       <div className="space-y-2">
                         <Label htmlFor="ticket-assign-note">{requiresTransferReason ? "Lý do chuyển người xử lý *" : "Ghi chú bàn giao"}</Label>
                         <Textarea id="ticket-assign-note" disabled={isTicketResolved} value={assignNote} onChange={(e) => setAssignNote(e.target.value)}
-                          className="min-h-[110px] resize-y bg-card text-sm" maxLength={500} />
+                          className="min-h-[110px] resize-y bg-card text-sm" maxLength={MAX_NOTE_LENGTH} />
                       </div>
                     </div>
                   </div>
@@ -580,7 +581,7 @@ export default function AdminSupportTicketDetailPage() {
                 <div className="space-y-2">
                   <Label htmlFor="ticket-head-result">Nội dung gửi khách hàng</Label>
                   <Textarea id="ticket-head-result" disabled={isTicketResolved} value={headResolution} onChange={(e) => setHeadResolution(e.target.value)}
-                    className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={2000} />
+                    className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={MAX_NOTE_LENGTH} />
                 </div>
                 {!isTicketResolved && (
                   <div className="flex justify-end">
@@ -631,7 +632,7 @@ export default function AdminSupportTicketDetailPage() {
                     <div className="space-y-2">
                       <Label htmlFor="ticket-staff-result">{staffReportType === "UNRESOLVED" ? "Lý do chưa xử lý được và nội dung bàn giao *" : "Kết quả xử lý *"}</Label>
                       <Textarea id="ticket-staff-result" value={staffResolution} onChange={(e) => setStaffResolution(e.target.value)}
-                        className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={2000} />
+                        className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={MAX_NOTE_LENGTH} />
                     </div>
                     <div className="flex justify-end">
                       <Button type="button" className="gap-2" onClick={() => void handleStaffSendToHead()} disabled={staffCompleting || !staffResolution.trim()}>

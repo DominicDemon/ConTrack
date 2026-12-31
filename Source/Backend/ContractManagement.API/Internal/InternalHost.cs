@@ -800,7 +800,12 @@ public static class InternalHost
         secured.MapGet("/contract-drafts/{id:long}/print-pdf", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
         { var (pdf, name) = await signing.PrintPdf(id, Current(c), ct); return Results.File(pdf, "application/pdf", name); });
         secured.MapGet("/company-signing/{id:long}/document", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.File(await signing.CompanyDocument(id, Current(c), ct), "application/pdf", $"contract-{id}.pdf"));
+        {
+            var document = await signing.CompanyDocument(id, Current(c), ct);
+            // The signing screen warns the director when this is the copy kept at sending.
+            if (document.IsStoredCopy) c.Response.Headers["X-Stored-Copy"] = "1";
+            return Results.File(document.Content, "application/pdf", $"contract-{id}.pdf");
+        });
         secured.MapPost("/company-signing/{id:long}/sign", async (long id, CompanySignatureRequest input, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
             Results.Ok(await signing.SignCompany(id, input, Current(c), ct))).WithMetadata(new DirectorAction());
         secured.MapPost("/contract-drafts/{id:long}/versions", async (long id, NewVersionRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>

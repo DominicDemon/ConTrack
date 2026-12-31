@@ -14,6 +14,7 @@ export default function CompanySigningQueuePage() {
   const [rows, setRows] = useState<CompanySigningQueueItem[]>([]);
   const [selected, setSelected] = useState<CompanySigningQueueItem | null>(null);
   const [documentUrl, setDocumentUrl] = useState("");
+  const [storedCopy, setStoredCopy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [hasInk, setHasInk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export default function CompanySigningQueuePage() {
     let active = true;
     let url = "";
     void fetch(`/api/internal/company-signing/${encodeURIComponent(selected.signatureId)}/document`, { credentials: "same-origin", cache: "no-store" })
-      .then(async response => { if (!response.ok) throw new Error("Không tải được PDF hợp đồng."); return response.blob(); })
+      .then(async response => { if (!response.ok) throw new Error("Không tải được PDF hợp đồng."); if (active) setStoredCopy(response.headers.has("X-Stored-Copy")); return response.blob(); })
       .then(blob => { if (!active) return; url = URL.createObjectURL(blob); setDocumentUrl(url); })
       .catch(e => { if (active) setError((e as Error).message); });
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
@@ -117,6 +118,7 @@ export default function CompanySigningQueuePage() {
       <header className={s.companySigningDetailHeader}><div><span className={s.signingCode}>{selected.code} · {selected.customerName}</span><h2>{selected.contractName}</h2></div><button className={ui.secondaryButton} onClick={() => setSelected(null)}>Đóng</button></header>
       <div className={s.companySigningWork}>
         <div className={s.companySigningPdf}><div className={s.companySigningPdfLabel}><strong>Hợp đồng theo mẫu Word</strong><span>{selected.code}</span></div>
+          {documentUrl && storedCopy && <p role="status" className={ui.notice} style={{ marginBottom: 12 }}>Chưa tạo lại được PDF từ mẫu Word, đây là bản PDF đã lưu khi chuyển ký. Bạn vẫn ký được bản này; nếu cần bản mới, đóng rồi mở lại sau ít phút.</p>}
           {documentUrl ? <WordPdfViewer url={documentUrl}/> : <p role="status">Đang tải PDF…</p>}
         </div>
         <aside className={s.companySigningActions} aria-label="Thông tin và chữ ký người ký">

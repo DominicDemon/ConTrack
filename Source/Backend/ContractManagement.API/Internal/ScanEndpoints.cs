@@ -1,6 +1,7 @@
 using System.Globalization;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
+using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master;
 using ContractManagement.Infrastructure.Persistence.Master.Scans;
 using Microsoft.AspNetCore.Antiforgery;
@@ -46,7 +47,6 @@ public static class ScanEndpoints
     private const string FileKeyHeader = "X-File-Key";
     private const long MaxSingleUploadBytes = 21 * 1024 * 1024;
     private const long MaxBatchUploadBytes = 200L * 1024 * 1024;
-    private const int MaxReasonLength = 1000;
 
     public sealed record AcceptRequest(bool PartyASigned, bool PartyBSigned, bool ContentMatches, string? Note);
 
@@ -168,7 +168,7 @@ public static class ScanEndpoints
             Require(request.PartyASigned, "Hãy xác nhận đã có chữ ký và dấu của bên A.");
             Require(request.PartyBSigned, "Hãy xác nhận đã có chữ ký và dấu của bên B.");
             Require(request.ContentMatches, "Hãy xác nhận nội dung khớp phiên bản đã chốt.");
-            Require(request.Note is null || request.Note.Trim().Length <= MaxReasonLength, $"Ghi chú không được quá {MaxReasonLength} ký tự.");
+            Require(request.Note is null || request.Note.Trim().Length <= NoteLimits.MaxLength, $"Ghi chú không được quá {NoteLimits.MaxLength} ký tự.");
             await service.AcceptAsync(evidenceId, request.Note, ct);
             return Results.Ok(await service.GetOverviewAsync(await service.DocumentOfAsync(evidenceId, ct), ct));
         }).Need(SigningPermissions.View, SigningPermissions.Review);
@@ -431,7 +431,7 @@ public static class ScanEndpoints
         Require(request.CustomerId > 0, "Hãy chọn khách hàng.");
         Require(request.ContractValue is null or >= 0, "Giá trị hợp đồng không được âm.");
         Require(request.Currency is null || request.Currency.Trim().Length <= 10, "Mã tiền tệ không được quá 10 ký tự.");
-        Require(request.Description is null || request.Description.Trim().Length <= 2000, "Mô tả không được quá 2000 ký tự.");
+        Require(request.Description is null || request.Description.Trim().Length <= NoteLimits.MaxLength, $"Ghi chú không được quá {NoteLimits.MaxLength} ký tự.");
         var signed = ParseDate(request.SignedDate) ?? throw new ArgumentException("Hãy nhập ngày ký ghi trên hợp đồng (yyyy-MM-dd).");
         var effective = OptionalDate(request.EffectiveDate, "Ngày hiệu lực không đúng dạng yyyy-MM-dd.");
         var expiration = OptionalDate(request.ExpirationDate, "Ngày hết hạn không đúng dạng yyyy-MM-dd.");
@@ -444,7 +444,7 @@ public static class ScanEndpoints
     private static string Reason(string? reason, string missing)
     {
         Require(!string.IsNullOrWhiteSpace(reason), missing);
-        Require(reason!.Trim().Length <= MaxReasonLength, $"Lý do không được quá {MaxReasonLength} ký tự.");
+        Require(reason!.Trim().Length <= NoteLimits.MaxLength, $"Lý do không được quá {NoteLimits.MaxLength} ký tự.");
         return reason.Trim();
     }
 

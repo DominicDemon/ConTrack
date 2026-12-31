@@ -138,6 +138,10 @@ public partial class MasterDbContext : DbContext
 
     public virtual DbSet<TenantDatabase> TenantDatabases { get; set; }
 
+    public virtual DbSet<TicketAttachment> TicketAttachments { get; set; }
+
+    public virtual DbSet<TicketHistory> TicketHistories { get; set; }
+
     public virtual DbSet<TicketMessage> TicketMessages { get; set; }
 
     public virtual DbSet<TicketSupport> TicketSupports { get; set; }
@@ -311,7 +315,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.ContractApprovalRequestId).HasColumnName("contract_approval_request_id");
             entity.Property(e => e.ApprovalWorkflowId).HasColumnName("approval_workflow_id");
             entity.Property(e => e.ContractApprovalRequestDecisioncomment)
-                .HasMaxLength(1000)
+                .HasMaxLength(NoteLimits.MaxLength)
                 .HasColumnName("contract_approval_request_decisioncomment");
             entity.Property(e => e.ContractApprovalRequestResolvedAt).HasColumnName("contract_approval_request_resolved_at");
             entity.Property(e => e.ContractApprovalRequestRowversion)
@@ -719,7 +723,7 @@ public partial class MasterDbContext : DbContext
                 .HasDefaultValue(1)
                 .HasColumnName("contract_signed_evidence_status");
             entity.Property(e => e.ContractSignedEvidenceSupersedereason)
-                .HasMaxLength(1000)
+                .HasMaxLength(NoteLimits.MaxLength)
                 .HasColumnName("contract_signed_evidence_supersedereason");
             entity.Property(e => e.Rowversion)
                 .IsRowVersion()
@@ -879,7 +883,6 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.ContractDocumentId).HasColumnName("contract_document_id");
             entity.Property(e => e.ContractTemplateId).HasColumnName("contract_template_id");
             entity.Property(e => e.ContractVersionChangenote)
-                .HasMaxLength(2000)
                 .HasColumnName("contract_version_changenote");
             entity.Property(e => e.ContractVersionCreatedDate)
                 .HasDefaultValueSql("(sysutcdatetime())", "DF_ContractVersion_CreatedDate")
@@ -2143,6 +2146,54 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         });
 
+        modelBuilder.Entity<TicketAttachment>(entity =>
+        {
+            entity.ToTable("TICKET_ATTACHMENTS");
+
+            entity.Property(e => e.TicketAttachmentId).HasColumnName("ticket_attachment_id");
+            entity.Property(e => e.TicketMessageId).HasColumnName("ticket_message_id");
+            entity.Property(e => e.FileName1)
+                .HasMaxLength(1000)
+                .IsUnicode(false)
+                .HasColumnName("file_name_1");
+            entity.Property(e => e.FileName2)
+                .HasMaxLength(1000)
+                .IsUnicode(false)
+                .HasColumnName("file_name_2");
+            entity.Property(e => e.MimeType)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasColumnName("mime_type");
+            entity.Property(e => e.UploadedAt)
+                .HasColumnType("datetime")
+                .HasColumnName("uploaded_at");
+        });
+
+        modelBuilder.Entity<TicketHistory>(entity =>
+        {
+            entity.ToTable("TICKET_HISTORY");
+
+            entity.Property(e => e.TicketHistoryId).HasColumnName("ticket_history_id");
+            entity.Property(e => e.TicketSupportId).HasColumnName("ticket_support_id");
+            entity.Property(e => e.EmployeeIdStart).HasColumnName("employee_id_start");
+            entity.Property(e => e.EmployeeIdFinished).HasColumnName("employee_id_finished");
+            entity.Property(e => e.ChangedByUserId).HasColumnName("changed_by_user_id");
+            entity.Property(e => e.OldStatus)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasColumnName("old_status");
+            entity.Property(e => e.NewStatus)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasColumnName("new_status");
+            entity.Property(e => e.Notes)
+                .HasMaxLength(NoteLimits.MaxLength)
+                .HasColumnName("notes");
+            entity.Property(e => e.ChangedAt)
+                .HasColumnType("datetime")
+                .HasColumnName("changed_at");
+        });
+
         modelBuilder.Entity<TicketMessage>(entity =>
         {
             entity.HasKey(e => e.TicketMessageId).HasName("PK__TICKET_M__90FF0B6528C008EC");
@@ -2241,7 +2292,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.ContractReviewRequestDocumentHash).HasMaxLength(64).IsUnicode(false).IsFixedLength().HasColumnName("contract_review_request_document_hash");
             entity.Property(e => e.PreviousReviewRequestId).HasColumnName("previous_review_request_id");
             entity.Property(e => e.CustomerId).HasColumnName("customer_id");
-            entity.Property(e => e.ContractReviewRequestMessage).HasMaxLength(1000).HasColumnName("contract_review_request_message");
+            entity.Property(e => e.ContractReviewRequestMessage).HasMaxLength(NoteLimits.MaxLength).HasColumnName("contract_review_request_message");
             entity.Property(e => e.SentByEmployeeId).HasColumnName("sent_by_employee_id");
             entity.Property(e => e.SentAt).HasDefaultValueSql("(sysutcdatetime())", "DF_ReviewRequest_SentAt").HasColumnName("sent_at");
             entity.Property(e => e.ContractReviewRequestStatus).HasMaxLength(30).IsUnicode(false).HasColumnName("contract_review_request_status");
@@ -2252,7 +2303,7 @@ public partial class MasterDbContext : DbContext
             entity.Property(e => e.RespondedIpAddress).HasMaxLength(45).IsUnicode(false).HasColumnName("responded_ip_address");
             entity.Property(e => e.RespondedUserAgent).HasMaxLength(1000).HasColumnName("responded_user_agent");
             entity.Property(e => e.ContractReviewRequestFollowupDecision).HasMaxLength(20).IsUnicode(false).HasColumnName("contract_review_request_followup_decision");
-            entity.Property(e => e.ContractReviewRequestFollowupNote).HasMaxLength(2000).HasColumnName("contract_review_request_followup_note");
+            entity.Property(e => e.ContractReviewRequestFollowupNote).HasMaxLength(NoteLimits.MaxLength).HasColumnName("contract_review_request_followup_note");
             entity.Property(e => e.FollowupDecidedByEmployeeId).HasColumnName("followup_decided_by_employee_id");
             entity.Property(e => e.FollowupDecidedAt).HasColumnName("followup_decided_at");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())", "DF_ReviewRequest_CreatedAt").HasColumnName("created_at");

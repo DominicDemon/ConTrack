@@ -10,6 +10,7 @@ import '../../services/scans/scan_draft.dart';
 import '../../services/scans/customer_scan_api.dart';
 import '../../utils/scan_pdf_builder.dart';
 import 'scan_review_page.dart';
+import '../../utils/note_limits.dart';
 import '../../utils/vault_search.dart';
 
 const _keywordLabels = {'ContractCode': 'Số HĐ', 'TaxCode': 'MST', 'PhoneNumber': 'SĐT', 'CustomerName': 'Tên', 'Email': 'Email'};
@@ -186,7 +187,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
         TextField(controller: expires, keyboardType: TextInputType.number, inputFormatters: [_DayFormatter()],
           decoration: InputDecoration(labelText: 'Ngày hết hạn (nếu có)', hintText: 'dd/mm/yyyy', border: const OutlineInputBorder(), isDense: true, suffixIcon: _calendarButton(context, expires, setSheet))),
         const SizedBox(height: 12),
-        TextField(controller: note, maxLength: 1000, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa (không bắt buộc)', border: OutlineInputBorder(), isDense: true)),
+        TextField(controller: note, maxLength: maxNoteLength, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa (không bắt buộc)', border: OutlineInputBorder(), isDense: true)),
         if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         FilledButton.icon(onPressed: count == 0 ? null : () {
           if (expires.text.isNotEmpty && _isoDay(expires.text) == null) { setSheet(() => error = 'Ngày hết hạn theo dạng dd/mm/yyyy.'); return; }
@@ -258,7 +259,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
         TextField(controller: title, maxLength: 300, decoration: const InputDecoration(labelText: 'Tên tài liệu')),
         TextField(controller: category, maxLength: 100, decoration: InputDecoration(labelText: 'Thư mục', suffixIcon: PopupMenuButton<String>(icon: const Icon(Icons.arrow_drop_down),
           onSelected: (v) => category.text = v, itemBuilder: (_) => _categories.map((c) => PopupMenuItem(value: c, child: Text(c))).toList()))),
-        TextField(controller: note, maxLength: 1000, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa')),
+        TextField(controller: note, maxLength: maxNoteLength, decoration: const InputDecoration(labelText: 'Ghi chú / từ khóa')),
         TextField(controller: expires, keyboardType: TextInputType.number, inputFormatters: [_DayFormatter()], onChanged: (_) => setDialog(() {}),
           decoration: InputDecoration(labelText: 'Ngày hết hạn', hintText: 'dd/mm/yyyy', suffixIcon: _calendarButton(context, expires, setDialog))),
         TextField(controller: remind, enabled: _isoDay(expires.text) != null, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Email nhắc trước (ngày)')),
@@ -303,7 +304,7 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
       title: Text('Gửi “${item.title}”', maxLines: 2, overflow: TextOverflow.ellipsis),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: to, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email người nhận', hintText: 'cách nhau dấu phẩy')),
-        TextField(controller: note, maxLines: 3, maxLength: 2000, decoration: const InputDecoration(labelText: 'Lời nhắn (không bắt buộc)')),
+        TextField(controller: note, maxLines: 3, maxLength: maxNoteLength, decoration: const InputDecoration(labelText: 'Lời nhắn (không bắt buộc)')),
         const Text('Tệp gửi đi không còn được mã hóa. Mỗi giờ gửi tối đa 20 địa chỉ.', style: TextStyle(fontSize: 12)),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Hủy')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Gửi'))]));

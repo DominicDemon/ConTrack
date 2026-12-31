@@ -234,8 +234,8 @@ export default function CreateSupportTicketPage() {
         `Đã gửi yêu cầu hỗ trợ ${created.ticketCode} thành công.`,
       );
       router.push(`/portal/support/${created.ticketSupportId}`);
-    } catch {
-      toast.error("Không thể gửi yêu cầu hỗ trợ. Vui lòng thử lại.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Không thể gửi yêu cầu hỗ trợ. Vui lòng thử lại.");
     } finally {
       setSubmitting(false);
     }

@@ -100,7 +100,7 @@ public sealed class ContractReviewRepository(
             : SnapshotHash.Compute(snapshot.FieldValue);
         // REJECTED rows keep their status: CK_ReviewRequest_Followup only allows a follow-up decision on REJECTED.
         if (latest?.ContractReviewRequestStatus == ContractReviewStatus.ChangesRequested) { latest.ContractReviewRequestStatus = ContractReviewStatus.Superseded; latest.UpdatedAt = now; }
-        var message = InternalDraftPolicy.Text(request.Message, 1000);
+        var message = InternalDraftPolicy.Text(request.Message, NoteLimits.MaxLength);
         var review = new ContractReviewRequest
         {
             ContractDocumentId = documentId, ContractVersionId = version.ContractVersionId, ContractReviewRequestDocumentHash = version.ContractVersionSnapshothash,
@@ -124,7 +124,7 @@ public sealed class ContractReviewRepository(
             : customerMail is not null && await customerMail.Send(documentId,
                 quotation ? "Có báo giá mới chờ bạn xem" : "Có hợp đồng mới chờ bạn xem",
                 $"Công ty đã gửi {(quotation ? "báo giá" : "hợp đồng")} để bạn xem và phản hồi. Đăng nhập Cổng khách hàng bằng số điện thoại và mật khẩu của bạn để xem, góp ý hoặc đồng ý."
-                + (string.IsNullOrWhiteSpace(request.Message) ? "" : $"\nLời nhắn của nhân viên: {InternalDraftPolicy.Text(request.Message, 1000)}"),
+                + (string.IsNullOrWhiteSpace(request.Message) ? "" : $"\nLời nhắn của nhân viên: {InternalDraftPolicy.Text(request.Message, NoteLimits.MaxLength)}"),
                 ct, documentLabel: quotation ? "Báo giá" : "Hợp đồng", requestedReviewId: createdReviewId);
         return (await Summaries(documentId, ct)).First() with { LinkEmailSent = sent };
     }
@@ -267,7 +267,7 @@ public sealed class ContractReviewRepository(
                     && r.ContractReviewRequestStatus == ContractReviewStatus.Approved, ct))
                 throw new InternalAppException(409, "Khách chưa đồng ý đúng phiên bản đang chờ phê duyệt.");
 
-            var comment = InternalDraftPolicy.Text(request.Comment, 2000);
+            var comment = InternalDraftPolicy.Text(request.Comment, NoteLimits.MaxLength);
             if (!request.Approve && comment.Length == 0)
                 throw new ArgumentException("Vui lòng ghi rõ lý do từ chối phê duyệt.");
             var now = DateTime.UtcNow;
@@ -318,7 +318,7 @@ public sealed class ContractReviewRepository(
             if (ContractReviewPolicy.CanCreateVersion(doc.ContractDocumentStatus, latest?.ContractReviewRequestStatus, latest?.ContractReviewRequestFollowupDecision, current.ContractVersionIslocked) is { } error)
                 throw new InternalAppException(409, error);
             var now = DateTime.UtcNow;
-            var note = InternalDraftPolicy.Text(request.ChangeNote, 1000);
+            var note = InternalDraftPolicy.Text(request.ChangeNote, NoteLimits.MaxLength);
             var next = new ContractVersion
             {
                 ContractDocumentId = documentId, ContractTemplateId = current.ContractTemplateId,
@@ -383,7 +383,7 @@ public sealed class ContractReviewRepository(
         try { status = ContractReviewPolicy.Followup(review.ContractReviewRequestStatus, review.ContractReviewRequestFollowupDecision, request.Decision ?? ""); }
         catch (InvalidOperationException e) { throw new InternalAppException(409, e.Message); }
         var now = DateTime.UtcNow;
-        var note = InternalDraftPolicy.Text(request.Note, 2000);
+        var note = InternalDraftPolicy.Text(request.Note, NoteLimits.MaxLength);
         review.ContractReviewRequestFollowupDecision = request.Decision; review.ContractReviewRequestFollowupNote = note.Length == 0 ? null : note;
         review.FollowupDecidedByEmployeeId = actor.Id; review.FollowupDecidedAt = now; review.UpdatedAt = now;
         doc.ContractDocumentStatus = status; doc.UpdatedDate = now;
@@ -739,7 +739,7 @@ public sealed class CustomerPortalRepository(MasterDbContext db, IOptions<EsmsOp
             var review = await Own(customerId, reviewId, ct);
             ReviewData.Expect(review.Rowversion, input.RowVersion);
             if (input.DocumentHash != review.ContractReviewRequestDocumentHash) throw new InternalAppException(409, "Nội dung hợp đồng đã thay đổi. Tải lại trang để xem bản mới nhất.");
-            var note = InternalDraftPolicy.Text(input.Note, 4000);
+            var note = InternalDraftPolicy.Text(input.Note, NoteLimits.MaxLength);
             (string Review, int Document) next;
             // Only what the customer wrote on this version: comments carried over from the previous one do not count.
             var hasComments = await db.ContractNegotiationComments.AnyAsync(c => c.ContractReviewRequestId == reviewId && c.AuthorCustomerId == customerId

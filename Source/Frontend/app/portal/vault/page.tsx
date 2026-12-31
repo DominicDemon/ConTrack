@@ -16,6 +16,7 @@ import { imagesToPdf } from "@/lib/images-to-pdf";
 import { REMEMBER_MINUTES, touchFileKey, useRememberedFileKey } from "@/lib/remembered-file-key";
 import { fieldMatches, Highlight } from "@/lib/vault-search";
 import { clampNumber, cleanNumberText } from "../../../../Shared/number-text";
+import { MAX_NOTE_LENGTH } from "../../../../Shared/note-limits";
 
 type Keyword = { id: string; type: string; value: string; manual: boolean };
 /** GET /api/customer/vault. */
@@ -262,7 +263,7 @@ export default function CustomerVaultPage() {
         <label className={s.label} style={{ flex: "1 1 220px" }}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={category} onChange={e => setCategory(e.target.value)} placeholder="Chọn hoặc gõ tên mới"/></label>
         <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn (nếu có)<DateInput aria-label="Ngày hết hạn" className={ui.field} value={expires} onChange={setExpires}/></label>
       </div>
-      <label className={s.label}>Ghi chú / từ khóa (không bắt buộc)<input className={ui.field} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="Ghi chú"/></label>
+      <label className={s.label}>Ghi chú / từ khóa (không bắt buộc)<input className={ui.field} maxLength={MAX_NOTE_LENGTH} value={note} onChange={e => setNote(e.target.value)} placeholder="Ghi chú"/></label>
       <div><button type="button" className={ui.primaryButton} disabled={busy !== null || !files.length} onClick={upload}>{busy?.startsWith("upload") ? `Đang lưu ${busy.slice(7)}…` : "Lưu vào kho"}</button></div>
     </section>}
     <datalist id="vault-folders">{folderOptions}</datalist>
@@ -324,7 +325,7 @@ export default function CustomerVaultPage() {
       <h2 style={{ fontSize: 16, fontWeight: 650 }}>Sửa thông tin tài liệu</h2>
       <label className={s.label}>Tên tài liệu<input className={ui.field} maxLength={300} value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })}/></label>
       <label className={s.label}>Thư mục<input className={ui.field} list="vault-folders" maxLength={100} value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })}/></label>
-      <label className={s.label}>Ghi chú / từ khóa<input className={ui.field} maxLength={1000} value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}/></label>
+      <label className={s.label}>Ghi chú / từ khóa<input className={ui.field} maxLength={MAX_NOTE_LENGTH} value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}/></label>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <label className={s.label} style={{ flex: "0 1 180px" }}>Ngày hết hạn<DateInput aria-label="Ngày hết hạn" className={ui.field} value={editing.expiresOn} onChange={expiresOn => setEditing({ ...editing, expiresOn })}/></label>
         <label className={s.label} style={{ flex: "0 1 220px" }}>Email nhắc trước (ngày)<input className={ui.field} type="text" inputMode="numeric" autoComplete="off" disabled={!editing.expiresOn} value={editing.remindDays}
@@ -355,7 +356,7 @@ export default function CustomerVaultPage() {
     {mailing && <section ref={mailPanel} tabIndex={-1} className={ui.card} style={{ scrollMarginTop: 110, marginTop: 16, padding: 20, display: "grid", gap: 10 }} aria-label="Gửi email">
       <h2 style={{ fontSize: 16, fontWeight: 650 }}>Gửi “{mailing.title}” qua email</h2>
       <label className={s.label}>Email người nhận (nhiều địa chỉ cách nhau dấu phẩy)<input className={ui.field} value={mailTo} onChange={e => setMailTo(e.target.value)} placeholder="Các email cách nhau bằng dấu phẩy"/></label>
-      <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={2000} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>
+      <label className={s.label}>Lời nhắn (không bắt buộc)<textarea className={ui.field} rows={3} maxLength={MAX_NOTE_LENGTH} value={mailNote} onChange={e => setMailNote(e.target.value)}/></label>
       <p className={s.muted} style={{ fontSize: 13 }}>Tệp gửi đi không còn được mã hóa. Thư trả lời sẽ về email của bạn. Mỗi giờ gửi tối đa 20 địa chỉ.</p>
       <div style={{ display: "flex", gap: 8 }}><button type="button" className={ui.primaryButton} disabled={busy !== null || !mailTo.trim()} onClick={send}>{busy === mailing.id ? "Đang gửi…" : "Gửi"}</button><button type="button" className={ui.secondaryButton} onClick={() => setMailing(null)}>Hủy</button></div>
     </section>}

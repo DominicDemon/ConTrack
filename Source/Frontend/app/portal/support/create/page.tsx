@@ -53,7 +53,7 @@ const DEPARTMENTS = [
     id: 2,
     code: "Phòng Kỹ Thuật & Hỗ Trợ",
     title: "Phòng Kỹ Thuật & Hỗ Trợ",
-    desc: "Hướng dẫn & xử lý sự cố phần mềm, ký số điện tử 24/7/365",
+    desc: "Hướng dẫn & xử lý sự cố phần mềm, ký số điện tử",
     icon: Wrench,
   },
   {
@@ -541,11 +541,11 @@ export default function CreateSupportTicketPage() {
               <CardContent className="space-y-3 pt-4 text-xs">
                 <div className="flex items-center gap-2.5 text-muted-foreground">
                   <PhoneCall className="size-4 text-primary" />
-                  <span>Hotline kỹ thuật: 1900 6868 (Nhánh 1)</span>
+                  <span>Hotline hỗ trợ: <a href="tel:+842435573636" className="font-medium text-foreground hover:underline">024 3557.3636</a></span>
                 </div>
                 <div className="flex items-center gap-2.5 text-muted-foreground">
                   <Mail className="size-4 text-primary" />
-                  <span>Email: support@contrack.vn</span>
+                  <span>Email: <a href="mailto:support@dtctech.vn" className="font-medium text-foreground hover:underline">support@dtctech.vn</a></span>
                 </div>
               </CardContent>
             </Card>

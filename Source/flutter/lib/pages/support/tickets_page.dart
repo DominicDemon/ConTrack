@@ -220,7 +220,7 @@ class _TicketCard extends StatelessWidget {
 
 /// The two departments a customer can send a request to (as on the portal).
 const _departments = [
-  (id: 2, name: 'Phòng Kỹ Thuật & Hỗ Trợ', desc: 'Hướng dẫn & xử lý sự cố phần mềm, ký số điện tử 24/7/365', icon: Icons.build_outlined),
+  (id: 2, name: 'Phòng Kỹ Thuật & Hỗ Trợ', desc: 'Hướng dẫn & xử lý sự cố phần mềm, ký số điện tử', icon: Icons.build_outlined),
   (id: 5, name: 'Phòng Hành Chính - Pháp Chế', desc: 'Chính sách dịch vụ, tài khoản, hồ sơ pháp lý hợp đồng', icon: Icons.help_outline),
 ];
 

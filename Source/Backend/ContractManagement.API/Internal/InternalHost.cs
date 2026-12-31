@@ -763,6 +763,7 @@ public static class InternalHost
         secured.MapGet("/contract-drafts/{id:long}", async (long id, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Get(id, Current(c), ct)));
         // A contract's attached documents (appendix, handover record…) and the child templates it can make them from.
         secured.MapGet("/contract-drafts/{id:long}/related", async (long id, HttpContext c, InternalRepository r, CancellationToken ct) => Results.Ok(await r.Related(id, Current(c), ct)));
+        secured.MapGet("/contract-drafts/{id:long}/dependent-templates", async (long id, HttpContext c, InternalRepository r, CancellationToken ct) => Results.Ok(await r.DependentSource(id, Current(c), ct)));
         secured.MapPost("/contract-drafts", async (SaveDraftRequest request, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Save(null, request, Current(c), ct)));
         secured.MapPut("/contract-drafts/{id:long}", async (long id, SaveDraftRequest request, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Save(id, request, Current(c), ct)));
         secured.MapPost("/contract-drafts/{id:long}/send-review", async (long id, SendReviewRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>

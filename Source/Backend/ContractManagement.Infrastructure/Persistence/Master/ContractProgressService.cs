@@ -12,7 +12,7 @@ public sealed record ProgressFilter(string? Search = null, long? OwnerId = null,
     DateOnly? From = null, DateOnly? To = null, bool Recent = false, string? Sort = null, bool Desc = false);
 /// <param name="CanDelete">A rejected or cancelled contract this employee may remove for good (ContractHardDelete).</param>
 public sealed record ProgressRow(long Id, string Code, string Name, string Customer, long OwnerId, string Owner, string Stage, string Department, DateTime? EnteredAt, string? LastActor, bool NeedsMe,
-    int Status = 0, bool CanDelete = false, DateTime? CreatedAt = null);
+    int Status = 0, bool CanDelete = false, DateTime? CreatedAt = null, int DocumentType = 1);
 public sealed record ProgressPage(List<ProgressRow> Items, int Total, int Page, int PageSize, Dictionary<string, int> Counts, DateTime ServerTime, int SentCount = 0);
 
 public sealed class ContractProgressService(MasterDbContext db)
@@ -123,7 +123,7 @@ public sealed class ContractProgressService(MasterDbContext db)
                 "PAPER_SIGNATURE" => actor.CanReviewLegal || actor.CanApprove || (actor.CanWrite && owner), _ => false };
             if (filter.Mine && !mine || filter.WaitingDays.HasValue && (entered is null || now - entered < TimeSpan.FromDays(filter.WaitingDays.Value))) continue;
             rows.Add(new(doc.ContractDocumentId, doc.ContractDocumentCode ?? "", doc.ContractDocumentName, item.CustomerDisplayName, doc.EmployeeId, item.EmployeeDisplayName, stage, department, entered, lastActor, mine,
-                doc.ContractDocumentStatus, ContractHardDelete.CanDelete(doc.ContractDocumentStatus) && (actor.CanManageContractWorkflow || (actor.CanWrite && owner)), doc.CreatedDate));
+                doc.ContractDocumentStatus, ContractHardDelete.CanDelete(doc.ContractDocumentStatus) && (actor.CanManageContractWorkflow || (actor.CanWrite && owner)), doc.CreatedDate, doc.ContractDocumentType));
         }
         var counts = rows.GroupBy(x => x.Stage).ToDictionary(x => x.Key, x => x.Count());
         var sentCount = rows.Count(r => sent.Contains(r.Id));

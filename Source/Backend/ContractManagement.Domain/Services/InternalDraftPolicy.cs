@@ -53,6 +53,8 @@ public sealed class DraftContent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ParentMilestoneKey { get; set; }
     /// <summary>Set by the server when saving: the contract this payment request belongs to has a payment schedule to pick from.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? ParentMilestoneRequired { get; set; }
+    /// <summary>A document made after its contract was signed: the contract's values it prints (DependentDocuments.Keys). Set by the server.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? ParentValues { get; set; }
     public long TemplateId { get; set; }
     public long CustomerId { get; set; }
     public string Name { get; set; } = "";

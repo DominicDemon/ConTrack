@@ -10,6 +10,7 @@ import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { ConfirmPayment, dayText, HandoverForm, paymentStates, PaymentStateBadge } from "@/components/internal/payment-state";
 import { SignedPdf } from "@/components/internal/signed-pdf";
+import { DependentDocumentButton } from "@/components/internal/dependent-document-dialog";
 import s from "@/components/internal/workspace.module.css";
 import { dateTime, internalApi, money, type EmployeeOption } from "@/services/internal-api";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
@@ -104,6 +105,7 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
                 : row.canOpenSigned && <button type="button" className={ui.secondaryButton} onClick={() => setPdf(row)}>Xem bản đã ký</button>}
               {(row.hasPaperCopy || row.canAddPaperCopy) && user.permissions.includes("contract.signed_evidence.view")
                 && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>{row.hasPaperCopy ? "Mở bản đóng dấu" : "Tải bản đóng dấu"}</Link>}
+              {(user.canWrite || user.canCheck) && <DependentDocumentButton contractId={row.documentId} contractName={row.name}/>}
               <button type="button" className={ui.secondaryButton} onClick={() => setOpenId(row.documentId)}>Chi tiết</button></div></td>
           </tr>)}</tbody></table></div>}
       {!!data && <ListPager page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} label="hợp đồng" disabled={busy}/>}

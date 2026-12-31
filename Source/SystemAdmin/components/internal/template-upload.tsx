@@ -50,13 +50,20 @@ function formattedText(block: Block) {
 }
 const CONTRACT_VALUES: [string, string][] = [["CONTRACT_NUMBER", "Số hợp đồng"], ["VAT", "Tiền VAT"], ["TOTAL_AMOUNT", "Tổng sau VAT (bằng số)"], ["TOTAL_AMOUNT_WORDS", "Tổng sau VAT (bằng chữ)"],
   ["PAYMENT_METHOD", "Phương thức thanh toán"], ["PAYMENT_SCHEDULE", "Lịch thanh toán"], ["ITEM_LIST", "Danh sách hạng mục (SL, đơn vị, đơn giá, VAT, thành tiền)"],
-  ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"]];
+  ["SUBTOTAL", "Tạm tính trước VAT"], ["CONTRACT_NAME", "Tên hợp đồng"], ["EFFECTIVE_DATE", "Ngày hiệu lực"], ["EXPIRE_DATE", "Ngày hết hạn"],
+  ["EFFECTIVE_DATE_TEXT", "Ngày văn bản bằng chữ (ngày … tháng … năm …)"],
+  // A document that follows a signed contract (appendix, handover, acceptance, payment request) prints these from that contract.
+  ["PARENT_CONTRACT_NUMBER", "Hợp đồng chính · số"], ["PARENT_CONTRACT_NAME", "Hợp đồng chính · tên"], ["PARENT_SIGN_DATE", "Hợp đồng chính · ngày ký (dd/MM/yyyy)"],
+  ["PARENT_SIGN_DATE_TEXT", "Hợp đồng chính · ngày ký bằng chữ"], ["PARENT_TOTAL_AMOUNT", "Hợp đồng chính · giá trị"], ["PARENT_TOTAL_AMOUNT_WORDS", "Hợp đồng chính · giá trị bằng chữ"],
+  ["PARENT_ITEM_LIST", "Hợp đồng chính · danh sách hạng mục"], ["MILESTONE_TITLE", "Đề nghị thanh toán · tên đợt"], ["MILESTONE_PERCENT", "Đề nghị thanh toán · tỷ lệ đợt"]];
 // Backend DraftCompletionPolicy.PartyFields.
 /** What a draft is saved with: the token of its Word, the items read from it, and the labels of changed values it has no line for. */
 export type WordForSave = { token: string; items: DraftItem[] | null; vatPercent: number; unfilled: string[] };
 /** The draft values written into the Word (not the schedule, which is only filled when printed). */
 const wordValues = (c: DraftContent) => JSON.stringify([c.name, c.effectiveDate ?? "", c.expireDate ?? "", c.paymentMethod ?? "",
-  Object.entries(c.fields).filter(([key, value]) => key.startsWith("CUSTOMER_") && value?.trim()).sort(([a], [b]) => a < b ? -1 : 1)]);
+  Object.entries(c.fields).filter(([key, value]) => key.startsWith("CUSTOMER_") && value?.trim()).sort(([a], [b]) => a < b ? -1 : 1),
+  // A dependent document's values from its contract (PARENT_*, MILESTONE_*): picking the instalment refills the Word too.
+  Object.entries(c.parentValues ?? {}).sort(([a], [b]) => a < b ? -1 : 1)]);
 type Extraction = { name: string; documentBase64: string; blocks: Block[]; sourceToken: string; placeholderCount?: number; hasItemsTable?: boolean };
 /** unfilled: only from office-refill. */
 type FilledWord = { documentBase64: string; sourceToken: string; items: DraftItem[] | null; vatPercent: number; unfilled?: string[] };
@@ -663,7 +670,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <div className={styles.scroll} style={{ overflow: "hidden", padding: 0, position: "relative" }}>
       {/* Not typed in while it is being saved: the page then reopens the saved file, which would lose it. */}
       <div style={{ position: "absolute", inset: 0 }} inert={inline ? !!inline.saving : busy}>
-        <OnlyOfficeEditor key={office.id} ref={officeEditor} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
+        <OnlyOfficeEditor key={office.id} ref={officeEditor} lockUntilClick={!!inline} fileName={office.fileName} base64={office.base64} onChange={() => { wordEdited.current = true; invalidate(); }} onError={setOfficeFailed}/>
       </div>
     </div>
   </section>;

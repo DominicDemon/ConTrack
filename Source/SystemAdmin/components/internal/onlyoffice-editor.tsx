@@ -38,7 +38,9 @@ function loadScript(server: string) {
 const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
   fileName: string; base64: string; onChange: () => void; onError: (message: string) => void;
   onReady?: () => void; spreadsheet?: boolean; readOnly?: boolean; customerMode?: boolean;
-}>(function OnlyOfficeEditor({ fileName, base64, onChange, onError, onReady, spreadsheet = false, readOnly = false, customerMode = false }, ref) {
+  /** Not focusable until clicked: for an editor beside fields someone types in. */
+  lockUntilClick?: boolean;
+}>(function OnlyOfficeEditor({ fileName, base64, onChange, onError, onReady, spreadsheet = false, readOnly = false, customerMode = false, lockUntilClick = false }, ref) {
   const id = "onlyoffice-" + useId().replace(/:/g, "");
   const editor = useRef<DocEditor | null>(null);
   const pending = useRef<((url: string) => void) | null>(null);
@@ -48,7 +50,6 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
   const callbacks = useRef({ onChange, onError, onReady });
   callbacks.current = { onChange, onError, onReady };
   /** Ends the focus guard below a moment after the editor is up (it takes the focus then). */
-  const settled = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -62,8 +63,7 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
         if (!active) return;
         if (!window.DocsAPI) throw new Error("Không khởi tạo được ONLYOFFICE Document Editor.");
         editor.current = new window.DocsAPI.DocEditor(id, { ...session.config, token: session.token, width: "100%", height: "100%", events: {
-          onAppReady: () => { setReady(true); settled.current?.(); callbacks.current.onReady?.(); },
-          onDocumentReady: () => settled.current?.(),
+          onAppReady: () => { setReady(true); callbacks.current.onReady?.(); },
           onDocumentStateChange: (event: { data: boolean }) => {
             unsent.current = event.data;
             if (event.data) callbacks.current.onChange(); else { sent.current?.(); sent.current = null; }
@@ -80,43 +80,25 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
     return () => { active = false; editor.current?.destroyEditor(); editor.current = null; };
   }, [id, fileName, base64, spreadsheet, readOnly, customerMode]);
 
-  // ONLYOFFICE takes the focus when a document opens, and the browser scrolls to it: a draft refilled while
-  // someone types Bên A (or reads elsewhere) jumped to the Word. Until a while after it opens, a scroll made
-  // while the focus sits in its frame is undone and the focus goes back where it was; the person's own
-  // scrolling elsewhere is followed. Someone already working in the editor is left alone.
+  // ONLYOFFICE takes the focus when a document opens and again later on its own, and the browser then scrolls
+  // to it: someone typing Bên A was sent down to the Word. Locked (inert), its frame cannot take the focus at
+  // all; a click on it unlocks it, and leaving it for anything else on the page locks it again.
+  const box = useRef<HTMLDivElement>(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const locked = lockUntilClick && !unlocked;
   useEffect(() => {
-    const box = document.getElementById(id)?.parentElement;
-    if (!box) return;
-    const focused = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    const first = focused();
-    if (first && box.contains(first)) return;
-    // Where the person is now, not where they were when the document started to open: they may have moved to the next field
-    // meanwhile, and sending them back to the one before looked like the page jumping up a field.
-    let before = first;
-    const onFocusIn = (e: FocusEvent) => { if (e.target instanceof HTMLElement && !box.contains(e.target)) before = e.target; };
-    const scrollers = (): (HTMLElement | Window)[] => {
-      const list: (HTMLElement | Window)[] = [window];
-      for (let el = box.parentElement; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight) list.push(el);
-      return list;
-    };
-    const where = (el: HTMLElement | Window) => el instanceof Window ? [el.scrollX, el.scrollY] : [el.scrollLeft, el.scrollTop];
-    let saved = scrollers().map(el => [el, ...where(el)] as const);
-    const stolen = () => !!document.activeElement && box.contains(document.activeElement);
-    const onScroll = () => {
-      if (!stolen()) { saved = scrollers().map(el => [el, ...where(el)] as const); return; }
-      for (const [el, x, y] of saved) el.scrollTo(x, y);
-      before?.focus({ preventScroll: true });
-    };
-    const onBlur = () => setTimeout(() => { if (stolen()) onScroll(); }, 0);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("blur", onBlur);
-    document.addEventListener("focusin", onFocusIn, true);
-    const stop = () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("blur", onBlur); document.removeEventListener("focusin", onFocusIn, true); };
-    // Until 2 s after the editor and its document are ready (each pushes it back), at most 30 s.
-    let timer = setTimeout(stop, 30000);
-    settled.current = () => { clearTimeout(timer); timer = setTimeout(stop, 2000); };
-    return () => { clearTimeout(timer); stop(); settled.current = null; };
-  }, [id, fileName, base64]);
+    if (!lockUntilClick || !unlocked) return;
+    const inside = (target: EventTarget | null) => target instanceof Node && !!box.current?.contains(target);
+    const leave = (e: Event) => { if (!inside(e.target)) setUnlocked(false); };
+    document.addEventListener("focusin", leave, true);
+    document.addEventListener("pointerdown", leave, true);
+    return () => { document.removeEventListener("focusin", leave, true); document.removeEventListener("pointerdown", leave, true); };
+  }, [lockUntilClick, unlocked]);
+  function unlock() {
+    setUnlocked(true);
+    // After the frame is no longer inert.
+    setTimeout(() => box.current?.querySelector("iframe")?.focus(), 0);
+  }
 
   const getEditedFile = useCallback(async (format: "docx" | "xlsx") => {
     const activeEditor = editor.current;
@@ -146,9 +128,15 @@ const OnlyOfficeEditor = forwardRef<OnlyOfficeHandle, {
   }, [ready]);
 
   useImperativeHandle(ref, () => ({ getDocx: () => getEditedFile("docx"), getXlsx: () => getEditedFile("xlsx") }), [getEditedFile]);
-  return <div style={{ height: "100%", minHeight: 480 }}>
+  return <div ref={box} style={{ height: "100%", minHeight: 480, position: "relative" }}>
     {!ready && <p role="status" style={{ padding: 16 }}>Đang mở tài liệu…</p>}
-    <div id={id} style={{ width: "100%", height: "100%" }}/>
+    <div inert={locked} style={{ width: "100%", height: "100%" }}><div id={id} style={{ width: "100%", height: "100%" }}/></div>
+    {locked && ready && <button type="button" onClick={unlock} aria-label="Bấm để soạn trong Word"
+      style={{ position: "absolute", inset: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: 96,
+        background: "rgba(255,255,255,0.35)", border: 0, cursor: "text" }}>
+      <span style={{ background: "var(--background, #fff)", border: "1px solid var(--border, #d4d4d8)", borderRadius: 8, padding: "8px 14px",
+        boxShadow: "0 2px 8px rgba(0,0,0,0.12)", fontWeight: 500 }}>Bấm để soạn trong Word</span>
+    </button>}
   </div>;
 });
 

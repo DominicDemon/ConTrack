@@ -8,3 +8,11 @@ Sửa `name` trong `application-branding.json` để đổi tên dự án cho Ba
 - Khi clone/copy mã nguồn để build, giữ cả thư mục `Shared` bên cạnh `Backend`, `Frontend`, `SystemAdmin`. Cấu trúc đầu ra `.next/standalone` không thay đổi.
 
 Tên kỹ thuật của project, namespace, database, đường dẫn lưu trữ, mã tenant và thông tin pháp nhân không thuộc tên hiển thị và không được đổi theo tệp này.
+
+# Code dùng chung của hai web (`web/`)
+
+`web/` chứa các file mà Frontend và SystemAdmin dùng y như nhau: thẻ, hộp thoại, ô nhập, ô ngày, bộ lọc danh sách, giao diện nền, gộp ảnh thành PDF… Sửa một chỗ là cả hai web cùng đổi.
+
+- Cách import không đổi: `@/components/ui/card` tìm trong web trước, không có thì tìm trong `Shared/web` (mục `paths` trong `tsconfig.json`).
+- Web nào cần một file khác đi thì tạo file cùng đường dẫn trong web đó; file riêng được ưu tiên. `badge`, `button`, `select`, `summary-cards` đang để riêng vì hai web khác nhau.
+- File trong `web/` import bằng `@/...`, không dùng đường dẫn tương đối ra ngoài thư mục. Thư viện (React, Radix…) lấy từ `node_modules` của web đang build, nên thư viện mới phải cài ở cả hai web.

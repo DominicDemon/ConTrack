@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { internalApi } from "@/services/internal-api";
-import { DateInput } from "@/components/signed-scans/date-input";
-import { internalStyles as ui } from "./internal-theme";
+import { DateInput } from "@/components/ui/custom/date-input";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { DateInput } from "@/components/signed-scans/date-input";
+import { DateInput } from "@/components/ui/custom/date-input";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { format } from "date-fns";

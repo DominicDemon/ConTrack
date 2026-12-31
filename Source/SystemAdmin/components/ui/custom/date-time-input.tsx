@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DateInput } from "@/components/signed-scans/date-input";
+import { DateInput } from "@/components/ui/custom/date-input";
 import { Input } from "@/components/ui/input";
 
 /** A day (dd/mm/yyyy) and a 24-hour time, whatever the browser language. The value is "yyyy-mm-ddThh:mm", "" while either half is incomplete. */

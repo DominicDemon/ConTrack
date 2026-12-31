@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { CustomerInput, CustomerPartyType } from "@/services/internal-api";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 
 const field = "grid gap-2 text-sm font-medium";
 

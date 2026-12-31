@@ -1,7 +1,7 @@
 "use client";
 
 import { ListPager } from "@/components/scanned-contracts/list-pager";
-import { DateInput } from "@/components/signed-scans/date-input";
+import { DateInput } from "@/components/ui/custom/date-input";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, Eye, FileText, Mail, RotateCcw, ScanLine, Search, SlidersHorizontal, X } from "lucide-react";

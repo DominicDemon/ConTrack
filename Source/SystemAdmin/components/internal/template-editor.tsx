@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { internalApi, type TemplateSummary } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import TemplateUpload from "./template-upload";
 import s from "./workspace.module.css";
 

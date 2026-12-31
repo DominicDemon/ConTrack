@@ -8,8 +8,8 @@ import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { toast } from "@/components/ui/sonner";
 import { TicketPriority, TicketStatus, type TicketDto } from "@/services/internal-ticket-api";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, TicketPriorityBadge, TicketStatusBadge, ticketTime } from "./customer-ticket";
-import { internalStyles as ui } from "./internal-theme";
-import { SortHeader, useListView } from "./list-tools";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
+import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { RowMenu } from "./row-menu";
 import s from "./workspace.module.css";
 

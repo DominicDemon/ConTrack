@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { internalApi, InternalApiError } from "@/services/internal-api";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 type OwnerIdentity = { businessId: string; customerId: string };

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 
 type Entry = { documentId: string; versionId: string; versionNo: string; code: string; name: string; customer: string };
 

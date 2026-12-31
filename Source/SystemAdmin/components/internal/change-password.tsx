@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { KeyRound, Eye, EyeOff, LogOut } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, type InternalUser } from "@/services/internal-api";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 /** Shown by the shell instead of the workspace while the account still has an admin-issued temporary password. */

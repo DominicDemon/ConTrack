@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { internalApi, type ContractFormat } from "@/services/internal-api";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { paperStyle } from "./use-contract-format";
 import s from "./workspace.module.css";
 import { NumberInput } from "./number-input";

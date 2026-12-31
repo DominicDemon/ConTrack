@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Check } from "lucide-react";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, type InternalUser } from "@/services/internal-api";
-import { InternalTheme, internalStyles as ui } from "./internal-theme";
+import { InternalTheme, internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 function nextWorkspacePath(): string {

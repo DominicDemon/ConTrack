@@ -8,7 +8,7 @@ import { CUSTOMER_TICKETS_PATH, isTicketDirector, screensFor, type NavItem } fro
 import { isPaperSigning, signingLinks } from "./contract-tabs";
 import { APP_NAME } from "@/lib/application-branding";
 import { internalApi, InternalApiError, type InternalUser } from "@/services/internal-api";
-import { InternalTheme, internalStyles as ui } from "./internal-theme";
+import { InternalTheme, internalStyles as ui } from "@/components/internal/internal-theme";
 import ChangePassword from "./change-password";
 import { AdminNotificationBell } from "./notification-bell";
 import s from "./workspace.module.css";

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { FileInput } from "@/components/ui/custom/file-input";
 import Link from "next/link";
 import { ArrowLeft, FileText, Files, Maximize2, Minimize2, Save } from "lucide-react";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { useLeaveGuard } from "./use-leave-guard";
 import styles from "./template-workspace.module.css";
 import s from "./workspace.module.css";

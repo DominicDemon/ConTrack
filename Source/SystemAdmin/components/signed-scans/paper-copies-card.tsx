@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { PaperCopies, PaperItem } from "@/services/scans/signed-scans";
-import { DateInput } from "./date-input";
+import { DateInput } from "@/components/ui/custom/date-input";
 import { formatSignDate, paperCopyStatus, paperDaysLeft, paperDeadline, paperDueDate, vietnamToday } from "./format";
 import { StatusBadge } from "./status-badge";
 

@@ -18,9 +18,9 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { SignedEvidence, SignedVersion } from "@/services/scans/signed-scans";
-import { DateInput, isoToVn } from "./date-input";
+import { DateInput, isoToVn } from "@/components/ui/custom/date-input";
 import { formatSignDate } from "./format";
-import { imagesToPdf } from "./images-to-pdf";
+import { imagesToPdf } from "@/lib/images-to-pdf";
 import { MAX_SCAN_BYTES, pageCountLabel, ScanPagesPicker, type ScanPages } from "./scan-pages-picker";
 import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 

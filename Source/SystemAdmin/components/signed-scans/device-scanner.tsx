@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, FileCheck2, Loader2, RefreshCw, Rotat
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { scannerPagesToPdf } from "./images-to-pdf";
+import { scannerPagesToPdf } from "@/lib/images-to-pdf";
 
 type Mode = { source: string; dpis: string[]; colors: string[] };
 type Device = { id: string; name: string; modes?: Mode[] };

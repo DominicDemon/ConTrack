@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { internalApi, type EmployeeAdminRow, type DepartmentOption, type TemporaryPasswordResult } from "@/services/internal-api";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { screensFor } from "./internal-nav";
 
 /** Creates an account (employee = null) or moves an existing one; department + position decide the employee's screens. */

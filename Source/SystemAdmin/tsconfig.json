@@ -24,7 +24,12 @@
     ],
     "paths": {
       "@/*": [
-        "./*"
+        "./*",
+        "../Shared/web/*"
+      ],
+      "*": [
+        "./node_modules/@types/*",
+        "./node_modules/*"
       ]
     }
   },

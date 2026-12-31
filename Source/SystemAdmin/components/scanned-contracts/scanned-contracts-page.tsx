@@ -7,7 +7,7 @@ import { format } from "date-fns";
 import { Camera, Copy, Download, Eye, FileSearch, FileUp, Loader2, MoreHorizontal, Search, Tag, Trash2, Upload, X } from "lucide-react";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { formatDateTime, formatFileSize, formatMoney } from "@/components/signed-scans/format";
-import { imagesToPdf } from "@/components/signed-scans/images-to-pdf";
+import { imagesToPdf } from "@/lib/images-to-pdf";
 import { MAX_SCAN_BYTES, pageCountLabel, ScanPagesPicker, type ScanPages } from "@/components/signed-scans/scan-pages-picker";
 import type { StatusTone } from "@/components/signed-scans/format";
 import { StatusBadge } from "@/components/signed-scans/status-badge";

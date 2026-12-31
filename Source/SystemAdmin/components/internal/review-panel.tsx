@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { internalApi, dateTime, documentStatusLabel, reviewStatusLabel, InternalApiError, type DraftRecord, type DraftVersionHistoryItem, type ReviewSummary, type ReviewComment, type InternalApprovalState, type SigningMonitorDetail } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
 import { DateTimeInput } from "@/components/ui/custom/date-time-input";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 

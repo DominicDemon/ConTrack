@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { internalApi, type DependentSource } from "@/services/internal-api";
 import { useDocumentCategories } from "./use-document-categories";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 /**

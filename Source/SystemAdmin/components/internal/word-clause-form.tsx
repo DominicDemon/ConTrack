@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import WordClauseTable, { type TableRows } from "./word-clause-table";
 import WordDocumentLayout, { type DocumentBlock, type TableLayouts } from "./word-document-layout";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 export type Card = { key:string; label:string; title?:string; ids:string[]; fixed?:boolean };

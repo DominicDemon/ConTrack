@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import type { DraftRecord, InternalApprovalState, SigningMonitorDetail } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 export default function SigningWorkflowGuide({ record, direct, director = false, business, approval, preSendStage = "DRAFT", reviewStatus, signingProgress, sendReady = false, draftIssue }: {

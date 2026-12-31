@@ -4,7 +4,7 @@ import { onNotificationRefresh } from "../../../Shared/notification-navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { internalApi, dateTime, type DraftRecord } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 

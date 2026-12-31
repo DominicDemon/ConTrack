@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* Components shared by both webs: "@/…" falls back to this folder (tsconfig.json). */
+@source "../../Shared/web";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -10,9 +10,9 @@ import { internalApi, dateTime, type EmployeeOption } from "@/services/internal-
 import { useInternalUser } from "./internal-shell";
 import { DependentDocumentDialog } from "./dependent-document-dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { DateInput } from "@/components/signed-scans/date-input";
+import { DateInput } from "@/components/ui/custom/date-input";
 import { RowMenu } from "./row-menu";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 
 /** Every step a contract goes through, in order; the list filters on them. */

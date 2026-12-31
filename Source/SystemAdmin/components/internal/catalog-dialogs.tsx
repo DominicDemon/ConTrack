@@ -7,7 +7,7 @@ import { internalApi, type BusinessOption, type CategoryOption, type CustomerPar
 import { typeOptions, useDocumentCategories } from "@/components/internal/use-document-categories";
 import type { DocumentRule } from "../../../Shared/document-rules";
 import { cleanNumberText } from "../../../Shared/number-text";
-import { internalStyles as ui } from "./internal-theme";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { CustomerCreateFields, customerCreateReady, newCustomer, PARTY_TYPE_LABELS } from "./customer-create-fields";
 
 const field = "grid gap-2 text-sm font-medium";

@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { money, internalApi, type BusinessOption, type CustomerOption, type DraftContent, type DraftMilestone } from "@/services/internal-api";
-import { DateInput } from "@/components/signed-scans/date-input";
-import { internalStyles as ui } from "./internal-theme";
+import { DateInput } from "@/components/ui/custom/date-input";
+import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "./workspace.module.css";
 import { NumberInput } from "./number-input";
 import { paymentSummary, convertPayments, roundMoney } from "../../../Shared/draft-validation";

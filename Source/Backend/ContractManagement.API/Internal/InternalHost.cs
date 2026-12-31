@@ -17,12 +17,41 @@ using Microsoft.OpenApi;
 
 namespace ContractManagement.API.Internal;
 
-public static class InternalHost
+/// <summary>The API server: services, request pipeline, and the endpoints of each area (one InternalHost.*.cs file per area).</summary>
+public static partial class InternalHost
 {
     internal const string UserKey = "Internal.EmployeeId.v1";
     /// <summary>A write the Sếp may do although they cannot edit contracts; the service behind it still checks the permission.</summary>
     private sealed class DirectorAction { }
     public static async Task Run(WebApplicationBuilder builder, string[] args)
+    {
+        var customerSession = AddServices(builder);
+        var app = builder.Build();
+        if (RecoveryCommands.IsCommand(args))
+        {
+            Environment.ExitCode = await RecoveryCommands.RunAsync(args, app.Services);
+            return;
+        }
+        UsePipeline(app, customerSession);
+        MapHealth(app);
+        var api = app.MapGroup("/api/internal");
+        MapAccounts(api);
+        MapCatalog(api);
+        MapQuotations(api);
+        MapTickets(api);
+        var secured = ContractGroup(api);
+        MapContracts(api, secured);
+        MapTemplates(secured);
+        MapDraftWord(app, api, secured);
+        MapSigning(secured);
+        MapLookups(secured);
+        ScanEndpoints.Map(api);
+        CustomerPortalEndpoints.Map(app);
+        await app.RunAsync();
+    }
+
+    /// <summary>Everything the server needs; returns the options of the customers' own session.</summary>
+    private static SessionOptions AddServices(WebApplicationBuilder builder)
     {
         if (builder.Environment.IsDevelopment() && OperatingSystem.IsWindows())
         {
@@ -148,12 +177,11 @@ public static class InternalHost
                 Description = "Gọi GET /api/internal/auth/csrf (hoặc /api/customer/auth/csrf), dán giá trị token vào đây. Session nằm trong cookie của trình duyệt." });
             o.AddSecurityRequirement(doc => new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("csrf", doc)] = [] });
         });
-        var app = builder.Build();
-        if (RecoveryCommands.IsCommand(args))
-        {
-            Environment.ExitCode = await RecoveryCommands.RunAsync(args, app.Services);
-            return;
-        }
+        return customerSession;
+    }
+
+    private static void UsePipeline(WebApplication app, SessionOptions customerSession)
+    {
         // Messages written for people come from this solution; a framework exception's text stays in the log.
         string Shown(Exception e, string fallback)
         {
@@ -190,6 +218,10 @@ public static class InternalHost
         app.UseWhen(c => !IsCustomer(c), b => b.UseSession());
         app.Use(async (context, next) => { await SessionSignIn.EndIfPasswordChanged(context); await next(context); });
         app.UseRateLimiter();
+    }
+
+    private static void MapHealth(WebApplication app)
+    {
         app.MapGet("/health/onlyoffice", async (IConfiguration settings, IHttpClientFactory http, CancellationToken ct) =>
         {
             try { if ((await http.CreateClient(OnlyOfficeConverter.Client).GetStringAsync(OnlyOfficeConverter.ServerUrl(settings) + "/healthcheck", ct)).Trim() == "true") return Results.Ok(new { status = "Ready" }); }
@@ -202,648 +234,33 @@ public static class InternalHost
             await db.Employees.AsNoTracking().Take(1).ToListAsync(ct);
             return Results.Ok(new { status = "Ready", mode = "Internal" });
         });
-        var api = app.MapGroup("/api/internal");
-        api.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) => Results.Ok(new { token = csrf.GetAndStoreTokens(context).RequestToken }));
-        api.MapPost("/auth/login", async (LoginInput input, HttpContext context, IAntiforgery csrf, IInternalRepository repository, MasterDbContext db,
-            Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-        {
-            await csrf.ValidateRequestAsync(context);
-            if (string.IsNullOrWhiteSpace(input.Username) || input.Username.Length > 100 || string.IsNullOrEmpty(input.Password) || input.Password.Length > 200)
-                throw new InternalAppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
-            var username = input.Username.Trim();
-            // Counted per account, however the name is typed (the database ignores case); an unknown name locks the same way, so it tells nothing.
-            var failureKey = LoginFailureKey(await db.Employees.Where(e => e.EmployeeUsername == username).Select(e => (long?)e.EmployeeId).FirstOrDefaultAsync(ct), username);
-            var failures = cache.TryGetValue(failureKey, out int count) ? count : 0;
-            if (failures >= MaxLoginFailures) throw new InternalAppException(429, "Sai mật khẩu quá nhiều lần. Thử lại sau 15 phút hoặc nhờ quản trị cấp lại mật khẩu.");
-            var user = await repository.Authenticate(username, input.Password, ct);
-            // Any internal role gets in; each screen checks its own permission.
-            if (user is null || user.Permissions.Length == 0)
-            {
-                cache.Set(failureKey, failures + 1, TimeSpan.FromMinutes(15));
-                throw new InternalAppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
-            }
-            cache.Remove(failureKey);
-            await SessionSignIn.Employee(context, user.Id, ct);
-            return Results.Ok(user);
-        }).RequireRateLimiting("internal-login");
-        api.MapGet("/auth/me", async (HttpContext c, IInternalRepository r, CancellationToken ct) => Results.Ok(await User(c, r, ct)));
-        api.MapPost("/auth/logout", async (HttpContext c, IAntiforgery csrf) => { await csrf.ValidateRequestAsync(c); c.Session.Clear(); return Results.NoContent(); });
-        api.MapPost("/auth/change-password", async (EmployeeChangePasswordInput input, HttpContext c, IAntiforgery csrf, IInternalRepository r, IEmployeeAdmin accounts, CancellationToken ct) =>
-        {
-            await csrf.ValidateRequestAsync(c);
-            var user = await User(c, r, ct);
-            await accounts.ChangePassword(user.Id, input, ct);
-            await SessionSignIn.Employee(c, user.Id, ct);
-            return Results.Ok(await r.GetUser(user.Id, ct));
-        }).RequireRateLimiting("internal-login");
-        // "Hồ sơ của tôi": the employee's own account. A new email is confirmed by a code sent to it.
-        api.MapGet("/profile", async (HttpContext c, IInternalRepository r, EmployeeProfileService profile, CancellationToken ct) =>
-            Results.Ok(await profile.GetAsync((await User(c, r, ct)).Id, ct)));
-        api.MapPost("/profile/email/code", async (EmailCodeInput input, HttpContext c, IAntiforgery csrf, IInternalRepository r, EmployeeProfileService profile, CancellationToken ct) =>
-        {
-            await csrf.ValidateRequestAsync(c);
-            var user = await User(c, r, ct); RequirePasswordChanged(user);
-            return Results.Ok(new { sentTo = await profile.SendEmailCodeAsync(user.Id, input.Password, input.NewEmail, ct) });
-        }).RequireRateLimiting("internal-login");
-        api.MapPost("/profile/email", async (EmailConfirmInput input, HttpContext c, IAntiforgery csrf, IInternalRepository r, EmployeeProfileService profile, CancellationToken ct) =>
-        {
-            await csrf.ValidateRequestAsync(c);
-            var user = await User(c, r, ct); RequirePasswordChanged(user);
-            return Results.Ok(await profile.ConfirmEmailAsync(user.Id, input.Code, ct));
-        }).RequireRateLimiting("internal-login");
-        var admin = api.MapGroup("/admin").AddEndpointFilter(async (invocation, next) =>
-        {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!user.CanManageEmployees) throw new InternalAppException(403, "Bạn không có quyền quản lý tài khoản nhân viên.");
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
-        });
-        admin.MapGet("/employees", async (IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.Employees(ct)));
-        admin.MapGet("/departments", async (IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.Departments(ct)));
-        admin.MapPost("/employees", async (CreateEmployeeInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.Create(input, Current(c), ct)));
-        admin.MapPut("/employees/{id:long}/position", async (long id, EmployeePositionInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.SetPosition(id, input, Current(c), ct)));
-        admin.MapPut("/employees/{id:long}/status", async (long id, EmployeeStatusInput input, HttpContext c, IEmployeeAdmin a, CancellationToken ct) => Results.Ok(await a.SetStatus(id, input, Current(c), ct)));
-        admin.MapPost("/employees/{id:long}/reset-password", async (long id, HttpContext c, IEmployeeAdmin a, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-        {
-            var result = await a.ResetPassword(id, Current(c), ct);
-            cache.Remove(LoginFailureKey(id, "")); // The new password works right away.
-            return Results.Ok(result);
-        });
-        // Screen groups: any one permission opens the group; writes inside may require more (checked per endpoint).
-        RouteGroupBuilder Screen(string prefix, string denied, params string[] permissions) => api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
-        {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!permissions.Any(user.Permissions.Contains) && !user.IsManager && user.Username != "sysadmin") throw new InternalAppException(403, denied);
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
-        });
-        RouteGroupBuilder PermissionGroup(string prefix, Func<InternalUser, bool> allowed, string denied) =>
-            api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
-            {
-                var c = invocation.HttpContext;
-                var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-                RequirePasswordChanged(user);
-                if (!allowed(user)) throw new InternalAppException(403, denied);
-                c.Items[UserKey] = user;
-                if (!HttpMethods.IsGet(c.Request.Method))
-                    await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-                return await next(invocation);
-            });
-
-        var crm = PermissionGroup("/crm",
-            user => user.Permissions.Contains(CatalogRules.CustomerManage) || AllCustomers(user),
-            "Bạn không có quyền quản lý khách hàng.");
-        crm.MapGet("/customers", async (string? search, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
-        {
-            var user = Current(c);
-            return Results.Ok(await catalog.Customers(search, AllCustomers(user) ? null : user.Id, ct));
-        });
-        crm.MapGet("/owners", async (HttpContext c, MasterDbContext db, CancellationToken ct) =>
-        {
-            if (!AllCustomers(Current(c))) throw new InternalAppException(403, "Bạn không có quyền xem người phụ trách khách hàng.");
-            return Results.Ok(await CustomerOwners(db, ct));
-        });
-        crm.MapPost("/customers", async (CustomerInput input, HttpContext c, IInternalRepository repository, ICatalogAdmin catalog,
-            ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
-        {
-            var created = await repository.CreateCustomer(input, Current(c).Id, ct);
-            if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
-            return Results.Ok(await catalog.CustomerRow(created.Id, ct));
-        });
-        crm.MapPost("/customers/{id:long}/businesses", async (long id, BusinessInput input, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct); return Results.Ok(await r.CreateBusiness(id, input, Current(c).Id, ct)); });
-        crm.MapGet("/customers/{id:long}/businesses", async (long id, HttpContext c, MasterDbContext db,
-            IInternalRepository repository, CancellationToken ct) =>
-        {
-            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
-            return Results.Ok(await repository.Businesses(id, ct));
-        });
-        crm.MapPut("/customers/{id:long}", async (long id, CustomerUpdateInput input, HttpContext c, MasterDbContext db,
-            ICatalogAdmin catalog, CancellationToken ct) =>
-        {
-            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
-            return Results.Ok(await catalog.UpdateCustomer(id, input, Current(c), ct));
-        });
-        crm.MapPut("/customers/{id:long}/status", async (long id, ActiveInput input, HttpContext c, MasterDbContext db,
-            ICatalogAdmin catalog, CancellationToken ct) =>
-        {
-            await RequireCustomer(db, Current(c), id, AllCustomers(Current(c)), ct);
-            return Results.Ok(await catalog.SetCustomerStatus(id, input, Current(c), ct));
-        });
-        crm.MapPut("/customers/{id:long}/owner", async (long id, CustomerOwnerInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
-        {
-            if (!AllCustomers(Current(c))) throw new InternalAppException(403, "Bạn không có quyền chuyển người phụ trách khách hàng.");
-            return Results.Ok(await catalog.SetCustomerOwner(id, input.OwnerId, Current(c), ct));
-        });
-
-        var catalogRoutes = PermissionGroup("/catalog",
-            user => user.Permissions.Contains(CatalogRules.ProductRead) || user.Permissions.Contains(CatalogRules.ProductManage),
-            "Bạn không có quyền xem danh mục sản phẩm.");
-        catalogRoutes.MapGet("/products", async (string? search, ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.Products(search, ct)));
-        catalogRoutes.MapGet("/categories", async (ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.Categories(ct)));
-        catalogRoutes.MapGet("/services", async (ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.Services(ct)));
-        catalogRoutes.MapPost("/products", async (ProductInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.SaveProduct(null, input, RequireProductManage(c), ct)));
-        catalogRoutes.MapPut("/products/{id:long}", async (long id, ProductInput input, HttpContext c, ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.SaveProduct(id, input, RequireProductManage(c), ct)));
-
-        var organization = PermissionGroup("/org",
-            user => user.Permissions.Contains(CatalogRules.DepartmentManage),
-            "Bạn không có quyền quản lý phòng ban.");
-        organization.MapGet("/departments", async (ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.Departments(ct)));
-        organization.MapPut("/departments/{id:long}", async (long id, DepartmentInput input, HttpContext c,
-            ICatalogAdmin catalog, CancellationToken ct) =>
-            Results.Ok(await catalog.UpdateDepartment(id, input, Current(c), ct)));
-
-        var quotations = Screen("/quotations", "Bạn không có quyền quản lý báo giá.", "draft.write");
-        quotations.MapGet("/customers", async (string? search, long? id, HttpContext c, MasterDbContext db, CancellationToken ct) =>
-        {
-            var user = Current(c);
-            var query = db.Customers.AsNoTracking().Where(x => x.CustomerStatus == 1
-                && (user.CanManageAll || user.Username == "sysadmin" || x.CustomerOwnerEmployeeId == user.Id));
-            if (id is { } customerId) query = query.Where(x => x.CustomerId == customerId);
-            if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.CustomerDisplayName.Contains(search)
-                || x.CustomerPersonalPhone.Contains(search) || (x.CustomerEmail != null && x.CustomerEmail.Contains(search)));
-            var customers = await query.OrderBy(x => x.CustomerDisplayName).Take(50)
-                .Select(x => new { id = x.CustomerId, name = x.CustomerDisplayName, rawPhone = x.CustomerPersonalPhone, rawEmail = x.CustomerEmail }).ToListAsync(ct);
-            return Results.Ok(customers.Select(customer => new
-            {
-                id = customer.id,
-                name = customer.name,
-                phone = PhoneNumber.Normalize(customer.rawPhone),
-                email = customer.rawEmail?.Trim(),
-                emailValid = ReviewLink.IsValidEmailAddress(customer.rawEmail)
-            }).ToList());
-        });
-        quotations.MapGet("", async (HttpContext c, QuotationDocumentService service, CancellationToken ct) => Results.Ok(await service.List(Current(c), ct)));
-        quotations.MapPost("", async (QuotationDocumentService.CreateInput input, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
-            Results.Ok(await service.Create(input, Current(c), ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        quotations.MapPost("/{id:long}/duplicate", async (long id, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
-            Results.Ok(await service.Duplicate(id, Current(c), ct)));
-        quotations.MapPut("/{id:long}/customer", async (long id, QuotationDocumentService.CustomerInput input, HttpContext c,
-            QuotationDocumentService service, CancellationToken ct) =>
-            Results.Ok(await service.AssignCustomer(id, input, Current(c), ct)));
-        quotations.MapDelete("/{id:long}", async (long id, HttpContext c, ContractHardDelete service, CancellationToken ct) =>
-        {
-            await service.DeleteQuotationDraft(id, Current(c), ct);
-            return Results.NoContent();
-        });
-        quotations.MapGet("/{id:long}/file", async (long id, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
-            Results.Ok(await service.Read(id, Current(c), ct)));
-        quotations.MapPut("/{id:long}/file", async (long id, QuotationDocumentService.EditorFile input, HttpContext c, QuotationDocumentService service, CancellationToken ct) =>
-            Results.Ok(await service.Save(id, input, Current(c), ct)));
-        quotations.MapPost("/{id:long}/send", async (long id, SendReviewRequest input, HttpContext c, QuotationDocumentService service,
-            IContractReviewRepository reviews, CancellationToken ct) =>
-        {
-            var state = await service.SendState(id, Current(c), ct);
-            return Results.Ok(await reviews.SendReview(id, input with { RowVersion = state.RowVersion, VersionRowVersion = state.VersionRowVersion }, Current(c), ct));
-        });
-        quotations.MapGet("/{id:long}/reviews", async (long id, HttpContext c, IContractReviewRepository reviews, CancellationToken ct) =>
-            Results.Ok(await reviews.Reviews(id, Current(c), ct)));
-        // Hỗ trợ khách hàng: 2 phòng ban (Kỹ thuật, Hành chính) có ticket.handle/ticket.manage.all; Ban Giám Đốc (ticket.oversee) xử lý được ticket của cả 2 phòng
-        var tickets = api.MapGroup("/tickets").AddEndpointFilter(async (invocation, next) =>
-        {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!user.Permissions.Contains("ticket.handle") && !user.Permissions.Contains("ticket.manage.all") && !user.Permissions.Contains("ticket.oversee"))
-                throw new InternalAppException(403, "Bạn không có quyền xử lý yêu cầu hỗ trợ.");
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
-        });
-        tickets.MapGet("", async (string? status, string? priority, string? department, string? keyword, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(await s.GetAllForAdminAsync(TicketActor(c).Id, status, priority, department, keyword, ct)));
-        tickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            await s.GetByIdAsync(id, TicketActor(c).Id, ct) is { } t ? Results.Ok(t) : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền truy cập."));
-        tickets.MapGet("/{id:int}/staff", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetDepartmentStaffAsync(id, TicketActor(c).Id, ct)));
-        tickets.MapPost("/{id:int}/assign", async (int id, AssignTicketToStaffRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.AssignToStaffAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        // A ticket the customer sent to the wrong department: its head passes it on, the new head and the customer are told.
-        tickets.MapGet("/{id:int}/transfer-targets", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.GetTransferTargetsAsync(id, TicketManager(c).Id, ct)));
-        tickets.MapPost("/{id:int}/transfer", async (int id, TransferTicketDepartmentRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.TransferToDepartmentAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        tickets.MapPost("/{id:int}/staff-complete", async (int id, StaffCompleteTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-        {
-            if (string.IsNullOrWhiteSpace(input.Resolution)) throw new ArgumentException("Vui lòng nhập phương án/kết quả xử lý.");
-            return Found(await s.StaffCompleteAsync(id, TicketActor(c).Id, TicketActor(c).Name, input, ct));
-        });
-        tickets.MapPost("/{id:int}/resolve", async (int id, HeadResolveTicketRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.HeadResolveAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        tickets.MapPatch("/{id:int}/status", async (int id, UpdateTicketStatusRequestDto input, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.UpdateTicketStatusAsync(id, TicketManager(c).Id, TicketActor(c).Name, input, ct)));
-        // Ticket notifications of main's AdminNotificationsController: the service already scopes them to the head / assigned staff.
-        tickets.MapGet("/notifications", async (string? status, int? limit, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-        {
-            var (items, unreadCount) = await s.GetAdminNotificationsAsync(TicketActor(c).Id, status ?? "all", Math.Clamp(limit ?? 20, 1, 100), ct);
-            return Results.Ok(new { items, unreadCount });
-        });
-        tickets.MapPatch("/notifications/{id:int}/read", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            await s.MarkAdminNotificationReadAsync(TicketActor(c).Id, id, ct) ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy thông báo."));
-        tickets.MapPost("/notifications/mark-all-read", async (HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Results.Ok(new { changed = await s.MarkAllAdminNotificationsReadAsync(TicketActor(c).Id, ct) }));
-        // Ban Giám Đốc sees every ticket customers sent, in any department, and can delete one; it handles them through /tickets like a head.
-        var directorTickets = api.MapGroup("/director/tickets").AddEndpointFilter(async (invocation, next) =>
-        {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            if (!user.Permissions.Contains("ticket.oversee"))
-                throw new InternalAppException(403, "Chỉ Ban Giám Đốc được xem toàn bộ ticket của khách hàng.");
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
-        });
-        directorTickets.MapGet("", async (ISupportTicketService s, CancellationToken ct) => Results.Ok(await s.GetAllForDirectorAsync(ct)));
-        directorTickets.MapGet("/{id:int}", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            Found(await s.GetByIdForDirectorAsync(id, TicketActor(c).Id, ct)));
-        directorTickets.MapPost("/{id:int}/delete", async (int id, HttpContext c, ISupportTicketService s, CancellationToken ct) =>
-            await s.DeleteByDirectorAsync(id, TicketActor(c).Id, TicketActor(c).Name, ct)
-                ? Results.NoContent() : throw new InternalAppException(404, "Không tìm thấy yêu cầu hỗ trợ."));
-        var secured = api.MapGroup("").AddEndpointFilter(async (invocation, next) =>
-        {
-            var c = invocation.HttpContext;
-            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
-            RequirePasswordChanged(user);
-            var path = (c.Request.Path.Value ?? "").TrimEnd('/').ToLowerInvariant();
-            var directorAction = user.CanApprove && c.GetEndpoint()?.Metadata.GetMetadata<DirectorAction>() is not null;
-            var legalContractRead = user.CanManageLegal && HttpMethods.IsGet(c.Request.Method)
-                && (path is "/api/internal/contract-drafts" or "/api/internal/contract-progress"
-                    or "/api/internal/contract-signing-monitor" or "/api/internal/company-signing/queue" or "/api/internal/contract-templates"
-                    or "/api/internal/contract-template-library" or "/api/internal/document-categories"
-                    || System.Text.RegularExpressions.Regex.IsMatch(path,
-                        @"^/api/internal/(contract-drafts/\d+(/(approval|internal-approval|internal-comments|checklist|reviews|versions|word/content|print-pdf|related))?|contract-signing-monitor/\d+|company-signing/\d+/document|contract-templates/\d+(/(checklist|format))?)$"));
-            var legalWorkflowAction = user.CanManageLegal && HttpMethods.IsPost(c.Request.Method)
-                && System.Text.RegularExpressions.Regex.IsMatch(path,
-                    @"^/api/internal/(contract-drafts/\d+/(approval/(approve|return)|internal-approval|internal-comments|checklist)|contract-comments/\d+/resolve)$");
-            if (!user.CanWrite && !user.CanCheck && !user.CanApprove && !user.CanManageTemplates && !legalContractRead && !legalWorkflowAction)
-                throw new InternalAppException(403, "Bạn không có quyền sử dụng chức năng hợp đồng.");
-            // The Sếp drafts, sends and signs a renewal themselves; each service still checks it is a renewal they made.
-            var directorRenewalAction = user.CanApprove
-                && ((HttpMethods.IsPut(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path, @"^/api/internal/contract-drafts/\d+$"))
-                    || (HttpMethods.IsPost(c.Request.Method) && System.Text.RegularExpressions.Regex.IsMatch(path,
-                        @"^/api/internal/(contract-drafts|contract-drafts/from-renewal/\d+/word/[a-z-]+|contract-drafts/\d+/(word/[a-z-]+|send-review|versions|ensure-signing)|contract-reviews/\d+/(resend-link|followup))$")));
-            if (!HttpMethods.IsGet(c.Request.Method) && !user.CanWrite && !user.CanCheck && !user.CanManageTemplates
-                && !legalWorkflowAction && !directorAction && !directorRenewalAction
-                // Ban Giám Đốc sets the contract number rule too (ContractNumberRules.Save checks it).
-                && !(user.CanApprove && path.StartsWith("/api/internal/number-rules/")) && !path.Contains("/approval/") && !path.EndsWith("/internal-approval") && !path.EndsWith("/internal-comments") && !path.EndsWith("/word-preview"))
-                throw new InternalAppException(403, "Bạn chỉ có quyền xem và duyệt hồ sơ.");
-            if (path.StartsWith("/api/internal/contract-templates/") && (path.EndsWith("/extract") || path.EndsWith("/preview") || path.EndsWith("/activate") || path.EndsWith("/import")) && !user.CanManageTemplates)
-                throw new InternalAppException(403, "Chỉ Hành chính được quản lý mẫu hợp đồng.");
-            c.Items[UserKey] = user;
-            if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
-            return await next(invocation);
-        });
-        secured.MapGet("/contract-drafts/{id:long}/approval", async (long id, HttpContext c, InternalApprovalService s, CancellationToken ct) => Results.Ok(await s.View(id, Current(c), ct)));
-        secured.MapPost("/contract-drafts/{id:long}/approval/{action}", async (long id, string action, ApprovalAction input, HttpContext c, InternalApprovalService s, CancellationToken ct) => { await s.Act(id, action, input, Current(c), ct); return Results.NoContent(); });
-        secured.MapPost("/contract-drafts/{id:long}/internal-comments", async (long id, InternalCommentInput input, HttpContext c, InternalApprovalService s, CancellationToken ct) => { await s.Comment(id, input, Current(c), ct); return Results.NoContent(); });
-        // Any signed-in employee: the board sees every contract ending within 30 days, others the ones they are in charge of.
-        api.MapGet("/contracts/expiring", async (bool? expired, HttpContext c, IInternalRepository r, ContractExpiryReminders reminders, CancellationToken ct) =>
-        {
-            var user = await User(c, r, ct);
-            RequirePasswordChanged(user);
-            return Results.Ok(await reminders.Expiring(ContractExpiryReminders.Today(DateTime.UtcNow), user.CanManageAll ? null : user.Id, ct, expired == true, true));
-        });
-        secured.MapDelete("/contract-templates/{id:long}", async (long id, HttpContext c, InternalRepository repository, CancellationToken ct) =>
-        { await repository.DeleteTemplate(id, Current(c), ct); return Results.NoContent(); });
-        // The template library (Tạo mẫu văn bản): every type, hidden ones included; changing a template needs template.manage.
-        secured.MapGet("/contract-template-library", async (InternalRepository repository, CancellationToken ct) => Results.Ok(await repository.TemplateLibrary(ct)));
-        secured.MapPut("/contract-templates/{id:long}", async (long id, TemplateInfoInput input, HttpContext c, InternalRepository repository, CancellationToken ct) =>
-            Results.Ok(await repository.UpdateTemplate(id, input, Current(c), ct)));
-        secured.MapPost("/contract-templates/{id:long}/restore", async (long id, HttpContext c, InternalRepository repository, CancellationToken ct) =>
-            Results.Ok(await repository.RestoreTemplate(id, Current(c), ct)));
-        // Contract print format (Thiết lập tham số hợp đồng): read by everyone, changed by Hành chính.
-        secured.MapGet("/contract-templates/{id:long}/format", async (long id, ContractFormatSettings s, CancellationToken ct) => Results.Ok(await s.Get(id, ct)));
-        // The settings a new Word template starts with, shown while it is being made (it has no id yet).
-        secured.MapGet("/contract-templates/format-defaults", () => Results.Ok(new {
-            format = ContractManagement.Domain.Internal.ContractFormat.Default with { WordOverrides = [] },
-            fonts = ContractManagement.Domain.Internal.ContractFormat.Fonts }));
-        secured.MapPost("/contract-templates/{id:long}/format-preview", async (long id, ContractManagement.Domain.Internal.ContractFormat input, HttpContext c, IInternalRepository repository, InternalWordTemplates word, CancellationToken ct) =>
-        {
-            if (!Current(c).CanManageTemplates) throw new InternalAppException(403, "Bạn không có quyền quản lý mẫu.");
-            var template = (await repository.Templates(ct)).SingleOrDefault(t => t.Id == id && t.WordStorageKey is not null)
-                ?? throw new InternalAppException(404, "Không tìm thấy mẫu Word đang hoạt động.");
-            var pdf = await word.PreviewStoredWord(template with { PrintFormat = ContractFormatSettings.ValidateWord(input) }, true, ct);
-            return Results.Ok(new { base64 = Convert.ToBase64String(pdf) });
-        });
-        secured.MapPut("/contract-templates/{id:long}/format", async (long id, ContractManagement.Domain.Internal.ContractFormat input, HttpContext c, ContractFormatSettings s, CancellationToken ct) => Results.Ok(await s.Save(id, input, Current(c), ct)));
-        // Document types (Loại văn bản): everyone reads them for labels; Hành chính adds, changes, hides or deletes them.
-        secured.MapGet("/document-categories", async (DocumentCategories s, CancellationToken ct) => Results.Ok(await s.List(ct)));
-        secured.MapPost("/document-categories", async (DocumentCategoryInput input, HttpContext c, DocumentCategories s, CancellationToken ct) =>
-            Results.Ok(await s.Create(input, Current(c), ct)));
-        secured.MapPut("/document-categories/{id:int}", async (int id, DocumentCategoryInput input, HttpContext c, DocumentCategories s, CancellationToken ct) =>
-            Results.Ok(await s.Update(id, input, Current(c), ct)));
-        secured.MapDelete("/document-categories/{id:int}", async (int id, HttpContext c, DocumentCategories s, CancellationToken ct) =>
-        { await s.Delete(id, Current(c), ct); return Results.NoContent(); });
-        // The contract bell: every signed-in employee sees their own contract notifications; the item opens the contract.
-        api.MapGet("/contract-notifications", async (int? limit, HttpContext c, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
-            Results.Ok(await feed.List(await User(c, r, ct), limit ?? 20, ct)));
-        api.MapPost("/contract-notifications/{id:long}/read", async (long id, HttpContext c, IAntiforgery csrf, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
-        { await csrf.ValidateRequestAsync(c); await feed.MarkRead(await User(c, r, ct), id, ct); return Results.NoContent(); });
-        api.MapPost("/contract-notifications/read-all", async (HttpContext c, IAntiforgery csrf, IInternalRepository r, ContractNotificationFeed feed, CancellationToken ct) =>
-        { await csrf.ValidateRequestAsync(c); await feed.MarkRead(await User(c, r, ct), null, ct); return Results.NoContent(); });
-        secured.MapGet("/contract-templates", async (IInternalRepository r, CancellationToken ct) => Results.Ok(await r.Templates(ct)));
-        // A rejected or cancelled contract removed for good (Quản lý hợp đồng).
-        secured.MapDelete("/contract-drafts/{id:long}", async (long id, HttpContext c, ContractHardDelete service, CancellationToken ct) =>
-        { await service.Delete(id, Current(c), ct); return Results.NoContent(); });
-        secured.MapGet("/contract-progress", async ([AsParameters] ProgressFilter filter, HttpContext c, ContractProgressService service, CancellationToken ct) => Results.Ok(await service.List(filter, Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/word/content", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
-            var draft = await drafts.Get(id, Current(c), ct);
-            // Filled as it prints: the stored Word keeps {{…}} for the amounts.
-            var bytes = await service.Render(draft.Content, draft.Content.TemplateSnapshot!, pdf: false, ct);
-            return Results.Ok(new { name = draft.Content.Name, blocks = InternalWordDocument.Blocks(bytes, true), sourceToken = "", documentBase64 = "" });
-        });
-        var wordDrafts = secured.MapGroup("/contract-drafts/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
-            var context = invocation.HttpContext;
-            var actor = Current(context);
-            var id = invocation.GetArgument<long>(0);
-            var drafts = context.RequestServices.GetRequiredService<InternalDraftService>();
-            var draft = await drafts.Get(id, actor, context.RequestAborted);
-            if (!InternalDraftService.CanEditTerms(actor, draft.EmployeeId, draft.Content)) throw new InternalAppException(403, "Bạn không có quyền sửa Word của nháp này.");
-            if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");
-            context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
-            context.Items["draftWordSaved"] = draft.Content;
-            return await next(invocation);
-        });
-        secured.MapGet("/contract-drafts/{id:long}/renewal-source", async (long id, HttpContext c, InternalDraftService service, CancellationToken ct) =>
-            Results.Ok(await service.RenewalSource(id, Current(c), ct)));
-        foreach (var renewal in new[] { false, true })
-        {
-        var newDraftWord = secured.MapGroup(renewal ? "/contract-drafts/from-renewal/{id:long}/word" : "/contract-drafts/from-template/{id:long}/word").AddEndpointFilter(async (invocation, next) => {
-            var context = invocation.HttpContext;
-            var actor = Current(context);
-            if (!actor.CanWrite && !actor.CanCheck && !(renewal && actor.CanApprove)) throw new InternalAppException(403, "Bạn không có quyền tạo nháp.");
-            if (renewal)
-            {
-                var draft = await context.RequestServices.GetRequiredService<InternalDraftService>().RenewalSource(invocation.GetArgument<long>(0), actor, context.RequestAborted);
-                context.Items["draftWordSource"] = draft.Content.TemplateSnapshot;
-                return await next(invocation);
-            }
-            var templates = await context.RequestServices.GetRequiredService<IInternalRepository>().Templates(context.RequestAborted);
-            context.Items["draftWordSource"] = templates.SingleOrDefault(t => t.Id == invocation.GetArgument<long>(0) && t.WordStorageKey != null)
-                ?? throw new InternalAppException(404, "Không tìm thấy mẫu Word đang hoạt động.");
-            return await next(invocation);
-        });
-        newDraftWord.MapPost("/extract", async (long id, HttpContext c, InternalWordTemplates service, CancellationToken ct) => {
-            var bytes = await service.ReadWord((ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, ct);
-            return Results.Ok(await service.Extract(new TemplateFileInput("hop-dong.docx", Convert.ToBase64String(bytes)), Current(c).Id, ct));
-        });
-        newDraftWord.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
-            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        newDraftWord.MapPost("/office-refill", async (long id, WordOfficeRefill input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.OfficeRefill(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, true, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        newDraftWord.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, null, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        }
-        wordDrafts.MapPost("/extract", async (long id, HttpContext c, InternalDraftService drafts, InternalWordTemplates service, CancellationToken ct) => {
-            var draft = await drafts.Get(id, Current(c), ct);
-            if (!draft.CanEdit) throw new InternalAppException(409, "Hồ sơ đang khóa.");
-            var bytes = await service.ReadWord(draft.Content.TemplateSnapshot!, ct);
-            return Results.Ok(await service.Extract(new TemplateFileInput("hop-dong.docx", Convert.ToBase64String(bytes)), Current(c).Id, ct));
-        });
-        wordDrafts.MapPost("/office-open", (long id, WordEditorPreview input, HttpContext c, InternalWordTemplates service) =>
-            Results.Ok(service.OfficeOpen(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, Current(c).Id,
-                (ContractManagement.Domain.Internal.DraftContent)c.Items["draftWordSaved"]!)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        wordDrafts.MapPost("/office-refill", async (long id, WordOfficeRefill input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.OfficeRefill(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, false, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        wordDrafts.MapPost("/office-preview", async (long id, WordOfficePreview input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.OfficePreview(input, (ContractManagement.Domain.Internal.TemplateDefinition)c.Items["draftWordSource"]!, id, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        wordDrafts.MapPost("/preview", async (long id, WordTemplateInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) => Results.Ok(await service.Preview(input, Current(c).Id, ct)))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        wordDrafts.MapPost("/activate", async (long id, WordDraftSave input, HttpContext c, InternalWordTemplates service, CancellationToken ct) => { await service.SaveDraftWord(id, input, Current(c), ct); return Results.NoContent(); })
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        var management = secured.MapGroup("/template-library").AddEndpointFilter(async (ctx, next) =>
-        {
-            if (!Current(ctx.HttpContext).CanManageTemplates) return Results.StatusCode(403);
-            return await next(ctx);
-        });
-        management.MapGet("", async (InternalRepository r, CancellationToken ct) => Results.Ok(await r.TemplateLibrary(true, ct)));
-        management.MapGet("/{id:long}/editor", async (long id, InternalRepository r, MasterDbContext db, InternalWordTemplates service, HttpContext c, CancellationToken ct) =>
-        {
-            var row = await db.ContractTemplates.AsNoTracking().SingleOrDefaultAsync(t => t.ContractTemplateId == id && t.IsActive, ct);
-            var template = (await r.TemplateLibrary(true, ct, id)).SingleOrDefault();
-            if (row == null || template == null) return Results.NotFound();
-            return Results.Ok(new { extraction = await service.OpenTemplate(template, Current(c).Id, ct),
-                stamp = (row.UpdatedDate ?? row.CreatedDate).Ticks.ToString(), template });
-        });
-        management.MapPost("/{id:long}/preview", async (long id, WordTemplateInput input, HttpContext c, InternalRepository repository, InternalWordTemplates service, CancellationToken ct) =>
-        {
-            var template = (await repository.TemplateLibrary(true, ct, id)).SingleOrDefault()
-                ?? throw new InternalAppException(404, "Không tìm thấy mẫu đang hoạt động.");
-            var format = template.WordStorageKey is null ? null : template.PrintFormat;
-            return Results.Ok(await service.Preview(input, Current(c).Id, ct, format));
-        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        management.MapPut("/{id:long}", async (long id, string stamp, WordActivation input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.Activate(input, Current(c).Id, ct, id, stamp))).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        // A blank contract to write from scratch; it then goes through extract like an uploaded file.
-        secured.MapPost("/contract-templates/word/blank", () =>
-            Results.Ok(new { fileName = "van-ban-moi.docx", base64 = Convert.ToBase64String(InternalWordDocument.Blank()) }));
-        secured.MapPost("/contract-templates/word/extract", async (TemplateFileInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.Extract(input, Current(c).Id, ct)));
-        secured.MapPost("/contract-templates/word/preview", async (WordTemplateInput input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.Preview(input, Current(c).Id, ct))).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        secured.MapPost("/contract-templates/word/activate", async (WordActivation input, HttpContext c, InternalWordTemplates service, CancellationToken ct) =>
-            Results.Ok(await service.Activate(input, Current(c).Id, ct))).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(48 * 1024 * 1024));
-        secured.MapPost("/contract-drafts/word-preview", async (WordDraftPreview input, HttpContext c,
-            InternalDraftService drafts, IInternalRepository repository, InternalWordTemplates service, CancellationToken ct) =>
-        {
-            var draft = input.DraftId.HasValue ? await drafts.Get(input.DraftId.Value, Current(c), ct) : null;
-            var template = draft is not null
-                ? draft.Content.TemplateSnapshot
-                : (await repository.Templates(ct)).SingleOrDefault(t => t.Id == input.Content.TemplateId);
-            if (template is null) throw new ArgumentException("Không tìm thấy mẫu hợp đồng.");
-            var previewContent = draft?.Content ?? input.Content;
-            if (draft is null || draft.CanEdit) previewContent.UseTimesNewRoman = true;
-            var bytes = await service.Render(previewContent, template, input.Pdf, ct);
-            return Results.Ok(new { base64 = Convert.ToBase64String(bytes), contentType = input.Pdf ? "application/pdf" : InternalWordDocument.Mime });
-        });
-        secured.MapGet("/contract-templates/{id:long}/word-details", async (long id, IInternalRepository repository, InternalWordTemplates service, CancellationToken ct) => {
-            var template = (await repository.Templates(ct)).SingleOrDefault(t => t.Id == id)
-                ?? throw new ArgumentException("Không tìm thấy mẫu hợp đồng đang hoạt động.");
-            return Results.Ok(InternalWordDetails.Extract(await service.ReadWord(template, ct), template.Name));
-        });
-        secured.MapPost("/contract-templates/{id:long}/word-preview", async (long id, WordStoredPreview input, IInternalRepository repository, InternalWordTemplates service, CancellationToken ct) => {
-            var template = (await repository.Templates(ct)).SingleOrDefault(t => t.Id == id)
-                ?? throw new ArgumentException("Không tìm thấy mẫu hợp đồng đang hoạt động.");
-            var bytes = await service.PreviewStoredWord(template, input.Pdf, ct);
-            return Results.Ok(new { base64 = Convert.ToBase64String(bytes), contentType = input.Pdf ? "application/pdf" : InternalWordDocument.Mime });
-        });
-        secured.MapGet("/contract-templates/{id:long}", async (long id, IInternalRepository r, CancellationToken ct) =>
-            (await r.Templates(ct)).FirstOrDefault(t => t.Id == id) is { } t ? Results.Ok(t) : Results.NotFound());
-        // Bên A of a draft refilled from the customer record (the person, or the legal entity chosen in the draft).
-        secured.MapGet("/customers/{id:long}/profile", async (long id, long? businessId, HttpContext c, MasterDbContext db, InternalRepository repository, CancellationToken ct) =>
-        {
-            await RequireCustomer(db, Current(c), id, DraftSeesAllCustomers(Current(c)), ct);
-            return await repository.CustomerProfileFor(id, businessId, ct) is { } profile ? Results.Ok(profile) : Results.NotFound();
-        });
-        // The code each document type puts in the number (DTC-HĐKT-…), set on the number rule screen.
-        secured.MapGet("/number-rules/types", async (HttpContext c, DocumentCategories s, CancellationToken ct) =>
-            Current(c).CanCheck || Current(c).CanApprove || Current(c).CanManageTemplates ? Results.Ok(await s.NumberCodes(ct))
-                : throw new InternalAppException(403, "Bạn không có quyền xem quy tắc."));
-        secured.MapPut("/number-rules/types/{id:int}", async (int id, DocumentNumberCodeInput input, HttpContext c, DocumentCategories s, CancellationToken ct) =>
-            Results.Ok(await s.SetNumberCode(id, input.Code, Current(c), ct)));
-        secured.MapGet("/number-rules/{owner:long}", async (long owner, long? customerId, HttpContext c, ContractNumberRules rules, CancellationToken ct) => {
-            if (!Current(c).CanWrite && !Current(c).CanCheck && !Current(c).CanApprove) throw new InternalAppException(403, "Bạn không có quyền xem quy tắc.");
-            await rules.CheckOwner(owner, customerId, ct);
-            return Results.Ok(new { rule = await rules.Read(owner, ct) });
-        });
-        secured.MapPost("/number-rules/{owner:long}", async (long owner, long? customerId, NumberRule input, HttpContext c, ContractNumberRules rules, CancellationToken ct) =>
-            Results.Ok(await rules.Save(owner, customerId, input, Current(c), false, ct)));
-        secured.MapPut("/number-rules/{owner:long}", async (long owner, long? customerId, NumberRule input, HttpContext c, ContractNumberRules rules, CancellationToken ct) =>
-            Results.Ok(await rules.Save(owner, customerId, input, Current(c), true, ct)));
-        secured.MapGet("/customers/lookup", async (string? search, InternalRepository repository, CancellationToken ct) =>
-            Results.Ok(await repository.LookupCustomers(search, ct)));
-        // Drafts: a sale picks among their own customers (a sales manager too); Hành chính and Ban Giám Đốc among all.
-        // A manager still opens the businesses of a customer in a draft of their team (DraftSeesAllCustomers).
-        secured.MapGet("/customers", async (string? search, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-            Results.Ok(await r.Customers(search, ct, AllCustomers(Current(c)) ? null : Current(c).Id)));
-        secured.MapGet("/customers/{id:long}/businesses", async (long id, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, DraftSeesAllCustomers(Current(c)), ct); return Results.Ok(await r.Businesses(id, ct)); });
-        secured.MapPost("/customers/{id:long}/businesses", async (long id, BusinessInput input, HttpContext c, MasterDbContext db, IInternalRepository r, CancellationToken ct) =>
-        { await RequireCustomer(db, Current(c), id, DraftSeesAllCustomers(Current(c)), ct); return Results.Ok(await r.CreateBusiness(id, input, Current(c).Id, ct)); });
-        secured.MapPost("/customers", async (CustomerInput input, HttpContext c, IInternalRepository r, ContractManagement.Infrastructure.Email.CustomerWelcomeMailer welcome, CancellationToken ct) =>
-        {
-            var created = await r.CreateCustomer(input, Current(c).Id, ct);
-            if (!string.IsNullOrWhiteSpace(input.Email)) await welcome.TrySendAsync(created.Id, ct);
-            return Results.Ok(created);
-        });
-        secured.MapGet("/products", async (string? search, IInternalRepository r, CancellationToken ct) => Results.Ok(await r.Products(search, ct)));
-        secured.MapGet("/employees", async (HttpContext c, IInternalRepository r, CancellationToken ct) => {
-            if (!Current(c).CanManageAll) throw new InternalAppException(403, "Bạn không có quyền xem danh sách nhân viên.");
-            return Results.Ok(await r.Employees(ct));
-        });
-        secured.MapGet("/contract-drafts", async (string? search, string? ownerId, int? status, string? partyType, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-        {
-            var user = Current(c); long? owner = user.CanManageContractWorkflow ? null : user.Id;
-            if (!string.IsNullOrEmpty(ownerId)) { if (!user.CanManageContractWorkflow) throw new InternalAppException(403, "Không được lọc nháp của nhân viên khác.");
-                if (!long.TryParse(ownerId, out var parsed) || parsed <= 0) throw new ArgumentException("Nhân viên không hợp lệ."); owner = parsed; }
-            return Results.Ok(await r.Drafts(owner, search, status, ct, partyType));
-        });
-        secured.MapGet("/signed-contracts", async (string? search, int? page, long? documentId, string? sort, bool? desc, string? method, HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.SignedContracts(Current(c), search, page ?? 1, ct, documentId, sort, desc ?? true, method is "PAPER" or "ELECTRONIC" ? method : null)));
-        // Theo dõi sau ký: handover, payments due and received, expiry of signed contracts.
-        secured.MapGet("/contract-after-signing", async ([AsParameters] AfterSigningFilter filter, HttpContext c, ContractAfterSigningService service, CancellationToken ct) =>
-            Results.Ok(await service.List(filter, Current(c), PaymentDueDates.VietnamDay(DateTime.UtcNow), ct)));
-        secured.MapPut("/signed-contracts/{documentId:long}/versions/{versionId:long}/handover", async (long documentId, long versionId, HandoverInput input,
-            HttpContext c, ContractAfterSigningService service, CancellationToken ct) =>
-        { await service.RecordHandover(Current(c), documentId, versionId, input, DateTime.UtcNow, ct); return Results.NoContent(); });
-        var signedPayments = secured.MapGroup("/signed-contracts/{documentId:long}/versions/{versionId:long}/payments");
-        signedPayments.MapGet("", async (long documentId, long versionId, HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.SignedPayments(Current(c), documentId, versionId, ct)));
-        signedPayments.MapPost("/{installmentId:long}/confirm", async (long documentId, long versionId, long installmentId,
-            HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
-        {
-            await signing.ConfirmSignedPayment(Current(c), documentId, versionId, installmentId, ct);
-            return Results.NoContent();
-        });
-        secured.MapGet("/signed-contracts/{documentId:long}/versions/{versionId:long}/pdf", async (long documentId, long versionId,
-            HttpContext c, ICustomerSigningService signing, CancellationToken ct) =>
-        {
-            c.Response.Headers.CacheControl = "private, no-store";
-            return Results.File(await signing.InternalFinalDocument(Current(c), documentId, versionId, ct), "application/pdf");
-        });
-        secured.MapGet("/contract-signing-monitor", async (string? search, int? status, string? partyType, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-        {
-            if (!Current(c).CanManageContractWorkflow) throw new InternalAppException(403, "Bạn không có quyền theo dõi ký.");
-            return Results.Ok(await r.SigningMonitor(string.IsNullOrWhiteSpace(search) ? null : search.Trim(), status, ct, partyType));
-        });
-        secured.MapGet("/contract-signing-monitor/{id:long}", async (long id, HttpContext c, IInternalRepository r, CancellationToken ct) =>
-        {
-            if (!Current(c).CanManageContractWorkflow) throw new InternalAppException(403, "Bạn không có quyền theo dõi ký.");
-            return await r.SigningMonitorDetail(id, ct) is { } detail ? Results.Ok(detail) : Results.NotFound();
-        });
-        secured.MapGet("/contract-drafts/{id:long}", async (long id, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Get(id, Current(c), ct)));
-        // A contract's attached documents (appendix, handover record…) and the child templates it can make them from.
-        secured.MapGet("/contract-drafts/{id:long}/related", async (long id, HttpContext c, InternalRepository r, CancellationToken ct) => Results.Ok(await r.Related(id, Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/dependent-templates", async (long id, HttpContext c, InternalRepository r, CancellationToken ct) => Results.Ok(await r.DependentSource(id, Current(c), ct)));
-        secured.MapPost("/contract-drafts", async (SaveDraftRequest request, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Save(null, request, Current(c), ct)));
-        secured.MapPut("/contract-drafts/{id:long}", async (long id, SaveDraftRequest request, HttpContext c, InternalDraftService s, CancellationToken ct) => Results.Ok(await s.Save(id, request, Current(c), ct)));
-        secured.MapPost("/contract-drafts/{id:long}/send-review", async (long id, SendReviewRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-            Results.Ok(await r.SendReview(id, input, Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/reviews", async (long id, HttpContext c, IContractReviewRepository r, CancellationToken ct) => Results.Ok(await r.Reviews(id, Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/versions", async (long id, HttpContext c, IContractReviewRepository r, CancellationToken ct) => Results.Ok(await r.VersionHistory(id, Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/internal-approval", async (long id, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-        {
-            var approval = await r.InternalApproval(id, Current(c), ct);
-            return approval is null ? Results.Content("null", "application/json") : Results.Ok(approval);
-        });
-        secured.MapPost("/contract-drafts/{id:long}/internal-approval", async (long id, InternalApprovalDecisionRequest input, HttpContext c, IContractReviewRepository r, IInternalSigningService signing, CancellationToken ct) =>
-        {
-            var actor = Current(c);
-            var state = await r.ResolveInternalApproval(id, input, actor, ct);
-            if (!input.Approve) return Results.Ok(state);
-            var signingSession = await signing.StartAfterFinalApproval(id, actor, ct);
-            return Results.Ok(state with { SigningStarted = signingSession is not null });
-        });
-        secured.MapPost("/contract-drafts/{id:long}/ensure-signing", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.StartAfterFinalApproval(id, Current(c), ct)));
-        secured.MapGet("/company-signing/queue", async (HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.Queue(Current(c), ct)));
-        secured.MapGet("/contract-drafts/{id:long}/print-pdf", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-        { var (pdf, name) = await signing.PrintPdf(id, Current(c), ct); return Results.File(pdf, "application/pdf", name); });
-        secured.MapGet("/company-signing/{id:long}/document", async (long id, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-        {
-            var document = await signing.CompanyDocument(id, Current(c), ct);
-            // The signing screen warns the director when this is the copy kept at sending.
-            if (document.IsStoredCopy) c.Response.Headers["X-Stored-Copy"] = "1";
-            return Results.File(document.Content, "application/pdf", $"contract-{id}.pdf");
-        });
-        secured.MapPost("/company-signing/{id:long}/sign", async (long id, CompanySignatureRequest input, HttpContext c, IInternalSigningService signing, CancellationToken ct) =>
-            Results.Ok(await signing.SignCompany(id, input, Current(c), ct))).WithMetadata(new DirectorAction());
-        secured.MapPost("/contract-drafts/{id:long}/versions", async (long id, NewVersionRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-            Results.Ok(await r.CreateVersion(id, input, Current(c), ct)));
-        secured.MapPost("/contract-reviews/{id:long}/followup", async (long id, FollowupRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-            Results.Ok(await r.Followup(id, input, Current(c), ct)));
-        secured.MapPost("/contract-reviews/{id:long}/comments", async (long id, CommentInput input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-            Results.Ok(await r.EmployeeComment(id, input, Current(c), ct)));
-        secured.MapPost("/contract-comments/{id:long}/resolve", async (long id, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-        { await r.ResolveComment(id, Current(c), ct); return Results.NoContent(); });
-        secured.MapPost("/contract-reviews/{id:long}/resend-link", async (long id, ResendLinkRequest input, HttpContext c, IContractReviewRepository r, CancellationToken ct) =>
-            Results.Ok(await r.ResendLink(id, input, Current(c), ct)));
-        secured.MapPost("/customers/{id:long}/reset-temp-password", (long id, HttpContext c, IContractReviewRepository r, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-            IssueCustomerPassword(id, r.ResetTemporaryPassword(id, Current(c), ct), db, cache, ct)).WithMetadata(new DirectorAction());
-        secured.MapPost("/customers/{id:long}/account", (long id, HttpContext c, IContractReviewRepository r, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct) =>
-            IssueCustomerPassword(id, r.CreateCustomerAccount(id, Current(c), ct), db, cache, ct)).WithMetadata(new DirectorAction());
-        static async Task<IResult> IssueCustomerPassword(long id, Task<ResetTemporaryPasswordResult> issue, MasterDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, CancellationToken ct)
-        {
-            var result = await issue;
-            // A new password also lifts the wrong-password lock, so the customer can log in right away.
-            if (ContractManagement.Domain.Internal.PhoneNumber.Normalize(await db.Customers.Where(x => x.CustomerId == id).Select(x => x.CustomerPersonalPhone).SingleOrDefaultAsync(ct)) is { } phone)
-                cache.Remove(ReviewLinkOtp.LoginFailureKey(phone));
-            return Results.Ok(result);
-        }
-        // The sale resends the login code: lifts the customer's code / phone / password locks and texts a new code to the contract phone.
-        secured.MapPost("/contract-reviews/{id:long}/resend-otp", async (long id, HttpContext c, ICustomerPortalRepository r, ReviewLinkOtp otp, CancellationToken ct) =>
-        { await otp.ResendByEmployee(await r.ActiveLink(id, Current(c), ct), ct); return Results.NoContent(); });
-        ScanEndpoints.Map(api);
-        // Template managers write templates in OnlyOffice; whoever writes contract drafts writes their Word content there too.
-        OnlyOfficeEndpoints.Map(api, secured.MapGroup("/onlyoffice").AddEndpointFilter(async (ctx, next) =>
-        {
-            var user = Current(ctx.HttpContext);
-            if (!user.CanManageTemplates && !user.CanWrite && !user.CanCheck && !user.CanApprove) return Results.StatusCode(403);
-            return await next(ctx);
-        }), app.Configuration, app.Environment);
-        CustomerPortalEndpoints.Map(app);
-        await app.RunAsync();
     }
+
+    // Screen groups: any one permission opens the group; writes inside may require more (checked per endpoint).
+    private static RouteGroupBuilder Screen(RouteGroupBuilder api, string prefix, string denied, params string[] permissions) => api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
+    {
+        var c = invocation.HttpContext;
+        var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
+        RequirePasswordChanged(user);
+        if (!permissions.Any(user.Permissions.Contains) && !user.IsManager && user.Username != "sysadmin") throw new InternalAppException(403, denied);
+        c.Items[UserKey] = user;
+        if (!HttpMethods.IsGet(c.Request.Method)) await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
+        return await next(invocation);
+    });
+
+    private static RouteGroupBuilder PermissionGroup(RouteGroupBuilder api, string prefix, Func<InternalUser, bool> allowed, string denied) =>
+        api.MapGroup(prefix).AddEndpointFilter(async (invocation, next) =>
+        {
+            var c = invocation.HttpContext;
+            var user = await User(c, c.RequestServices.GetRequiredService<IInternalRepository>(), c.RequestAborted);
+            RequirePasswordChanged(user);
+            if (!allowed(user)) throw new InternalAppException(403, denied);
+            c.Items[UserKey] = user;
+            if (!HttpMethods.IsGet(c.Request.Method))
+                await c.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(c);
+            return await next(invocation);
+        });
+
     private static InternalUser Current(HttpContext c) => (InternalUser)c.Items[UserKey]!;
     private static (int Id, string Name) TicketActor(HttpContext c) { var user = Current(c); return (CustomerPortalEndpoints.TicketId(user.Id), user.Name); }
     /// <summary>Assigning, closing, replying to the customer and changing status are the department head's (main's workflow; the service relies on the UI for assign).</summary>

@@ -8,6 +8,7 @@ import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import { DateInput } from "@/components/ui/custom/date-input";
 import PortalHeader from "@/components/portal/portal-header";
+import CollapsibleNote from "@/components/portal/collapsible-note";
 import DocumentTabs from "@/components/portal/document-tabs";
 import Pager, { byDate, DateSortHeader, usePaged, type DateOrder } from "@/components/portal/pager";
 import { toast } from "@/components/ui/sonner";
@@ -290,7 +291,7 @@ export default function CustomerVaultPage() {
           <tbody>{itemPage.rows.map(item => <tr key={item.id}>
             <td style={{ maxWidth: 320 }}><strong style={{ overflowWrap: "anywhere" }}><Highlight text={item.title} query={query}/></strong>
               <div className={s.muted} style={{ fontSize: 13 }}>{item.category ? <><Highlight text={item.category} query={query}/> · </> : ""}<Highlight text={item.fileName} query={query}/> · {mb(item.sizeBytes)}{item.pageCount ? ` · ${item.pageCount} trang` : ""}</div>
-              {item.note && <div className={s.muted} style={{ fontSize: 13, overflowWrap: "anywhere" }}><Highlight text={item.note} query={query}/></div>}
+              {item.note && <CollapsibleNote text={item.note}><Highlight text={item.note} query={query}/></CollapsibleNote>}
               <Expiry item={item}/>
               {item.sameContractCode.length > 0 && <div style={{ fontSize: 13, color: "var(--warning-ink)" }}>Có thể trùng: cùng số hợp đồng với {item.sameContractCode.length} tài liệu khác</div>}</td>
             <td style={{ fontSize: 13, maxWidth: 300 }}>

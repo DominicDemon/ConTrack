@@ -12,6 +12,7 @@ import '../../utils/scan_pdf_builder.dart';
 import 'scan_review_page.dart';
 import '../../utils/note_limits.dart';
 import '../../utils/vault_search.dart';
+import '../../widgets/collapsible_text.dart';
 
 const _keywordLabels = {'ContractCode': 'Số HĐ', 'TaxCode': 'MST', 'PhoneNumber': 'SĐT', 'CustomerName': 'Tên', 'Email': 'Email'};
 const _ocrLabels = {
@@ -471,7 +472,8 @@ class _CustomerVaultPageState extends State<CustomerVaultPage> {
              if (item.ocrStatus != 'QUEUED' && item.ocrStatus != 'PROCESSING') const PopupMenuItem(value: 'reread', child: ListTile(leading: Icon(Icons.refresh), title: Text('Đọc lại nội dung'))),
              const PopupMenuItem(value: 'trash', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Chuyển vào thùng rác')))]),
       ]),
-      if (item.note != null) Padding(padding: const EdgeInsets.only(top: 4, right: 10), child: Text.rich(VaultSearch.highlight(item.note, _search.text, style: TextStyle(fontSize: 12, color: muted)))),
+      if (item.note != null) Padding(padding: const EdgeInsets.only(top: 4, right: 10), child: CollapsibleText(
+        VaultSearch.highlight(item.note, _search.text, style: TextStyle(fontSize: 12, color: muted)), key: ValueKey(item.id))),
       if (item.expiresOn != null && days != null) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [
         if (item.remindDays != null) Icon(Icons.notifications_active_outlined, size: 13, color: expiryColor),
         const SizedBox(width: 4),

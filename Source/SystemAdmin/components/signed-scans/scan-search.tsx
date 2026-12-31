@@ -148,7 +148,7 @@ const PROMPTS: Record<ScanSearchType, string> = {
   CustomerName: "Tìm theo tên khách hàng",
   Email: "Tìm theo email",
 };
-const choice = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground";
+const choice = "h-9 w-full min-w-0 rounded-md border border-input bg-card px-2 text-sm text-foreground";
 const scrollMode = (): ScrollBehavior => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 
 export function ScanSearch() {
@@ -264,7 +264,7 @@ export function ScanSearch() {
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input id={inputId} ref={input} value={filters.q} maxLength={150} aria-label="Từ khóa" autoComplete="off"
               aria-describedby={tooShort ? inputId + "-hint" : undefined}
-              placeholder={PROMPTS[filters.type]} className="h-9 w-full rounded-md border border-input bg-background px-9 text-base shadow-xs placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring md:text-sm"
+              placeholder={PROMPTS[filters.type]} className="h-9 w-full rounded-md border border-input bg-card px-9 text-base shadow-xs placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring md:text-sm"
               onChange={e => change({ q: e.target.value }, e.target.value.trim() ? TYPING_DELAY_MS : 0)} />
             {filters.q && <button className="absolute inset-y-0 right-0 grid w-9 place-items-center text-muted-foreground hover:text-foreground"
               type="button" aria-label="Xóa từ khóa" onClick={() => { change({ q: "" }); input.current?.focus(); }}><X className="size-4" /></button>}

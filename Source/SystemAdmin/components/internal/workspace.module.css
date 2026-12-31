@@ -182,6 +182,8 @@
 .editorHeader .actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .editorBody { height: calc(100dvh - 142px); min-height: 500px; }
 .formPane { position: relative; height: 100%; overflow-y: auto; padding: 22px; }
+/* The editor header is sticky: a field the browser scrolls to (missing on save) must stop below it. */
+.formPane :is(input, select, textarea) { scroll-margin: 140px 0 80px; }
 .section { margin-bottom: 20px; padding: 22px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 .quotationEditor { height: clamp(560px, calc(100dvh - 250px), 1100px); }
 .section h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin-bottom: 18px; }

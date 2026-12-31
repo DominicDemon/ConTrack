@@ -248,8 +248,11 @@ public sealed class InternalDraftService(IInternalRepository repository)
             var customer = await repository.Customer(content.CustomerId, ct) ?? throw new ArgumentException("Khách hàng không tồn tại.");
             if (template.WordStorageKey is not null) content.Terms = template.Terms.Select(t => t with { }).ToList();
             // Initial snapshot can be edited by the author; later profile changes never refresh it.
-            foreach (var pair in customer.Fields)
-                if (!content.Fields.ContainsKey(pair.Key)) content.Fields[pair.Key] = pair.Value;
+            // With a printed Word (WordPreviewToken) nothing is added: the token is for exactly these values, and a field added
+            // here, even an empty one, made every save fail with "Thông tin hợp đồng đã thay đổi trong lúc lưu".
+            if (request.WordPreviewToken is null)
+                foreach (var pair in customer.Fields)
+                    if (!content.Fields.ContainsKey(pair.Key)) content.Fields[pair.Key] = pair.Value;
         }
         content.ParentValues = parentValues is null ? null : new(parentValues);
         template = DraftCompletionPolicy.UpgradeTemplate(template);

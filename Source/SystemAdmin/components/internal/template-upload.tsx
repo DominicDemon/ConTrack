@@ -144,7 +144,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
   const [source, setSource] = useState<{ fileName: string; base64: string } | null>(null);
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [name, setName] = useState("");
-  const [documentType, setDocumentType] = useState(1);
+  const [documentType, setDocumentType] = useState(parent ? 0 : 1); // 0: a child template is never a contract, its type is picked by the person
   const [cards,setCards] = useState<Card[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [tables, setTables] = useState<AddedTable[]>([]);
@@ -263,8 +263,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
       setOffice({ id: Date.now(), fileName: file.name.replace(/\.docx?$/i, "") + ".docx", base64: result.documentBase64 }); setBlocks(result.blocks);
       setActive("");
       const guessed = /ĐNTT|DNTT/i.test(file.name) ? 5 : /BienBan|Biên bản/i.test(file.name) ? 3 : /PLHD|PLHĐ|PhuLuc|Phụ lục/i.test(file.name) ? 2 : 1;
-      // Editing or replacing keeps the template's type; a child template is never a contract.
-      const type = editTemplate ? documentType : replace ? replace.documentType : parent && guessed === 1 ? 2 : guessed;
+      // Editing or replacing keeps the template's type; a child template keeps the type already picked, or waits for one.
+      const type = editTemplate ? documentType : replace ? replace.documentType : parent && (documentType || guessed === 1) ? documentType : guessed;
       setDocumentType(type);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -366,6 +366,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     if (busy) return;
     if (!extraction || !source) { setError("Chọn file Word hoặc tạo văn bản trắng trước khi lưu."); return; }
     if (!name.trim()) { setError("Nhập tên mẫu trước khi lưu."); return; }
+    if (!documentType && !otherCategory) { setError("Chọn loại mẫu trước khi lưu."); return; }
     if (otherCategory) { setError("Bấm Dùng loại này để chọn loại văn bản trước khi lưu."); return; }
     if (!office || !officeEditor.current) { setError("Trình soạn Word chưa sẵn sàng. Thử lại sau giây lát."); return; }
     setBusy(true); setError(""); setMessage("");
@@ -710,7 +711,8 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
           {!editTemplate && <Button type="button" variant="outline" className={page ? "w-fit" : undefined} disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
           <label className={page ? s.label : undefined}><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input className={page ? ui.field : undefined} value={name} maxLength={500} placeholder="Tên hợp đồng" onChange={e => {setName(e.target.value); invalidate();}}/></label>
           <label className={page ? s.label : undefined}><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={page ? ui.field : styles.select} value={otherCategory ? "other" : documentType} onChange={e => {if (e.target.value === "other") setOtherCategory(true); else { setOtherCategory(false); setDocumentType(Number(e.target.value)); } invalidate();}}>
-            {typeOptions(updatedCategories ?? categories, documentType).map(c => <option value={c.id} key={c.id} disabled={!!parent && c.id === 1}>{c.name}</option>)}
+            {!documentType && <option value={0} disabled>Chọn loại mẫu</option>}
+            {typeOptions(updatedCategories ?? categories, documentType || null).map(c => <option value={c.id} key={c.id} disabled={!!parent && c.id === 1}>{c.name}</option>)}
             <option value="other">Khác…</option>
           </select></label>
           {otherCategory && <div>

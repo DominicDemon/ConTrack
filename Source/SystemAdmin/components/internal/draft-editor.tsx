@@ -58,10 +58,10 @@ export default function DraftEditor({ id }: { id?: string }) {
   const [copiesEdit, setCopiesEdit] = useState<{ printed: number; expected: number } | null>(null);
   const copies = copiesEdit ?? (record ? { printed: record.printedCopies, expected: record.expectedReturnCopies } : { printed: 2, expected: 1 });
   const editCopies = (printed: number, expected: number) => { setCopiesEdit({ printed, expected }); setDirty(true); dirtyRef.current = true; setSuccess(""); };
-  /** A new document attached to this contract (?parent=…&template=…): made from one of its child templates, for its customer. */
+  /** A new document attached to this contract (?parent=…&template=…): made from any template of a dependent type (templateIds), for its customer. */
   const [renewal, setRenewal] = useState<DraftRecord | null>(null);
   /** The Word content has an items table: the items, amounts and VAT are typed in that table, not in a separate box. */
-  const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations } | null>(null);
+  const [parent, setParent] = useState<{ record: DraftRecord; relations: DraftRelations; templateIds: string[] } | null>(null);
   /** The contract this saved document belongs to, and the documents attached to it. */
   const [related, setRelated] = useState<{ id: string; data: DraftRelations } | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
@@ -100,7 +100,7 @@ export default function DraftEditor({ id }: { id?: string }) {
         // Only the fields the child template has: the server refuses any other key ("Trường nhập không thuộc mẫu").
         const party = Object.fromEntries(Object.entries({ ...DEFAULT_PROVIDER_FIELDS, ...contract.content.fields })
           .filter(([key]) => (key.startsWith("CUSTOMER_") || key.startsWith("PROVIDER_")) && chosen.fields.some(f => f.key === key)));
-        setParent({ record: contract, relations: related }); started = chosen;
+        setParent({ record: contract, relations: related, templateIds: allowed.map(t => String(t.id)) }); started = chosen;
         setContent({ ...blank(), templateId: String(chosen.id), templateSnapshot: chosen, terms: structuredClone(chosen.terms), name: chosen.name,
           customerId: contract.content.customerId, partyType: contract.content.partyType, customerBusinessId: contract.content.customerBusinessId,
           fields: party, parentValues: dependent.parentValues });
@@ -133,11 +133,11 @@ export default function DraftEditor({ id }: { id?: string }) {
     return () => { active = false; }; }, [recordId]);
   // Only the relations of the record on screen: a stale answer for another record is never shown.
   const relations = related && related.id === recordId ? related.data : null;
-  /** Contracts a new attached document (biên bản, phụ lục…) can belong to; loaded once a non-contract type is chosen. */
+  /** Signed contracts a new attached document (biên bản, phụ lục…) can belong to; loaded once a non-contract type is chosen. */
   const [contracts, setContracts] = useState<DraftSummary[] | null>(null);
   const pickingParent = !id && !parent && !loading && (content.templateSnapshot?.documentType ?? 1) !== 1;
   useEffect(() => { if (!pickingParent || contracts) return; let active = true;
-    void internalApi<DraftSummary[]>("/contract-drafts").then(list => { if (active) setContracts(list.filter(c => c.documentType === 1)); }).catch(() => { if (active) setContracts([]); });
+    void internalApi<DraftSummary[]>("/contract-drafts").then(list => { if (active) setContracts(list.filter(c => c.documentType === 1 && (c.status === 4 || c.status === 5))); }).catch(() => { if (active) setContracts([]); });
     return () => { active = false; }; }, [pickingParent, contracts]);
   /** Re-opens this form as a document attached to the chosen contract: its customer and both parties come from the contract. */
   function attachTo(contractId: string, templateId: string) {
@@ -415,15 +415,17 @@ export default function DraftEditor({ id }: { id?: string }) {
         if (!first || (next && (template.documentType ?? 1) === Number(next))) return;
         if (dirty && !window.confirm("Đổi loại văn bản sẽ chọn mẫu khác và thay nội dung theo mẫu đó. Tiếp tục?")) return;
         void selectWordTemplate(first); }}>{!id && !parent && <option value="">Tất cả loại văn bản</option>}{typeOptions(categories, template.documentType ?? 1).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-      <Field label="Mẫu văn bản" required><select required className={ui.field} value={content.templateId} disabled={!!id || !!renewal} onChange={e => { const t = templates.find(t => String(t.id) === e.target.value)!; if (dirty && !window.confirm("Đổi mẫu sẽ thay nội dung theo mẫu mới. Tiếp tục?")) return; void selectWordTemplate(t); }}>{templates.filter(t => parent ? parent.relations.childTemplates.some(c => c.id === String(t.id)) : !typeFilter || (t.documentType ?? 1) === Number(typeFilter)).map(t => <option value={t.id} key={t.id}>{t.name}</option>)}{!templates.some(t => t.id === template.id) && <option value={template.id}>{template.name}</option>}</select></Field>
-      {parent && <Field label="Thuộc hợp đồng"><p><Link href={`/workspace/contracts/drafts/${parent.record.id}`}>{parent.record.code} · {parent.record.content.name}</Link></p><span className={s.muted} style={{ fontWeight: 400 }}>Cùng khách hàng và thông tin hai bên với hợp đồng; chỉ chọn được mẫu con của mẫu hợp đồng này.</span></Field>}
+      <Field label="Mẫu văn bản" required><select required className={ui.field} value={content.templateId} disabled={!!id || !!renewal} onChange={e => { const t = templates.find(t => String(t.id) === e.target.value)!; if (dirty && !window.confirm("Đổi mẫu sẽ thay nội dung theo mẫu mới. Tiếp tục?")) return; void selectWordTemplate(t); }}>{templates.filter(t => parent ? parent.templateIds.includes(String(t.id)) : !typeFilter || (t.documentType ?? 1) === Number(typeFilter)).map(t => <option value={t.id} key={t.id}>{t.name}</option>)}{!templates.some(t => t.id === template.id) && <option value={template.id}>{template.name}</option>}</select></Field>
+      {parent && <Field label="Thuộc hợp đồng"><p><Link href={`/workspace/contracts/drafts/${parent.record.id}`}>{parent.record.code} · {parent.record.content.name}</Link></p><span className={s.muted} style={{ fontWeight: 400 }}>Cùng khách hàng và thông tin hai bên với hợp đồng này.</span></Field>}
       {pickingParent && (() => {
         const parentTemplateId = template.parentTemplateId ? String(template.parentTemplateId) : "";
-        const options = (contracts ?? []).filter(c => String(c.templateId) === parentTemplateId);
-        return <Field label="Thuộc hợp đồng">{parentTemplateId && <select className={ui.field} value="" disabled={!contracts || options.length === 0} onChange={e => attachTo(e.target.value, String(template.id))}>
-            <option value="">{!contracts ? "Đang tải hợp đồng…" : options.length ? "Chọn hợp đồng để lấy khách hàng…" : "Chưa có hợp đồng dùng mẫu cha của mẫu này"}</option>
-            {options.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name} · {c.customerName}</option>)}</select>}
-          <span className={s.muted} style={{ fontWeight: 400 }}>{parentTemplateId ? "Chọn hợp đồng để lấy khách hàng và thông tin hai bên từ hợp đồng, khỏi phải nhập lại." : "Mẫu này chưa gắn mẫu hợp đồng cha nên phải nhập khách hàng. Gắn mẫu cha ở trang Quản lý văn bản để lấy khách hàng từ hợp đồng."}</span></Field>;
+        // Contracts made from this template's own contract template come first.
+        const own = (c: DraftSummary) => String(c.templateId) === parentTemplateId ? 0 : 1;
+        const options = [...(contracts ?? [])].sort((a, b) => own(a) - own(b));
+        return <Field label="Thuộc hợp đồng"><select className={ui.field} value="" disabled={!contracts || options.length === 0} onChange={e => attachTo(e.target.value, String(template.id))}>
+            <option value="">{!contracts ? "Đang tải hợp đồng…" : options.length ? "Chọn hợp đồng để lấy khách hàng…" : "Chưa có hợp đồng đã ký"}</option>
+            {options.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name} · {c.customerName}</option>)}</select>
+          <span className={s.muted} style={{ fontWeight: 400 }}>Chọn hợp đồng đã ký để lấy khách hàng và thông tin hai bên, khỏi phải nhập lại.</span></Field>;
       })()}
       {relations?.parent && <Field label="Thuộc hợp đồng"><p><Link href={`/workspace/contracts/drafts/${relations.parent.id}`}>{relations.parent.code} · {relations.parent.name}</Link></p></Field>}
       {!id && !parent && user.canManageTemplates && <TemplateUpload disabled={busy} onImported={t => { setTemplates(old => [t, ...old]); if (!dirty || window.confirm("Dùng mẫu vừa tải và bỏ thay đổi đang soạn?")) void selectWordTemplate(t); }}/>}
@@ -460,6 +462,8 @@ export default function DraftEditor({ id }: { id?: string }) {
         <input className={ui.field} value={content.parentValues?.[key] ?? ""} readOnly/></Field>)}
         {content.parentValues.PARENT_ITEM_LIST && <Field label="Hạng mục của hợp đồng"><textarea className={ui.field} rows={3} value={content.parentValues.PARENT_ITEM_LIST} readOnly/></Field>}</div>
     </section>}
+    {/* Not disabled when only read: a signed contract is read-only, and that is when its documents are made. */}
+    </fieldset><fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
     {relations && (relations.childTemplates.length > 0 || relations.children.length > 0 || canAttach) && <section id="attached-documents" tabIndex={-1} className={s.section}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}><h2><Files/>Văn bản đi kèm</h2>
         {canAttach && record && <DependentDocumentButton contractId={record.id} contractName={content.name}/>}</div>
@@ -475,6 +479,7 @@ export default function DraftEditor({ id }: { id?: string }) {
             <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>{child && record && canAttach && <Link className={ui.secondaryButton} aria-label={`Tạo ${documentTypeLabel(child.documentType).toLowerCase()}`} href={`/workspace/contracts/drafts/new?parent=${record.id}&template=${child.id}`}><Plus size={15}/>Tạo</Link>}</div></td>
           </tr>)}</tbody></table></div>}
     </section>}
+    </fieldset><fieldset disabled={busy || readOnly} style={{ border: 0, padding: 0, minWidth: 0 }}>
     <section id="customer-fields" tabIndex={-1} className={s.section}><h2><Users/>Khách hàng · Bên A</h2><div className={s.fields}>
       {!id && !parent && !renewal && <><Field label="Tìm khách hàng"><input type="search" className={ui.field} placeholder="Nhập email, mã số thuế hoặc số điện thoại…" value={customerSearch}
           onChange={event => {

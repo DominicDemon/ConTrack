@@ -52,6 +52,6 @@ $env:CONTRACK_WORD_SAMPLE_ROOT='C:\Users\ADMIN\Desktop\SEP490'
 dotnet test Backend/ContractManagement.Tests --no-restore --filter 'FullyQualifiedName~InternalApprovalTests.Enforces|FullyQualifiedName~InternalWordSampleTests|FullyQualifiedName~MasterDatabaseTests'
 ```
 
-Chạy `npx tsc --noEmit` riêng trong Frontend và SystemAdmin. API local ở 5005, chế độ `ApplicationMode=Internal`; giao diện nội bộ 3001, khách hàng 3000. Trong kiểm thử, OTP/SMS giả lập và SMTP trỏ loopback để không gửi thật.
+Chạy `npx tsc --noEmit` riêng trong Frontend và SystemAdmin. API local ở 5005; giao diện nội bộ 3001, khách hàng 3000. Trong kiểm thử, OTP/SMS giả lập và SMTP trỏ loopback để không gửi thật.
 
 Không cập nhật được knowledge graph vì lệnh `graphify` chưa được cài trong môi trường.

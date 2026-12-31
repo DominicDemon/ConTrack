@@ -17,7 +17,6 @@ if ($useBridge) {
 
 $settings = @{
     ASPNETCORE_ENVIRONMENT = 'Development'
-    ApplicationMode = 'Internal'
     Development__LaunchFrontends = 'false'
     NetworkScanners__Enabled = 'true'
     NetworkScanners__Discover = 'true'

@@ -294,6 +294,15 @@ abstract class SignedScanLabels {
     'Superseded': 'Đã bị thay',
   };
 
+  // What the customer is told about their own scan; same wording as the customer portal.
+  static const Map<String, String> _customerScan = {
+    'PendingReview': 'Đang xử lý',
+    'Accepted': 'Đã xác nhận',
+    'Rejected': 'Cần gửi lại',
+    'Superseded': 'Đã được thay thế',
+    'Ready': 'Sẵn sàng xem',
+  };
+
   static const Map<String, String> _ocrError = {
     'OcrEngineUnavailable': 'Máy chủ OCR không phản hồi',
     'OcrEngineFailed': 'Máy chủ OCR không đọc được bản quét',
@@ -320,6 +329,7 @@ abstract class SignedScanLabels {
   };
 
   static String contractStatus(String key) => _contractStatus[key] ?? key;
+  static String customerScan(String key) => _customerScan[key] ?? key;
   static String evidenceStatus(String key) => _evidenceStatus[key] ?? key;
   static String ocrError(String? code) => _ocrError[code] ?? 'Không đọc được từ khóa';
   static String checkField(String key) => _checkField[key] ?? key;

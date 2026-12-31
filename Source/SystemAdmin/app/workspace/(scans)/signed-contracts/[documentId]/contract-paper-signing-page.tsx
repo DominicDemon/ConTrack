@@ -8,6 +8,7 @@ import { ContractStatusBadge } from "@/components/signed-scans/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { SignedEvidenceOverview } from "@/services/scans/signed-scans";
+import s from "@/components/internal/workspace.module.css";
 
 /** The contract page of the old app, reduced to its signing tab. */
 export function ContractPaperSigningPage({ documentId }: { documentId: string }) {
@@ -24,7 +25,7 @@ export function ContractPaperSigningPage({ documentId }: { documentId: string })
           Quay lại
         </Button>
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className={s.pageTitle}>
             {overview ? (overview.documentCode ?? "Chưa cấp mã") : `Hợp đồng #${documentId}`}
           </h1>
           {overview && <ContractStatusBadge status={overview.contractStatus} />}

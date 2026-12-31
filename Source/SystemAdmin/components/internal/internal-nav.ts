@@ -16,7 +16,7 @@ import {
 /** One screen of the internal workspace (screens not moved to MASTER yet are listed in Backend/docs/REFACTOR-NOI-BO.md). permissions: any one grants it; empty = everyone. */
 export type NavItem = { label: string; icon: LucideIcon; href: string; permissions: string[] };
 
-/** Ban Giám Đốc handles the tickets of every department from its own list; a department head keeps Hỗ trợ khách hàng. */
+/** Ban Giám Đốc handles the tickets of every department from its own list; a department head keeps its own. */
 export const CUSTOMER_TICKETS_PATH = "/workspace/customer-tickets";
 export const isTicketDirector = (permissions: string[]) => permissions.includes("ticket.oversee");
 
@@ -37,8 +37,8 @@ export const NAV_ITEMS: NavItem[] = [
   // Sản phẩm và dịch vụ (/workspace/catalog) is hidden from the menu and the overview for now; the page still works by its URL.
   // To show it again: { label: "Sản phẩm và dịch vụ", icon: Package, href: "/workspace/catalog", permissions: ["product.read", "product.manage"] }
   { label: "Báo giá", icon: FileSignature, href: "/workspace/quotations", permissions: ["draft.write"] },
-  { label: "Ticket khách hàng", icon: LifeBuoy, href: CUSTOMER_TICKETS_PATH, permissions: ["ticket.oversee"] },
-  { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
+  { label: "Yêu cầu hỗ trợ", icon: LifeBuoy, href: CUSTOMER_TICKETS_PATH, permissions: ["ticket.oversee"] },
+  { label: "Yêu cầu hỗ trợ", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 
 /** The legal role receives only existing contract workflow screens, based on its assigned permission. */
@@ -51,7 +51,7 @@ const ADMIN_OFFICER_NAV_ITEMS: NavItem[] = [
     "/workspace/my-key", "/workspace/encryption-keys"].includes(item.href)),
   // Hành chính manages every customer (customer.manage.all), as Sale manages its own.
   { label: "Khách hàng", icon: Contact, href: "/workspace/customers", permissions: ["customer.manage", "customer.manage.all"] },
-  { label: "Hỗ trợ khách hàng", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
+  { label: "Yêu cầu hỗ trợ", icon: LifeBuoy, href: "/workspace/support-tickets", permissions: ["ticket.handle", "ticket.manage.all"] },
 ];
 
 /** Screens a set of permissions opens, in menu order. */

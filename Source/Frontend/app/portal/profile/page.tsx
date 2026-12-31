@@ -73,7 +73,7 @@ export default function CustomerProfilePage() {
   useEffect(() => { void customerApi<Profile>("/profile").then(setProfile).catch(e => { if (handleAuthError(e, router.replace)) setError(e.message); }); }, [router]);
 
   return <><PortalHeader name={profile?.name}/><div className={s.page} style={{ maxWidth: 720, margin: "0 auto" }}>
-    <span className={s.eyebrow}>Tài khoản</span><h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><UserRound/>Hồ sơ của tôi</h1>
+    <span className={s.eyebrow}>Tài khoản</span><h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><UserRound/>Thông tin tài khoản</h1>
     {error && <p role="alert" className={ui.error}>{error}</p>}
     {notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
     {!profile ? !error && <p className={s.muted} style={{ marginTop: 18 }}>Đang tải…</p> : <>

@@ -97,7 +97,7 @@ class _LoginPageState extends State<LoginPage> {
                   TextField(
                     controller: _account, textInputAction: TextInputAction.next, autocorrect: false, enableSuggestions: false,
                     autofillHints: const [AutofillHints.username, AutofillHints.telephoneNumber],
-                    decoration: const InputDecoration(labelText: 'Số điện thoại hoặc tên đăng nhập', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder()),
+                    decoration: const InputDecoration(labelText: 'SĐT hoặc tên đăng nhập', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 14),
                   TextField(

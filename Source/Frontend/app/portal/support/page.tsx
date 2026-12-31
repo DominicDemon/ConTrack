@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import PortalHeader from "@/components/portal/portal-header";
+import s from "@/components/internal/workspace.module.css";
 import { DataTable } from "@/components/ui/custom/data-table";
 import { SelectFilter } from "@/components/ui/custom/select-filter";
 import { SplitActionMenu } from "@/components/ui/custom/split-action-menu";
@@ -329,12 +330,12 @@ export default function CustomerSupportTicketsPage() {
 
   return (
     <>
-      <PortalHeader />
+      <PortalHeader loadName />
 
-      <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
+      <div className={`${s.page} space-y-6`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="text-[27px] font-semibold tracking-tight text-foreground">
               Danh sách yêu cầu hỗ trợ
             </h1>
           </div>

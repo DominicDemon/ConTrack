@@ -52,6 +52,14 @@ class AccountButton extends StatelessWidget {
   }
 }
 
+/// The colour of a contract's or a scan's status, the same for staff and customers.
+Color scanStatusColor(String status) => switch (status) {
+      'Accepted' || 'Signed' || 'Completed' || 'Ready' => const Color(0xFF059669),
+      'Rejected' || 'Cancelled' || 'Failed' => const Color(0xFFDC2626),
+      'PendingReview' || 'PendingSignature' => const Color(0xFFD97706),
+      _ => const Color(0xFF475569),
+    };
+
 /// A small coloured label for a status.
 class StatusPill extends StatelessWidget {
   final String label;

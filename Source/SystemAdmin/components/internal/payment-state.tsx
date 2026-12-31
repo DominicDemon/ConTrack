@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { internalApi } from "@/services/internal-api";
+import { DateInput } from "@/components/signed-scans/date-input";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
@@ -69,7 +70,7 @@ export function HandoverForm({ documentId, versionId, current, signedOn, onSaved
   if (!open) return <button type="button" className={ui.secondaryButton} onClick={start}>{current ? "Sửa ngày bàn giao" : "Ghi nhận bàn giao/nghiệm thu"}</button>;
   return <form className="grid gap-3 rounded-md border border-border p-3" onSubmit={e => { e.preventDefault(); void save(); }}>
     <label className="grid gap-1 text-sm">Ngày bàn giao/nghiệm thu *
-      <input type="date" required className={ui.field} value={date} min={signedOn ?? undefined} max={today()} disabled={busy} onChange={e => setDate(e.target.value)}/></label>
+      <DateInput required className={ui.field} value={date} min={signedOn ?? undefined} max={today()} disabled={busy} onChange={setDate}/></label>
     {current && <label className="grid gap-1 text-sm">Lý do sửa *
       <input required maxLength={500} className={ui.field} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/></label>}
     <label className="grid gap-1 text-sm">Ghi chú

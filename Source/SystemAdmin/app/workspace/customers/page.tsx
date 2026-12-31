@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Contact, RefreshCw, UserCheck, UserPlus, UserX, Mail } from "lucide-react";
+import { Contact, RefreshCw, UserCheck, UserPlus, UserX, Mail, Lock, LockOpen } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenu } from "@/components/internal/row-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { CustomerFormDialog, CustomerCredentialsDialog } from "@/components/internal/catalog-dialogs";
@@ -74,10 +76,12 @@ export default function CustomersPage() {
             {r.ownerId && !owners.some(o => o.id === r.ownerId) && <option value={r.ownerId}>{r.ownerName ?? "Nhân viên khác"}</option>}</select></td>}
           <td><span className={`${s.badge} ${r.active ? s.good : s.warning}`}>{r.active ? "Đang hoạt động" : "Đã khóa"}</span></td>
           <td className={s.muted}>{dateTime(r.createdAt)}</td>
-          <td><div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
+          <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button className={ui.secondaryButton} disabled={acting} onClick={() => setForm({ customer: r })}>Sửa</button>
-            {all && r.email && r.active && <button className={ui.secondaryButton} disabled={acting} title="Gửi thông tin tài khoản và mật khẩu tới email khách hàng" onClick={() => setCredentialsCustomer(r)}><Mail size={15}/>Gửi tài khoản</button>}
-            <button className={ui.secondaryButton} disabled={acting} onClick={() => toggle(r)}>{r.active ? "Khóa" : "Mở khóa"}</button>
+            <RowMenu name={r.name} disabled={acting}>
+              {all && r.email && r.active && <DropdownMenuItem onSelect={() => setCredentialsCustomer(r)}><Mail/>Gửi tài khoản và mật khẩu qua email</DropdownMenuItem>}
+              <DropdownMenuItem variant={r.active ? "destructive" : "default"} onSelect={() => toggle(r)}>{r.active ? <><Lock/>Khóa tài khoản</> : <><LockOpen/>Mở khóa tài khoản</>}</DropdownMenuItem>
+            </RowMenu>
           </div></td></tr>)}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="khách hàng"/>}
     </section>

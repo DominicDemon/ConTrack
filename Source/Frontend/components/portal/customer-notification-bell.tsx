@@ -196,7 +196,7 @@ export function CustomerNotificationBell() {
         </div>
 
         <div className="grid grid-cols-2 border-t text-center text-xs font-semibold text-primary">
-          <Link href="/portal/contracts" onClick={() => setOpen(false)} className="px-4 py-2.5 hover:bg-accent transition-colors">Hồ sơ của bạn</Link>
+          <Link href="/portal/contracts" onClick={() => setOpen(false)} className="px-4 py-2.5 hover:bg-accent transition-colors">Hợp đồng của tôi</Link>
           <Link href="/portal/support" onClick={() => setOpen(false)} className="border-l px-4 py-2.5 hover:bg-accent transition-colors">Yêu cầu hỗ trợ</Link>
         </div>
       </PopoverContent>

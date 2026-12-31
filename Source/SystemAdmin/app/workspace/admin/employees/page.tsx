@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { UserPlus, UsersRound, UserCheck, UserX, RefreshCw } from "lucide-react";
+import { UserPlus, UsersRound, UserCheck, UserX, RefreshCw, KeyRound, Lock, LockOpen } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenu } from "@/components/internal/row-menu";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
@@ -59,10 +61,12 @@ export default function EmployeesPage() {
             <td>{name ? <><span>{name}</span><div style={{ marginTop: 4 }}><span className={s.badge}>{r.isManager ? "Quản lý" : "Nhân viên"}</span></div></> : <span className={`${s.badge} ${s.warning}`}>Chưa xếp phòng ban</span>}</td>
             <td><span className={`${s.badge} ${r.status === "ACTIVE" ? s.good : s.warning}`}>{r.status === "ACTIVE" ? "Đang hoạt động" : "Đã khóa"}</span>{r.mustChangePassword && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Chờ đổi mật khẩu tạm</div>}</td>
             <td className={s.muted}>{r.lastLoginAt ? dateTime(r.lastLoginAt) : "Chưa đăng nhập"}</td>
-            <td><div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
+            <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button className={ui.secondaryButton} disabled={acting || self} title={reason} onClick={() => setForm({ employee: r })}>Đổi phòng ban</button>
-              <button className={ui.secondaryButton} disabled={acting || self} title={reason ?? "Cấp mật khẩu tạm mới"} onClick={() => reset(r)}>Cấp mật khẩu</button>
-              <button className={ui.secondaryButton} disabled={acting || self} title={reason} onClick={() => toggle(r)}>{r.status === "ACTIVE" ? "Khóa" : "Mở khóa"}</button>
+              <RowMenu name={r.name} disabled={acting || self} title={reason}>
+                <DropdownMenuItem onSelect={() => reset(r)}><KeyRound/>Cấp mật khẩu tạm mới</DropdownMenuItem>
+                <DropdownMenuItem variant={r.status === "ACTIVE" ? "destructive" : "default"} onSelect={() => toggle(r)}>{r.status === "ACTIVE" ? <><Lock/>Khóa tài khoản</> : <><LockOpen/>Mở khóa tài khoản</>}</DropdownMenuItem>
+              </RowMenu>
             </div></td></tr>; })}</tbody></table></div>}
       {!busy && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="nhân viên"/>}
     </section><p className={s.muted} style={{ marginTop: 14 }}>Phòng ban và chức vụ quyết định màn hình nhân viên được dùng; thay đổi có hiệu lực ngay ở thao tác kế tiếp. Mỗi phòng có một quản lý. Bạn không thể đổi phòng ban, khóa hay cấp lại mật khẩu cho chính mình.</p>

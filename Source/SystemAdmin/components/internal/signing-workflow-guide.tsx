@@ -59,12 +59,16 @@ export default function SigningWorkflowGuide({ record, direct, director = false,
     { title: "Lưu bản đóng dấu", detail: stampedAccepted ? "Hành chính đã xác nhận bản đóng dấu, hồ sơ hoàn tất." : stampedFiled ? "Đang chờ Hành chính xác nhận bản đóng dấu." : "Scan bản đã đóng dấu, tải lên màn Bản ký giấy và xác nhận.", done: stampedAccepted, current: stampedFiled && !stampedAccepted }],
   ];
 
+  // Only the step to do now is explained; the others say theirs on hover.
+  const now = workflowSteps.find(step => step.current) ?? workflowSteps.find(step => !step.done) ?? workflowSteps[workflowSteps.length - 1];
+
   return (
     <section className={s.workflowGuide} aria-label="Quy trình ký hợp đồng">
       <div className={s.workflowGuideHeader}><strong>Quy trình ký hợp đồng</strong>{user.permissions.includes("contract.approve") && !business && approval?.signingStarted && !signingComplete && <Link className={ui.secondaryButton} href="/workspace/contracts/company-signing">Mở hàng đợi ký công ty</Link>}</div>
-      <ol className={s.workflowSteps}>{workflowSteps.map((step, index) => <li key={step.title} className={`${s.workflowStep} ${step.done ? s.workflowStepDone : step.current ? s.workflowStepCurrent : ""}`}>
-        <span className={s.workflowStepNumber}>{step.done ? <Check size={14}/> : index + 1}</span><div><strong>{step.title}</strong><p>{step.detail}</p></div>
+      <ol className={s.workflowSteps}>{workflowSteps.map((step, index) => <li key={step.title} title={step.detail} aria-current={step === now ? "step" : undefined} className={`${s.workflowStep} ${step.done ? s.workflowStepDone : step.current ? s.workflowStepCurrent : ""}`}>
+        <span className={s.workflowStepNumber}>{step.done ? <Check size={13}/> : index + 1}</span><strong>{step.title}</strong>
       </li>)}</ol>
+      <p className={s.workflowNow}><strong>{now.title}:</strong> {now.detail}</p>
     </section>
   );
 }

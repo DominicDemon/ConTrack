@@ -410,7 +410,7 @@ export default function AdminSupportTicketDetailPage() {
 
   const handleAssignToStaff = async () => {
     if (isTicketResolved) {
-      toast.error("Phiếu hỗ trợ đã hoàn thành và đóng, không thể phân công.");
+      toast.error("Yêu cầu hỗ trợ đã hoàn thành và đóng, không thể phân công.");
       return;
     }
     if (requiresTransferReason && !assignNote.trim()) {
@@ -469,7 +469,7 @@ export default function AdminSupportTicketDetailPage() {
 
   const handleStaffSendToHead = async () => {
     if (isTicketResolved) {
-      toast.error("Phiếu hỗ trợ đã hoàn thành và đóng.");
+      toast.error("Yêu cầu hỗ trợ đã hoàn thành và đóng.");
       return;
     }
     if (!staffResolution.trim()) {
@@ -508,7 +508,7 @@ export default function AdminSupportTicketDetailPage() {
 
   const handleSendResultToCustomer = async (contentText: string) => {
     if (isTicketResolved) {
-      toast.error("Phiếu hỗ trợ đã hoàn thành và đóng.");
+      toast.error("Yêu cầu hỗ trợ đã hoàn thành và đóng.");
       return;
     }
     if (!contentText.trim()) {
@@ -524,7 +524,7 @@ export default function AdminSupportTicketDetailPage() {
         closeTicket: true,
       });
       toast.success(
-        "Đã gửi kết quả xử lý cho khách hàng và đóng phiếu hỗ trợ!",
+        "Đã gửi kết quả xử lý cho khách hàng và đóng yêu cầu!",
       );
       setTicket(updated);
     } catch (err) {
@@ -646,7 +646,7 @@ export default function AdminSupportTicketDetailPage() {
             Không có quyền truy cập
           </h2>
           <p className="text-sm text-muted-foreground">
-            Chức năng Hỗ trợ khách hàng chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.
+            Màn Yêu cầu hỗ trợ chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.
           </p>
         </div>
       </div>
@@ -736,7 +736,7 @@ export default function AdminSupportTicketDetailPage() {
                   <Lock className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <div className="space-y-1">
                     <p className="font-bold">
-                      Phiếu hỗ trợ đã hoàn thành và đóng (Chỉ xem lịch sử)
+                      Yêu cầu hỗ trợ đã hoàn thành và đóng (Chỉ xem lịch sử)
                     </p>
                     <p className="text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
                       Yêu cầu hỗ trợ này đã chuyển sang trạng thái{" "}
@@ -973,7 +973,7 @@ export default function AdminSupportTicketDetailPage() {
                   {/* Giao diện Trưởng phòng: Duyệt kết quả & Báo cho khách hàng (Đã xóa nút quay lại trang phân công) */}
                   {isDepartmentHead && needsAssignment && (
                     <Card className="border-border p-8 text-center shadow-xs">
-                      <p className="text-sm font-semibold text-foreground">Ticket này chưa được phân công</p>
+                      <p className="text-sm font-semibold text-foreground">Yêu cầu này chưa được phân công</p>
                       <p className="mt-1 mb-4 text-sm text-muted-foreground">Phân công người xử lý trước (có thể chọn chính bạn), rồi mới báo kết quả cho khách hàng.</p>
                       <Button type="button" size="sm" className="mx-auto gap-1.5" onClick={() => openTab("assign")}>
                         <UserPlus className="size-4" />
@@ -1121,7 +1121,7 @@ export default function AdminSupportTicketDetailPage() {
                                 <Send className="size-4" />
                               )}
                               <span>
-                                Gửi kết quả & Báo cho Khách hàng (Đóng Ticket)
+                                Gửi kết quả & Báo cho Khách hàng (đóng yêu cầu)
                               </span>
                             </Button>
                           </div>
@@ -1196,7 +1196,7 @@ export default function AdminSupportTicketDetailPage() {
                           </div>
                         ) : !isCurrentlyAssignedStaff ? (
                           <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-                            Phiếu hỗ trợ này hiện đã được Trưởng phòng chuyển
+                            Yêu cầu này hiện đã được Trưởng phòng chuyển
                             giao cho{" "}
                             <strong>
                               {ticket.assignedEmployeeName || "nhân sự khác"}
@@ -1330,7 +1330,7 @@ export default function AdminSupportTicketDetailPage() {
                           </div>
                           <div>
                             <CardTitle className="text-base font-bold">
-                              Thông tin Phiếu & Khách hàng
+                              Thông tin yêu cầu và khách hàng
                             </CardTitle>
                           </div>
                         </div>
@@ -1338,7 +1338,7 @@ export default function AdminSupportTicketDetailPage() {
                       <CardContent className="space-y-3.5 pt-4 text-sm">
                         <div className="flex items-center justify-between border-b pb-2.5">
                           <span className="text-xs text-muted-foreground">
-                            Mã phiếu hỗ trợ:
+                            Mã yêu cầu:
                           </span>
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-sm font-bold text-primary">
@@ -1347,7 +1347,7 @@ export default function AdminSupportTicketDetailPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                handleCopy(ticket.ticketCode, "mã ticket")
+                                handleCopy(ticket.ticketCode, "mã yêu cầu")
                               }
                               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                             >

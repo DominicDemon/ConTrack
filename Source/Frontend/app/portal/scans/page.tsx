@@ -3,7 +3,7 @@ import { saveScan } from "../save-scan";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, Eye, EyeOff, FileScan, FileUp, KeyRound, RefreshCw, Search } from "lucide-react";
+import { Camera, Eye, EyeOff, FileScan, FileUp, KeyRound, RefreshCw } from "lucide-react";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import DocumentTabs from "@/components/portal/document-tabs";
@@ -152,7 +152,7 @@ export default function CustomerScansPage() {
   const contractPage = usePaged(visibleContracts, filterKey, 5);
 
 
-  return <><PortalHeader name={session?.name}/><div className={s.page} style={{ maxWidth: 1100, margin: "0 auto" }}>
+  return <><PortalHeader name={session?.name}/><div className={s.page}>
     <DocumentTabs active="scans"/><div className={s.titleRow}><div><h1 style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6 }}><FileScan/>Bản scan hợp đồng</h1></div>
       <button className={ui.secondaryButton} onClick={() => void refresh()}><RefreshCw size={16}/>Tải lại</button></div>
     {error && <p role="alert" className={ui.error} style={{ marginTop: 12 }}>{error}</p>}{notice && <p role="status" className={ui.notice} style={{ marginTop: 12 }}>{notice}</p>}
@@ -161,7 +161,7 @@ export default function CustomerScansPage() {
       <label className={s.label} style={{ flex: "1 1 260px" }}>Key xem bản scan<div style={{ display: "flex", gap: 8 }}><input ref={keyInput} type={showKey ? "text" : "password"} autoComplete="off" spellCheck={false} maxLength={64} className={ui.field} value={key} onChange={e => setKey(e.target.value)} style={{ fontFamily: "monospace" }}/><button type="button" className={s.iconButton} aria-label={showKey ? "Ẩn key" : "Hiện key"} onClick={() => setShowKey(!showKey)}>{showKey ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div>{remembered && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Key được nhớ trong tab này {REMEMBER_MINUTES} phút kể từ lần dùng cuối. <button type="button" onClick={forget} style={{ border: 0, background: "none", padding: 0, color: "var(--primary)", cursor: "pointer", fontSize: 13 }}>Quên key ngay</button></div>}</label>
       <Link href="/portal/file-key" className={ui.secondaryButton}><KeyRound size={16}/>Đổi / quên key</Link></section>}
 
-    <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><div className={s.toolbar} style={{ border: 0, padding: 0 }}><Search size={17} aria-hidden="true"/><input className={ui.field} aria-label="Tìm hợp đồng và bản scan" placeholder="Tìm theo mã, tên hợp đồng hoặc tên tệp" value={query} onChange={e => setQuery(e.target.value)}/><span className={s.muted} style={{ whiteSpace: "nowrap" }}>{visibleContracts.length + visibleScans.length} kết quả</span></div>
+    <section className={ui.card} style={{ marginTop: 18, padding: 20 }}><div className={s.toolbar} style={{ border: 0, padding: 0 }}><input className={ui.field} aria-label="Tìm hợp đồng và bản scan" placeholder="Tìm theo mã, tên hợp đồng hoặc tên tệp" value={query} onChange={e => setQuery(e.target.value)}/><span className={s.muted} style={{ whiteSpace: "nowrap" }}>{visibleContracts.length + visibleScans.length} kết quả</span></div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end", marginTop: 12 }}>
         <label>Trạng thái hợp đồng<select className={ui.field} value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">Tất cả</option>
@@ -182,9 +182,9 @@ export default function CustomerScansPage() {
       {from && to && from > to && <p role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
     </section>
 
-    <section style={{ marginTop: 28 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Hợp đồng của bạn</h2></div><span className={s.badge}>{contracts?.length ?? 0} hợp đồng</span></div>
-      {!contracts ? <p className={s.muted}>Đang tải hợp đồng…</p> : visibleContracts.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>{filtered ? "Không có hợp đồng phù hợp" : "Bạn chưa có hợp đồng nào với công ty nên chưa tải bản scan được"}</strong>{!filtered && <p>Muốn lưu tài liệu riêng, kể cả hợp đồng với đối tác khác? <Link href="/portal/vault">Mở Kho lưu trữ riêng</Link></p>}</div> : <section className={ui.card}><div className={s.tableWrap}><table className={s.table}><thead><tr><th>Hợp đồng</th><th>Trạng thái</th><th>Phiên bản</th><th>Bản scan</th><th/></tr></thead><tbody>{contractPage.rows.map(contract => <tr key={contract.documentId}>
-        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td>{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</td><td>{contract.versionNo ?? "—"}</td><td>{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : linked.has(contract.documentId) ? "Đã có bản scan" : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
+    <section style={{ marginTop: 28 }}><div className={s.titleRow} style={{ marginBottom: 12 }}><div><h2 style={{ fontSize: 19, fontWeight: 650 }}>Hợp đồng với công ty</h2></div><span className={s.badge}>{contracts?.length ?? 0} hợp đồng</span></div>
+      {!contracts ? <p className={s.muted}>Đang tải hợp đồng…</p> : visibleContracts.length === 0 ? <div className={s.empty}><FileScan size={36}/><strong>{filtered ? "Không có hợp đồng phù hợp" : "Bạn chưa có hợp đồng nào với công ty nên chưa tải bản scan được"}</strong>{!filtered && <p>Muốn lưu tài liệu riêng, kể cả hợp đồng với đối tác khác? <Link href="/portal/vault">Mở Kho lưu trữ riêng</Link></p>}</div> : <section className={ui.card}><div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Hợp đồng</th><th>Trạng thái</th><th>Phiên bản</th><th>Bản scan</th><th/></tr></thead><tbody>{contractPage.rows.map(contract => <tr key={contract.documentId}>
+        <td><strong>{contract.documentCode ?? "Chưa cấp mã"}</strong><div className={s.muted}>{contract.documentName}</div></td><td data-label="Trạng thái">{contractStatusText[contract.contractStatus] ?? contract.contractStatus}</td><td data-label="Phiên bản">{contract.versionNo ?? "—"}</td><td data-label="Bản scan">{contract.paperEvidenceStatus ? statusText[contract.paperEvidenceStatus] ?? contract.paperEvidenceStatus : linked.has(contract.documentId) ? "Đã có bản scan" : "Chưa có bản scan"}</td><td><button className={ui.secondaryButton} disabled={loadingContract === contract.documentId} onClick={() => void chooseContract(contract)}>{loadingContract === contract.documentId ? "Đang tải…" : "Thêm bản scan"}</button></td>
       </tr>)}</tbody></table></div><Pager {...contractPage} label="hợp đồng"/></section>}
     </section>
 

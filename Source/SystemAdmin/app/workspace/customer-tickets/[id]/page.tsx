@@ -48,7 +48,7 @@ export default function CustomerTicketDetailPage() {
     try {
       setTicket(await directorTicketApi.getById(id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không tải được ticket.");
+      setError(err instanceof Error ? err.message : "Không tải được yêu cầu.");
     } finally {
       setLoading(false);
     }
@@ -95,11 +95,11 @@ export default function CustomerTicketDetailPage() {
         {loading ? (
           <Card className="border-border p-12 text-center text-sm text-muted-foreground shadow-xs">
             <Loader2 className="mx-auto mb-2 size-6 animate-spin text-primary" />
-            Đang tải ticket...
+            Đang tải yêu cầu…
           </Card>
         ) : !ticket || error ? (
           <Card className="space-y-3 border-border p-12 text-center shadow-xs">
-            <p role="alert" className="text-sm text-muted-foreground">{error || "Không tìm thấy ticket."}</p>
+            <p role="alert" className="text-sm text-muted-foreground">{error || "Không tìm thấy yêu cầu."}</p>
             <div className="flex justify-center gap-2">
               <Button variant="outline" size="sm" onClick={() => router.push(CUSTOMER_TICKETS_PATH)}>Quay lại danh sách</Button>
               <Button variant="outline" size="sm" onClick={() => void load()}>Thử lại</Button>
@@ -126,7 +126,7 @@ export default function CustomerTicketDetailPage() {
 
             <Card className="border-border shadow-xs">
               <CardHeader className="border-b pb-3">
-                <CardTitle className="flex items-center gap-2 text-base font-bold"><FileText className="size-5 text-primary" />Thông tin ticket</CardTitle>
+                <CardTitle className="flex items-center gap-2 text-base font-bold"><FileText className="size-5 text-primary" />Thông tin yêu cầu</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5 pt-4">
                 <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -156,7 +156,7 @@ export default function CustomerTicketDetailPage() {
                 <CardTitle className="flex items-center gap-2 text-base font-bold"><Users className="size-5 text-primary" />Người xử lý</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 pt-4">
-                {!ticket.assignments?.length ? <p className="text-sm text-muted-foreground">Chưa có ai được giao ticket này.</p>
+                {!ticket.assignments?.length ? <p className="text-sm text-muted-foreground">Chưa có ai được giao yêu cầu này.</p>
                   : ticket.assignments.map((a, index) => (
                     <div key={`${a.ticketSupportEmployeeId}-${index}`} className={cn("flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3", a.unassignedAt && "bg-muted/40")}>
                       <div className="space-y-0.5">

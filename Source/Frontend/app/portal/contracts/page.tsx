@@ -4,7 +4,7 @@ import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Files } from "lucide-react";
+import { Files } from "lucide-react";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 import PortalHeader from "@/components/portal/portal-header";
@@ -55,24 +55,24 @@ export default function CustomerContracts() {
     };
   }, [router]);
   return <><PortalHeader name={session?.name}/><div className={s.page}>
-    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hồ sơ của bạn</h1>
+    <span className={s.eyebrow}>Cổng khách hàng</span><h1>Hợp đồng của tôi</h1>
     {error && <p role="alert" className={ui.error} style={{ margin: "16px 0" }}>{error}</p>}
     <section className={ui.card} style={{ marginTop: 18 }}>
-      <div className={s.toolbar} role="group" aria-label="Lọc theo trạng thái hồ sơ">
+      <div className={s.toolbar} role="group" aria-label="Lọc theo trạng thái ký">
         {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value}
           className={filter === value ? ui.primaryButton : ui.secondaryButton} onClick={() => setFilter(value)}>{label}</button>)}
-        <input aria-label="Tìm hồ sơ" className={ui.field} placeholder="Tìm tên hồ sơ hoặc văn bản đi kèm…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input aria-label="Tìm hợp đồng" className={ui.field} placeholder="Tìm hợp đồng hoặc văn bản đi kèm…" value={search} onChange={e => setSearch(e.target.value)}/>
         <select aria-label="Lọc loại văn bản" className={ui.field} style={{ maxWidth: 220 }} value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="">Tất cả hồ sơ</option><option value="CONTRACT">Hợp đồng</option><option value="ATTACHMENT">Văn bản đi kèm</option><option value="QUOTATION">Báo giá Excel</option></select>
+          <option value="">Tất cả loại văn bản</option><option value="CONTRACT">Hợp đồng</option><option value="ATTACHMENT">Văn bản đi kèm</option><option value="QUOTATION">Báo giá Excel</option></select>
       </div>
-      {!visibleRows ? <div className={s.empty}>{error ? "" : "Đang tải…"}</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filter === "signed" ? "Chưa có hồ sơ đã ký" : filter === "unsigned" ? "Không có hồ sơ chưa ký" : "Chưa có hồ sơ nào được gửi cho bạn"}</strong></div>
-        : <div className={s.tableWrap}><table className={s.table}><thead><tr><SortHeader label="Hồ sơ" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Phiên bản" column="version" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày gửi" column="sent" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Mở</span></th></tr></thead>
+      {!visibleRows ? <div className={s.empty}>{error ? "" : "Đang tải…"}</div> : list.total === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/><strong>{filter === "signed" ? "Chưa có hợp đồng đã ký" : filter === "unsigned" ? "Không có hợp đồng chờ ký" : "Chưa có hợp đồng nào được gửi cho bạn"}</strong></div>
+        : <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><SortHeader label="Hợp đồng" column="name" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Phiên bản" column="version" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><SortHeader label="Trạng thái" column="status" sort={list.sort} onSort={list.sortBy}/><SortHeader label="Ngày gửi" column="sent" sort={list.sort} onSort={list.sortBy} firstDir="desc"/><th><span className="sr-only">Mở</span></th></tr></thead>
           <tbody>{list.rows.map(r => <tr key={r.id}><td><Link href={`/portal/contracts/${r.id}`}>{r.contractName}</Link>{r.documentType === 99
             ? <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>Báo giá Excel</div>
-            : r.parentName && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.documentTypeName ?? documentTypeLabel(r.documentType)} · thuộc {r.parentName}</div>}</td><td>{r.versionNo}</td>
-            <td><span className={`${s.badge} ${r.isSigned ? s.good : isOpenReview(r.status) ? s.warning : r.status === "REJECTED" ? s.danger : ""}`}>{r.isSigned ? "Đã ký" : customerStatusLabel[r.status] ?? r.status}</span></td>
-            <td className={s.muted}>{dateTime(r.sentAt)}</td><td><Link href={`/portal/contracts/${r.id}`} aria-label={r.isSigned ? undefined : `Mở ${r.contractName}`}>
-              {r.documentType === 99 ? "Xem báo giá" : r.isSigned ? "Xem hợp đồng đã ký" : r.status === "APPROVED" ? "Theo dõi và ký" : <ArrowUpRight size={18}/>}</Link></td></tr>)}</tbody></table></div>}
+            : r.parentName && <div className={s.muted} style={{ fontSize: 13, marginTop: 4 }}>{r.documentTypeName ?? documentTypeLabel(r.documentType)} · thuộc {r.parentName}</div>}</td><td data-label="Phiên bản">{r.versionNo}</td>
+            <td data-label="Trạng thái"><span className={`${s.badge} ${r.isSigned ? s.good : isOpenReview(r.status) ? s.warning : r.status === "REJECTED" ? s.danger : ""}`}>{r.isSigned ? "Đã ký" : customerStatusLabel[r.status] ?? r.status}</span></td>
+            <td data-label="Ngày gửi" className={s.muted}>{dateTime(r.sentAt)}</td><td><Link href={`/portal/contracts/${r.id}`}>
+              {r.documentType === 99 ? "Xem báo giá" : r.isSigned ? "Xem hợp đồng đã ký" : r.status === "APPROVED" ? "Theo dõi và ký" : "Xem và phản hồi"}</Link></td></tr>)}</tbody></table></div>}
     {!!rows && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage}/>}</section>
   </div></>;
 }

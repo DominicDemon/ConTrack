@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import PortalHeader from "@/components/portal/portal-header";
+import s from "@/components/internal/workspace.module.css";
 import { cn } from "@/lib/utils";
 import {
   customerTicketApi,
@@ -244,9 +245,9 @@ export default function CreateSupportTicketPage() {
 
   return (
     <>
-      <PortalHeader />
+      <PortalHeader loadName />
 
-      <div className="grow overflow-y-auto p-2 lg:p-10 space-y-6">
+      <div className={`${s.page} space-y-6`}>
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
             <Button
@@ -258,7 +259,7 @@ export default function CreateSupportTicketPage() {
               Quay lại danh sách
             </Button>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-[27px] font-semibold tracking-tight text-foreground">
                 Gửi yêu cầu hỗ trợ
               </h1>
             </div>

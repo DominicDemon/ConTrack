@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarDays } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +64,7 @@ export function DateInput({
   max,
   id,
   disabled,
+  required,
   className,
   "aria-label": ariaLabel,
 }: {
@@ -72,9 +74,12 @@ export function DateInput({
   max?: string;
   id?: string;
   disabled?: boolean;
+  required?: boolean;
   className?: string;
   "aria-label"?: string;
 }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const calendar = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(isoToVn(value));
   const [touched, setTouched] = useState(false);
   // A Vietnamese keyboard (Telex, VNI, Unikey) types each key as a composition; reformatting the text before it ends makes the
@@ -83,20 +88,25 @@ export function DateInput({
 
   // A value set from outside (cleared filter, date read by OCR) is shown; what is being typed is left alone.
   const [seen, setSeen] = useState(value);
+  const [sent, setSent] = useState(value);
   if (seen !== value) {
     setSeen(value);
-    if ((vnToIso(text) ?? "") !== value) setText(isoToVn(value));
+    if (value !== sent) { setSent(value); setText(isoToVn(value)); }
   }
 
   const iso = vnToIso(text);
-  const problem = !touched || text === "" ? null
-    : iso === null ? (/^\d{2}\/\d{2}\/\d{4}$/.test(text) ? "Ngày không có thật: ngày từ 01 đến 31, tháng từ 01 đến 12." : "Nhập đủ ngày dạng dd/mm/yyyy, ví dụ 05/12/2026.")
+  const wrong = text === "" ? null
+    : iso === null ? (/^\d{2}\/\d{2}\/\d{4}$/.test(text) ? "Ngày không có thật: kiểm tra lại ngày, tháng và năm (từ 1900)." : "Nhập đủ ngày dạng dd/mm/yyyy, ví dụ 05/12/2026.")
     : min && iso < min ? `Không trước ${isoToVn(min)}.`
     : max && iso > max ? `Không sau ${isoToVn(max)}.`
     : null;
+  const problem = touched ? wrong : null;
+  // A form is not sent with a half-typed or impossible day, as with the browser's own date field.
+  useEffect(() => { box.current?.querySelector("input")?.setCustomValidity(wrong ?? ""); }, [wrong]);
 
   return (
-    <span className="block space-y-1">
+    <span ref={box} className="block w-full space-y-1">
+      <span className="relative block [&_[data-slot=input]+div]:right-9">
       <Input
         id={id}
         aria-label={ariaLabel}
@@ -105,8 +115,9 @@ export function DateInput({
         maxLength={10}
         value={text}
         disabled={disabled}
+        required={required}
         aria-invalid={problem ? true : undefined}
-        className={cn("font-mono", className)}
+        className={cn("tabular-nums", className)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={(event) => { composing.current = false; apply(event.currentTarget); }}
         onChange={(event) => {
@@ -115,6 +126,12 @@ export function DateInput({
         }}
         onBlur={() => setTouched(true)}
       />
+      {/* The browser's calendar, opened by the button; its own field, which shows mm/dd/yyyy on an English system, stays unseen. */}
+      <input ref={calendar} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute right-0 bottom-0 size-px opacity-0"
+        value={iso ?? ""} min={min} max={max} disabled={disabled} onChange={(event) => { setTouched(true); setText(isoToVn(event.target.value)); send(event.target.value); }} />
+      {!disabled && <button type="button" tabIndex={-1} aria-label="Mở lịch" title="Mở lịch" onClick={(event) => { event.preventDefault(); calendar.current?.showPicker(); }}
+        className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md bg-card p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"><CalendarDays className="size-4" /></button>}
+      </span>
       {problem && <span className="block text-xs text-destructive">{problem}</span>}
     </span>
   );
@@ -127,7 +144,13 @@ export function DateInput({
     // Keeps the caret where the person was typing, not at the end of the field.
     requestAnimationFrame(() => { if (document.activeElement === input) { const at = caretAfter(next, digitsBefore); input.setSelectionRange(at, at); } });
     const parsed = vnToIso(next);
-    if (next === "") onChange("");
-    else if (parsed && (!min || parsed >= min) && (!max || parsed <= max)) onChange(parsed);
+    // While the text is not a day that may be used, there is no day: the one from before must not stay behind it.
+    send(parsed && (!min || parsed >= min) && (!max || parsed <= max) ? parsed : "");
+  }
+
+  function send(iso: string) {
+    if (iso === sent) return;
+    setSent(iso);
+    onChange(iso);
   }
 }

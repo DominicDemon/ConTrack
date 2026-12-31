@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { Check, Eye, EyeOff, KeyRound, Loader2, MailCheck, X } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, MailCheck, X } from "lucide-react";
 import { useFileKey } from "@/components/internal/file-key";
 import { formatDateTime } from "@/components/signed-scans/format";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FILE_KEY_MAX, fileKeyRules, isGoodFileKey } from "@/lib/file-key-policy";
 import { encryptionKeysApi, type MyFileKey, type SetFileKeyResult } from "@/services/scans/encryption-keys";
 import { getScanErrorMessage } from "@/services/scans/http";
+import s from "@/components/internal/workspace.module.css";
 
 /** A password-like field with a show/hide button. */
 function SecretInput({
@@ -293,12 +294,7 @@ export function MyKeyPage() {
 
   return (
     <>
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <KeyRound className="size-6 text-primary" />
-          Key của tôi
-        </h1>
-      </div>
+      <div className={s.titleRow}><div><span className={s.eyebrow}>Bảo mật hồ sơ</span><h1>Key của tôi</h1></div></div>
 
       {error && (
         <Alert variant="destructive">

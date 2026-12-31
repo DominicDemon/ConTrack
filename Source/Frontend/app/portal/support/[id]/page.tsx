@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import TicketReopen from "@/components/portal/ticket-reopen";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PortalHeader from "@/components/portal/portal-header";
+import s from "@/components/internal/workspace.module.css";
 import { cn } from "@/lib/utils";
 import {
   customerTicketApi,
@@ -96,7 +97,7 @@ export default function CustomerSupportTicketDetailPage({
   if (loading) {
     return (
       <>
-        <PortalHeader />
+        <PortalHeader loadName />
         <div className="grow flex items-center justify-center p-10">
           <Loader2 className="size-6 animate-spin text-primary" />
           <span className="ml-2 text-sm text-muted-foreground">
@@ -110,7 +111,7 @@ export default function CustomerSupportTicketDetailPage({
   if (!ticket) {
     return (
       <>
-        <PortalHeader />
+        <PortalHeader loadName />
         <div className="grow p-2 lg:p-10">
           <Card className="mx-auto max-w-xl border-dashed">
             <CardContent className="py-12 text-center">
@@ -151,9 +152,9 @@ export default function CustomerSupportTicketDetailPage({
 
   return (
     <>
-      <PortalHeader />
+      <PortalHeader loadName />
 
-      <div className="grow overflow-y-auto p-2 lg:p-10 space-y-6">
+      <div className={`${s.page} space-y-6`}>
         <div className="space-y-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div>
@@ -166,7 +167,7 @@ export default function CustomerSupportTicketDetailPage({
                 Quay lại danh sách yêu cầu
               </Button>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-bold tracking-tight text-foreground font-mono">
+                <h1 className="text-[27px] font-semibold tracking-tight text-foreground font-mono">
                   {ticket.ticketCode}
                 </h1>
                 <Badge

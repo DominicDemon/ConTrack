@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { Eye, EyeOff, KeyRound, Loader2, Mail, MailCheck, UserRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Mail, MailCheck } from "lucide-react";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
 import { dateTime, internalApi } from "@/services/internal-api";
+import s from "@/components/internal/workspace.module.css";
 
 /** GET /api/internal/profile. */
 interface Profile {
@@ -224,13 +225,8 @@ export function ProfilePage() {
 
 
   return (
-    <div className="space-y-6 p-2 lg:p-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <UserRound className="size-6 text-primary" />
-          Hồ sơ của tôi
-        </h1>
-      </div>
+    <div className={`${s.page} space-y-6`}>
+      <div className={s.titleRow}><div><span className={s.eyebrow}>Tài khoản</span><h1>Hồ sơ của tôi</h1></div></div>
 
       {error && (
         <Alert variant="destructive">

@@ -11,13 +11,6 @@ import '../../utils/app_toast.dart';
 import '../../widgets/app_ui.dart';
 import 'scan_review_page.dart';
 
-Color _statusColor(String status) => switch (status) {
-      'Accepted' || 'Signed' || 'Completed' => const Color(0xFF059669),
-      'Rejected' || 'Cancelled' || 'Failed' => const Color(0xFFDC2626),
-      'PendingReview' || 'PendingSignature' => const Color(0xFFD97706),
-      _ => const Color(0xFF475569),
-    };
-
 /// An employee's Scan: the contracts signed on paper, to scan the signed copy and send it for checking.
 class StaffScanPage extends StatefulWidget {
   /// Shown inside the Scan tabs (no app bar of its own).
@@ -84,7 +77,7 @@ class _StaffScanPageState extends State<StaffScanPage> {
                   if (c.stampedCopy) Text(c.paperEvidenceStatus == 'Accepted' ? 'Ký OTP · đã có bản đóng dấu đỏ' : 'Ký OTP · cần bản đóng dấu đỏ', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                 ])),
                 const SizedBox(width: 8),
-                StatusPill(c.stepLabel, _statusColor(c.paperEvidenceStatus ?? (c.stampedCopy ? 'PendingSignature' : c.contractStatus))),
+                StatusPill(c.stepLabel, scanStatusColor(c.paperEvidenceStatus ?? (c.stampedCopy ? 'PendingSignature' : c.contractStatus))),
               ])),
             ),
           )),
@@ -177,7 +170,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
             Text('Khách hàng: ${o.customerName}'),
             if (o.currentVersion != null) Text('Phiên bản ${o.currentVersion!.versionNo}'),
             const SizedBox(height: 10),
-            StatusPill(SignedScanLabels.contractStatus(o.contractStatus), _statusColor(o.contractStatus)),
+            StatusPill(SignedScanLabels.contractStatus(o.contractStatus), scanStatusColor(o.contractStatus)),
             if (o.stampedCopy) ...[
               const SizedBox(height: 10),
               Text('Hợp đồng đã ký OTP. In bản đã ký, đóng dấu đỏ rồi quét gửi Hành chính xác nhận. Ngày ký và hạn thanh toán không đổi.',
@@ -198,7 +191,7 @@ class _StaffScanDetailPageState extends State<StaffScanDetailPage> {
             subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Ngày ký ${SignedScanLabels.signDate(e.signDate)} · ${e.uploadedByName}${e.review?.note == null ? '' : '\n${e.review!.note}'}'),
               ScanFileActions(enabled: !_opening && !_busy, open: (save) => _open(e, save)),
             ]),
-            trailing: StatusPill(SignedScanLabels.evidenceStatus(e.status), _statusColor(e.status)),
+            trailing: StatusPill(SignedScanLabels.evidenceStatus(e.status), scanStatusColor(e.status)),
           ))),
         ],
       ])),

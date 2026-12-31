@@ -37,6 +37,7 @@ import {
   type ScannedContract,
   type ScannedJobDetail,
 } from "@/services/scans/scanned-contracts";
+import s from "@/components/internal/workspace.module.css";
 
 const POLL_MS = 2000;
 
@@ -502,7 +503,7 @@ export function ScannedJobPage({ jobId }: { jobId: string }) {
             Quay lại hợp đồng giấy scan
           </Link>
         </Button>
-        <h1 className="text-2xl font-bold tracking-tight break-all text-foreground">{job?.fileName ?? `Bản scan #${jobId}`}</h1>
+        <h1 className={`${s.pageTitle} break-all`}>{job?.fileName ?? `Bản scan #${jobId}`}</h1>
       </div>
 
       {error && (

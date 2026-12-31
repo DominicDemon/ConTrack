@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
-import { FileKey2, KeyRound, Loader2 } from "lucide-react";
+import { FileKey2, Loader2 } from "lucide-react";
 import { formatDateTime } from "@/components/signed-scans/format";
 import { StatusBadge } from "@/components/signed-scans/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,8 +25,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/components/ui/sonner";
 import { encryptionKeysApi, type EmployeeKeyStatus } from "@/services/scans/encryption-keys";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FileInput } from "@/components/ui/custom/file-input";
 import { getScanErrorMessage } from "@/services/scans/http";
+import s from "@/components/internal/workspace.module.css";
 
 /**
  * After an employee sets a new key (they forgot the old one), the administrator gives the company recovery private key (recovery-private.pem) so the
@@ -86,19 +87,15 @@ function RecoverFilesDialog({
             Số tệp chưa mở được bằng key mới: <span className="font-semibold">{employee.filesToRecover}</span>
           </p>
         )}
-        <div className="space-y-2">
-          <Label htmlFor="recovery-key-file">Khóa dự phòng</Label>
-          <Input
-            id="recovery-key-file"
-            type="file"
-            accept=".pem"
-            disabled={busy}
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setError(null);
-            }}
-          />
-        </div>
+        <FileInput
+          label="Khóa dự phòng"
+          accept=".pem"
+          disabled={busy}
+          onChange={(event) => {
+            setFile(event.target.files?.[0] ?? null);
+            setError(null);
+          }}
+        />
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -188,12 +185,7 @@ export function EncryptionKeysPage() {
 
   return (
     <>
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <KeyRound className="size-6 text-primary" />
-          Key mở tệp
-        </h1>
-      </div>
+      <div className={s.titleRow}><div><span className={s.eyebrow}>Bảo mật hồ sơ</span><h1>Quản lý key</h1></div></div>
 
       {error && (
         <Alert variant="destructive">
@@ -221,9 +213,9 @@ export function EncryptionKeysPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <SortHeader label="Nhân viên" column="name" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-                  <SortHeader label="Key" column="key" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap" firstDir="desc"/>
-                  <SortHeader label="Đặt lúc" column="setAt" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap hidden sm:table-cell" firstDir="desc"/>
+                  <SortHeader label="Nhân viên" column="name" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+                  <SortHeader label="Key" column="key" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap" firstDir="desc"/>
+                  <SortHeader label="Đặt lúc" column="setAt" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap hidden sm:table-cell" firstDir="desc"/>
                   <TableHead className="pr-4 text-right">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>

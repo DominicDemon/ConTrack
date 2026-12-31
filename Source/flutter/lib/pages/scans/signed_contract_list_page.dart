@@ -93,8 +93,8 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
       body: RefreshIndicator(onRefresh: _load, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
         Text('Bản giấy của hợp đồng đã ký với công ty: chọn hợp đồng để tải lên hoặc chụp, rồi mở lại tại đây. Nhân viên phụ trách hợp đồng cũng xem được.', style: TextStyle(color: muted)),
         const SizedBox(height: 12),
-        Card(color: theme.colorScheme.primaryContainer.withValues(alpha: .45), child: ListTile(
-          leading: const Icon(Icons.inventory_2_outlined), title: const Text('Kho lưu trữ riêng'),
+        Card(child: ListTile(
+          leading: Icon(Icons.inventory_2_outlined, color: theme.colorScheme.primary), title: const Text('Kho lưu trữ riêng'),
           subtitle: const Text('Scan và lưu tài liệu bất kỳ, kể cả hợp đồng với đối tác khác. Chỉ bạn xem được.'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async { await Navigator.of(context).pushNamed('/scans/vault'); if (mounted) setState(() { if (_key.text.isEmpty) _key.text = RememberedFileKey.value; }); })),
@@ -108,12 +108,16 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
         const SizedBox(height: 12),
         if ((_showContracts ? _contracts : _scans) == null && _error == null) const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator())),
         if (_showContracts && _contracts != null && _visibleContracts.isEmpty) _empty(muted, _search.text.trim().isEmpty ? 'Bạn chưa có hợp đồng nào với công ty' : 'Chưa có hợp đồng nào phù hợp', _search.text.trim().isEmpty ? 'Muốn lưu tài liệu riêng? Dùng Kho lưu trữ riêng ở trên.' : ''),
-        if (_showContracts) ..._visibleContracts.map((contract) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(title: Text(contract.documentCode ?? 'Chưa cấp mã'), subtitle: Text('${contract.documentName}\n${SignedScanLabels.contractStatus(contract.contractStatus)}'), isThreeLine: true, trailing: const Icon(Icons.chevron_right), onTap: () => _openContract(contract)))),
+        if (_showContracts) ..._visibleContracts.map((contract) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+          title: Text(contract.documentCode ?? 'Chưa cấp mã', style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(contract.documentName, maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: StatusPill(SignedScanLabels.contractStatus(contract.contractStatus), scanStatusColor(contract.contractStatus)),
+          onTap: () => _openContract(contract)))),
         if (!_showContracts && _scans == null && _error == null) const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator())),
         if (!_showContracts && _scans?.isEmpty == true) _empty(muted, 'Chưa có bản scan nào', 'Bản scan hợp đồng sẽ hiện ở đây khi được chia sẻ với bạn.'),
         if (!_showContracts && _scans != null && _scans!.isNotEmpty && _visible.isEmpty) _empty(muted, 'Không tìm thấy bản scan phù hợp', ''),
         if (!_showContracts) ..._visible.map((scan) => Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [const Icon(Icons.description_outlined), const SizedBox(width: 10), Expanded(child: Text(scan.fileName, style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis)), _Status(ready: scan.ready, status: scan.status)]),
+          Row(children: [const Icon(Icons.description_outlined), const SizedBox(width: 10), Expanded(child: Text(scan.fileName, style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis)), scan.ready ? StatusPill(SignedScanLabels.customerScan(scan.status), scanStatusColor(scan.status)) : const StatusPill('Chờ cấp quyền', Color(0xFFD97706))]),
           const SizedBox(height: 8), Text('${scan.contractCode ?? 'Hợp đồng'}${scan.contractName == null ? '' : ' · ${scan.contractName}'}', style: TextStyle(color: muted)),
           const SizedBox(height: 4), Text('Lưu ngày ${_date(scan.uploadedAt)}', style: TextStyle(fontSize: 12, color: muted)),
           if (scan.ready) ScanFileActions(enabled: _hasKey == true && !_opening, open: (save) => _open(scan, save)),
@@ -123,12 +127,4 @@ class _SignedContractListPageState extends State<SignedContractListPage> {
 
   Widget _empty(Color muted, String title, String subtitle) => Padding(padding: const EdgeInsets.all(28), child: Column(children: [Icon(Icons.document_scanner_outlined, size: 42, color: muted), const SizedBox(height: 10), Text(title, style: const TextStyle(fontWeight: FontWeight.w600)), if (subtitle.isNotEmpty) Text(subtitle, textAlign: TextAlign.center, style: TextStyle(color: muted))]));
   String _date(String value) { final d = DateTime.tryParse(value)?.toLocal(); return d == null ? '—' : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}'; }
-}
-
-class _Status extends StatelessWidget {
-  final bool ready;
-  final String status;
-  const _Status({required this.ready, required this.status});
-  @override
-  Widget build(BuildContext context) { final color = ready ? Colors.green : Colors.orange; final label = ready ? (status == 'Ready' ? 'Sẵn sàng xem' : status) : 'Chờ cấp quyền'; return Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(6)), child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600))); }
 }

@@ -19,6 +19,7 @@ import { SummaryCards, type SummaryCardItem } from "@/components/ui/custom/summa
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { directorTicketApi, TicketStatus, type TicketDto } from "@/services/internal-ticket-api";
+import s from "@/components/internal/workspace.module.css";
 
 const sortable = (label: string, align?: "center") => function SortableHeader({ column }: { column: Column<TicketDto, unknown> }) {
   const state = column.getIsSorted(); const Icon = state === "asc" ? ArrowUp : state === "desc" ? ArrowDown : ArrowUpDown;
@@ -51,7 +52,7 @@ function CustomerTickets() {
       setFailed(false);
     } catch (err) {
       setFailed(true);
-      toast.error(err instanceof Error ? err.message : "Không tải được danh sách ticket.");
+      toast.error(err instanceof Error ? err.message : "Không tải được danh sách yêu cầu.");
     } finally {
       setLoading(false);
     }
@@ -74,7 +75,7 @@ function CustomerTickets() {
   const summary: SummaryCardItem[] = useMemo(() => {
     const count = (...of: TicketStatus[]) => tickets.filter((t) => of.includes(t.ticketStatus)).length;
     return [
-      { title: "Tổng ticket", value: tickets.length, icon: <Headset className="w-6 h-6" />, iconWrapperClassName: "bg-primary/10 text-primary" },
+      { title: "Tổng yêu cầu", value: tickets.length, icon: <Headset className="w-6 h-6" />, iconWrapperClassName: "bg-primary/10 text-primary" },
       { title: "Chờ tiếp nhận", value: count(TicketStatus.Open), icon: <Clock className="w-6 h-6" />, iconWrapperClassName: "bg-amber-500/10 text-amber-600 dark:text-amber-500" },
       // Waiting for the head's approval is still being handled: the three groups add up to the total.
       { title: "Đang xử lý", value: count(TicketStatus.InProgress, TicketStatus.PendingHeadApproval), icon: <Loader2 className="w-6 h-6" />, iconWrapperClassName: "bg-blue-500/10 text-blue-600 dark:text-blue-500" },
@@ -86,7 +87,7 @@ function CustomerTickets() {
     {
       id: "ticketInfo",
       accessorFn: (t) => [t.ticketCode, t.ticketSubject, customerOf(t), t.tenantCode, t.department, t.assignedEmployeeName].filter(Boolean).join(" "),
-      header: sortable("Mã ticket"),
+      header: sortable("Mã yêu cầu"),
       cell: ({ row }) => (
         <div className="flex flex-col">
           <span className="font-mono text-xs font-semibold text-foreground whitespace-nowrap">{row.original.ticketCode}</span>
@@ -149,9 +150,9 @@ function CustomerTickets() {
           onPrimaryClick={() => view(row.original.ticketSupportId)}
           isLoading={openingId === row.original.ticketSupportId}
           menuItems={[
-            { label: "Sao chép mã ticket", icon: <Copy className="w-4 h-4" />, onClick: () => {
-              void navigator.clipboard.writeText(row.original.ticketCode); toast.success(`Đã sao chép mã ticket: ${row.original.ticketCode}`); } },
-            { label: "Xóa ticket", icon: <Trash2 className="w-4 h-4" />, isDestructive: true, onClick: () => setDeleting(row.original) },
+            { label: "Sao chép mã yêu cầu", icon: <Copy className="w-4 h-4" />, onClick: () => {
+              void navigator.clipboard.writeText(row.original.ticketCode); toast.success(`Đã sao chép mã yêu cầu: ${row.original.ticketCode}`); } },
+            { label: "Xóa yêu cầu", icon: <Trash2 className="w-4 h-4" />, isDestructive: true, onClick: () => setDeleting(row.original) },
           ]}
         />
       ),
@@ -167,11 +168,11 @@ function CustomerTickets() {
   );
 
   return (
-    <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className={`${s.page} space-y-6`}>
+      <div className={s.titleRow}>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Ticket khách hàng</h1>
-          {task && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một ticket để mở mục {task === "assign" ? "Phân công xử lý" : "Xử lý & Báo khách hàng"}.</p>}
+          <span className={s.eyebrow}>Toàn bộ phòng ban</span><h1>Yêu cầu hỗ trợ</h1>
+          {task && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một yêu cầu để mở mục {task === "assign" ? "Phân công xử lý" : "Xử lý & Báo khách hàng"}.</p>}
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="h-9 gap-1.5">
           <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
@@ -180,7 +181,7 @@ function CustomerTickets() {
       </div>
 
       {failed && !loading && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-        Không tải được danh sách ticket. Bấm Làm mới để thử lại.</p>}
+        Không tải được danh sách yêu cầu. Bấm Làm mới để thử lại.</p>}
 
       <SummaryCards items={summary} isLoading={loading} />
 
@@ -190,7 +191,7 @@ function CustomerTickets() {
             columns={columns}
             data={rows}
             searchKey="ticketInfo"
-            searchPlaceholder="Tìm mã ticket, tiêu đề, khách hàng, số điện thoại, nhân viên..."
+            searchPlaceholder="Tìm mã, tiêu đề, khách hàng, SĐT…"
             filterSlot={<>
               <SelectFilter value={department} onChange={setDepartment} options={departments} placeholder="Phòng ban" />
               <SelectFilter value={status} onChange={setStatus} options={STATUS_OPTIONS} placeholder="Trạng thái" />

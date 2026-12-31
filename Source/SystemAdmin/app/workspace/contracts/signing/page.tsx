@@ -3,7 +3,8 @@ import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { SortHeader, useListView } from "@/components/internal/list-tools";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, AlertTriangle, Check, Clock3, FilePlus2 } from "lucide-react";
+import { Activity, AlertTriangle, Check, CheckCircle2, Clock3, FilePlus2, Files, Hourglass } from "lucide-react";
+import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
@@ -57,12 +58,12 @@ export default function ContractSigningMonitorPage() {
   return <div className={s.page} data-ui="signing-monitor">
     <div className={s.titleRow}><div><span className={s.eyebrow}>Vận hành hợp đồng</span><h1>Theo dõi ký hợp đồng</h1></div>
       <div className={s.actions}><Link href="/workspace/contracts/drafts/new" className={ui.primaryButton}><FilePlus2 size={18}/>Tạo hợp đồng</Link></div></div>
-    <div className={s.signingMetrics} aria-label="Tổng quan tiến độ ký">
-      <div><strong>{counts.waiting}</strong><span>Chờ ký</span></div>
-      <div><strong>{counts.signed}</strong><span>Đã có chữ ký</span></div>
-      <div className={counts.untracked ? s.signingMetricAlert : ""}><strong>{counts.untracked}</strong><span>Thiếu dữ liệu chữ ký điện tử</span></div>
-      <div><strong>{counts.all}</strong><span>Hồ sơ đang theo dõi</span></div>
-    </div>
+    <div style={{ marginBottom: 16 }}><SummaryCards isLoading={busy} items={[
+      { title: "Đang theo dõi", value: counts.all, icon: <Files size={24}/>, iconWrapperClassName: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400" },
+      { title: "Chờ ký", value: counts.waiting, icon: <Hourglass size={24}/>, iconWrapperClassName: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400" },
+      { title: "Đã có chữ ký", value: counts.signed, icon: <CheckCircle2 size={24}/>, iconWrapperClassName: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" },
+      { title: "Thiếu dữ liệu chữ ký", value: counts.untracked, icon: <AlertTriangle size={24}/>, iconWrapperClassName: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400" },
+    ]}/></div>
     {error && <p role="alert" className={ui.error} style={{ marginBottom: 16 }}>{error}</p>}
     <section className={ui.card}><div className={s.toolbar}>
       <input aria-label="Tìm hợp đồng" className={ui.field} placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={e => setSearch(e.target.value)}/>

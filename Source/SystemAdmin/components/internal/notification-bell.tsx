@@ -183,7 +183,7 @@ export function AdminNotificationBell({ tickets = true }: { tickets?: boolean })
 
         {tickets && <Link href="/workspace/support-tickets" onClick={() => setOpen(false)}
           className="block border-t px-4 py-2.5 text-center text-xs font-semibold text-primary hover:bg-accent transition-colors">
-          Xem tất cả Yêu cầu Hỗ trợ & Ticket</Link>}
+          Xem tất cả yêu cầu hỗ trợ</Link>}
       </PopoverContent>
     </Popover>
   );

@@ -47,6 +47,7 @@ import {
   TicketPriority,
   TicketStatus,
 } from "@/services/internal-ticket-api";
+import s from "@/components/internal/workspace.module.css";
 
 const STATUS_FILTER_OPTIONS = [
   { label: "Tất cả trạng thái", value: "All" },
@@ -172,7 +173,7 @@ function SupportTicketsContent() {
       });
       setTickets(data);
     } catch {
-      toast.error("Không thể tải danh sách ticket hỗ trợ");
+      toast.error("Không thể tải danh sách yêu cầu hỗ trợ");
     } finally {
       setLoading(false);
     }
@@ -323,7 +324,7 @@ function SupportTicketsContent() {
       },
       {
         accessorKey: "ticketCode",
-        header: sortable("Mã ticket"),
+        header: sortable("Mã yêu cầu"),
         cell: ({ row }) => {
           const item = row.original;
           const d = new Date(item.createdAt);
@@ -337,10 +338,10 @@ function SupportTicketsContent() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleCopy(item.ticketCode, "mã ticket");
+                    handleCopy(item.ticketCode, "mã yêu cầu");
                   }}
                   className="text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded hover:bg-muted"
-                  title="Sao chép mã ticket"
+                  title="Sao chép mã yêu cầu"
                 >
                   <Copy className="w-3 h-3" />
                 </button>
@@ -428,9 +429,9 @@ function SupportTicketsContent() {
               isLoading={loadingId === item.ticketSupportId}
               menuItems={[
                 {
-                  label: "Sao chép mã ticket",
+                  label: "Sao chép mã yêu cầu",
                   icon: <Copy className="w-4 h-4" />,
-                  onClick: () => handleCopy(item.ticketCode, "mã ticket"),
+                  onClick: () => handleCopy(item.ticketCode, "mã yêu cầu"),
                 },
               ]}
             />
@@ -466,7 +467,7 @@ function SupportTicketsContent() {
           Không có quyền truy cập
         </h2>
         <p className="text-sm text-muted-foreground max-w-md">
-          Chức năng Hỗ trợ khách hàng chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.
+          Màn Yêu cầu hỗ trợ chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.
         </p>
       </div>
     );
@@ -475,15 +476,12 @@ function SupportTicketsContent() {
   return (
     <>
 
-      <div className="grow overflow-y-auto p-2 lg:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className={`${s.page} space-y-6`}>
+        <div className={s.titleRow}>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {user?.supportRole === "DEPARTMENT_HEAD"
-                ? `Yêu cầu hỗ trợ — ${user?.departmentName || "Phòng ban phụ trách"}`
-                : "Yêu cầu hỗ trợ được phân công"}
-            </h1>
-            {sectionLabel && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một phiếu để mở mục {sectionLabel}.</p>}
+            <span className={s.eyebrow}>{user?.supportRole === "DEPARTMENT_HEAD" ? user?.departmentName || "Phòng ban phụ trách" : "Được phân công cho bạn"}</span>
+            <h1>Yêu cầu hỗ trợ</h1>
+            {sectionLabel && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một yêu cầu để mở mục {sectionLabel}.</p>}
           </div>
 
           <div className="flex items-center gap-2">
@@ -508,7 +506,7 @@ function SupportTicketsContent() {
               columns={columns}
               data={tickets}
               searchKey="ticketInfo"
-              searchPlaceholder="Tìm kiếm mã ticket, tiêu đề, tên hoặc mã tenant..."
+              searchPlaceholder="Tìm mã, tiêu đề, khách hàng, SĐT…"
               filterSlot={CustomFilters}
               isLoading={loading}
               onRowClick={(row) => handleView(row.ticketSupportId)}

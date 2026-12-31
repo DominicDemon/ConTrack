@@ -60,7 +60,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
       .catch(e => { if (active) fail(e); });
     return () => { active = false; };
   }, [id, quotationDocument, fail]);
-  if (!review) return <><PortalHeader onLogout={onAuthLost}/><div className={s.empty}>{error ? <p role="alert">{error}</p> : "Đang tải hồ sơ…"}{!onAuthLost && <Link href="/portal/contracts">Về danh sách</Link>}</div></>;
+  if (!review) return <><PortalHeader loadName onLogout={onAuthLost}/><div className={s.empty}>{error ? <p role="alert">{error}</p> : "Đang tải hồ sơ…"}{!onAuthLost && <Link href="/portal/contracts">Về danh sách</Link>}</div></>;
   const open = !review.isSigned && isOpenReview(review.status);
   async function sendComment() {
     setBusy(true); setError("");
@@ -105,7 +105,7 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     ? <ReviewWord key={review.id} id={review.id}/> : <DraftPreview content={review.content}/>;
   /** Same rule as the API: own comment on this version, review open, not handled or answered by the staff yet. */
   const canChange = (c: ReviewComment) => open && c.fromCustomer && !c.carried && !c.resolved && !review.comments.some(x => x.parentId === c.id);
-  if (quotationDocument) return <><PortalHeader onLogout={onAuthLost}/><main className={q.page}>
+  if (quotationDocument) return <><PortalHeader loadName onLogout={onAuthLost}/><main className={q.page}>
     <header className={q.heading}>
       {!onAuthLost && <Link href="/portal/contracts" className={q.backLink}><ArrowLeft size={16}/>Báo giá của bạn</Link>}
       <div className={q.headingRow}>
@@ -118,11 +118,11 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
     </header>
     {review.related && review.related.length > 0 && <section className={`${ui.card} ${q.related}`} style={{ padding: 20 }} aria-label="Văn bản liên quan">
       <h2>{review.related.some(d => d.relation === "ATTACHMENT") ? "Văn bản đi kèm" : "Thuộc hợp đồng"}</h2>
-      <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
+      <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
         <tbody>{review.related.map(d => <tr key={`${d.relation}-${d.reviewId ?? d.name}`}>
           <td>{d.reviewId && !onAuthLost ? <Link href={`/portal/contracts/${d.reviewId}`}>{d.name}</Link> : <strong>{d.name}</strong>}</td>
-          <td>{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
-          <td>{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
+          <td data-label="Loại">{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
+          <td data-label="Trạng thái">{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
             : <span className={s.muted}>Công ty đang chuẩn bị, sẽ gửi bạn sau</span>}</td>
           <td>{d.reviewId && !onAuthLost && <Link href={`/portal/contracts/${d.reviewId}`} aria-label={`Mở ${d.name}`}><ArrowUpRight size={18}/></Link>}</td>
         </tr>)}</tbody>
@@ -214,17 +214,17 @@ export default function ReviewView({ id, onAuthLost }: { id: string; onAuthLost?
           <Button type="button" disabled={busy || (decisions[decision].required && !note.trim())} onClick={() => void respond()}>{busy ? "Đang gửi…" : "Xác nhận"}</Button></DialogFooter></>}
     </DialogContent></Dialog>
   </main></>;
-  return <><PortalHeader onLogout={onAuthLost}/><div className={s.page}>
-    <div className={s.titleRow}><div>{!onAuthLost && <Link href="/portal/contracts" className={s.muted} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><ArrowLeft size={16}/>{quotationDocument ? "Báo giá của bạn" : "Hợp đồng của bạn"}</Link>}
+  return <><PortalHeader loadName onLogout={onAuthLost}/><div className={s.page}>
+    <div className={s.titleRow}><div>{!onAuthLost && <Link href="/portal/contracts" className={s.muted} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><ArrowLeft size={16}/>Hợp đồng của tôi</Link>}
       <h1>{review.contractName}</h1><p className={s.muted}>Phiên bản {review.versionNo} · gửi lúc {dateTime(review.sentAt)}</p></div>
       <span className={`${s.badge} ${review.isSigned ? s.good : open ? s.warning : ""}`}>{review.isSigned ? "Đã ký" : customerStatusLabel[review.status] ?? review.status}</span></div>
     {review.related && review.related.length > 0 && <section className={ui.card} style={{ marginBottom: 16, padding: 20 }} aria-label="Văn bản liên quan">
       <h2 style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 16 }}><Files size={18}/>{review.related.some(d => d.relation === "ATTACHMENT") ? "Văn bản đi kèm" : "Thuộc hợp đồng"}</h2>
-      <div className={s.tableWrap}><table className={s.table}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
+      <div className={s.tableWrap}><table className={`${s.table} ${s.cards}`}><thead><tr><th>Văn bản</th><th>Loại</th><th>Trạng thái</th><th><span className="sr-only">Mở</span></th></tr></thead>
         <tbody>{review.related.map(d => <tr key={`${d.relation}-${d.reviewId ?? d.name}`}>
           <td>{d.reviewId && !onAuthLost ? <Link href={`/portal/contracts/${d.reviewId}`}>{d.name}</Link> : <strong>{d.name}</strong>}</td>
-          <td>{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
-          <td>{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
+          <td data-label="Loại">{d.relation === "PARENT" ? "Hợp đồng gốc" : d.documentTypeName ?? documentTypeLabel(d.documentType)}</td>
+          <td data-label="Trạng thái">{d.reviewId ? <span className={`${s.badge} ${d.isSigned ? s.good : d.status && isOpenReview(d.status) ? s.warning : ""}`}>{d.isSigned ? "Đã ký" : customerStatusLabel[d.status ?? ""] ?? d.status}</span>
             : <span className={s.muted}>Công ty đang chuẩn bị, sẽ gửi bạn sau</span>}</td>
           <td>{d.reviewId && !onAuthLost && <Link href={`/portal/contracts/${d.reviewId}`} aria-label={`Mở ${d.name}`}><ArrowUpRight size={18}/></Link>}</td></tr>)}</tbody></table></div>
     </section>}

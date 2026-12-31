@@ -212,12 +212,12 @@ export function ContractList() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-                    <SortHeader label="Tên hợp đồng" column="name" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-                    <SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-                    <SortHeader label="Loại khách" column="party" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-                    <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-right" firstDir="desc"/>
-                    <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-center"/>
+                    <SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+                    <SortHeader label="Tên hợp đồng" column="name" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+                    <SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+                    <SortHeader label="Loại khách" column="party" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+                    <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right" firstDir="desc"/>
+                    <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-center"/>
                     <TableHead>Bản giấy</TableHead>
                     <TableHead className="pr-4 text-right">Thao tác</TableHead>
                   </TableRow>

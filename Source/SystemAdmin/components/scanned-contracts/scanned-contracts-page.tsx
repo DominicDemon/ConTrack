@@ -4,7 +4,7 @@ import { DeviceScanner } from "@/components/signed-scans/device-scanner";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { format } from "date-fns";
-import { Camera, Copy, Download, Eye, FileSearch, FileUp, Loader2, MoreHorizontal, ScanLine, Search, Tag, Trash2, Upload, X } from "lucide-react";
+import { Camera, Copy, Download, Eye, FileSearch, FileUp, Loader2, MoreHorizontal, Search, Tag, Trash2, Upload, X } from "lucide-react";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { formatDateTime, formatFileSize, formatMoney } from "@/components/signed-scans/format";
 import { imagesToPdf } from "@/components/signed-scans/images-to-pdf";
@@ -44,6 +44,7 @@ import {
   type ScanLabel,
   type ScanPage,
 } from "@/services/scans/scanned-contracts";
+import s from "@/components/internal/workspace.module.css";
 
 const MAX_FILES = 20;
 const POLL_MS = 3000;
@@ -518,11 +519,11 @@ function ContractTable({ contracts, sort, onSort }: { contracts: ScannedContract
         <Table>
           <TableHeader>
             <TableRow>
-              <SortHeader label="Số hợp đồng" column="code" sort={sort} onSort={onSort} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
-              <SortHeader label="Tên hợp đồng" column="name" sort={sort} onSort={onSort} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap"/>
+              <SortHeader label="Số hợp đồng" column="code" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+              <SortHeader label="Tên hợp đồng" column="name" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
               <TableHead>Khách hàng</TableHead>
-              <SortHeader label="Ngày ký" column="signed" sort={sort} onSort={onSort} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap" firstDir="desc"/>
-              <SortHeader label="Giá trị" column="value" sort={sort} onSort={onSort} className="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-right" firstDir="desc"/>
+              <SortHeader label="Ngày ký" column="signed" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap" firstDir="desc"/>
+              <SortHeader label="Giá trị" column="value" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right" firstDir="desc"/>
               <TableHead className="pr-4 text-right">Thao tác</TableHead>
             </TableRow>
           </TableHeader>
@@ -656,12 +657,7 @@ export function ScannedContractsPage() {
 
   return (
     <>
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
-          <ScanLine className="size-6 text-primary" />
-          Hợp đồng giấy scan
-        </h1>
-      </div>
+      <div className={s.titleRow}><div><span className={s.eyebrow}>Hồ sơ giấy</span><h1>Hợp đồng giấy scan</h1></div></div>
 
       {error && (
         <Alert variant="destructive">

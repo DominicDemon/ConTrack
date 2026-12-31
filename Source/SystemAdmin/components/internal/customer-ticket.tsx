@@ -65,11 +65,11 @@ export function DeleteTicketDialog({ ticket, onClose, onDeleted }: { ticket: Tic
     setBusy(true);
     try {
       await directorTicketApi.remove(ticket.ticketSupportId);
-      toast.success(`Đã xóa ticket ${ticket.ticketCode}.`);
+      toast.success(`Đã xóa yêu cầu ${ticket.ticketCode}.`);
       onClose();
       onDeleted(ticket);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không xóa được ticket.");
+      toast.error(err instanceof Error ? err.message : "Không xóa được yêu cầu.");
     } finally {
       setBusy(false);
     }
@@ -79,7 +79,7 @@ export function DeleteTicketDialog({ ticket, onClose, onDeleted }: { ticket: Tic
     <Dialog open={ticket !== null} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Xóa ticket {ticket?.ticketCode}?</DialogTitle>
+          <DialogTitle>Xóa yêu cầu {ticket?.ticketCode}?</DialogTitle>
           <DialogDescription>
             “{ticket?.ticketSubject}”. Khách hàng, trưởng phòng và nhân viên sẽ không còn thấy ticket này. Khách hàng không nhận được thông báo.
           </DialogDescription>
@@ -88,7 +88,7 @@ export function DeleteTicketDialog({ ticket, onClose, onDeleted }: { ticket: Tic
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Hủy</Button>
           <Button type="button" variant="destructive" disabled={busy} onClick={() => void submit()}>
             {busy && <Loader2 className="size-4 animate-spin" />}
-            {busy ? "Đang xóa…" : "Xóa ticket"}
+            {busy ? "Đang xóa…" : "Xóa yêu cầu"}
           </Button>
         </DialogFooter>
       </DialogContent>

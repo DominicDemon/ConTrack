@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, FileSpreadsheet, Plus } from "lucide-react";
 import { quotationApi, encodeQuotationFile, type QuotationCustomer } from "@/services/quotations-api";
+import { FileInput } from "@/components/ui/custom/file-input";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import s from "@/components/internal/workspace.module.css";
 
@@ -82,18 +83,14 @@ export default function NewQuotationDocumentPage() {
       </div>
       {error && <p role="alert" className={ui.error}>{error}</p>}
       <form className={`${ui.card} ${s.section} grid max-w-3xl gap-5`} onSubmit={submit}>
-        <label className={s.label}>
-          File báo giá (.docx hoặc .xlsx)
-          <input
-            className={ui.field}
-            type="file"
-            accept=".docx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            required
-            disabled={saving}
-            aria-describedby="quotation-upload-hint"
-            onChange={chooseFile}
-          />
-        </label>
+        <FileInput
+          label="File báo giá (.docx hoặc .xlsx)"
+          accept=".docx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          required
+          disabled={saving}
+          aria-describedby="quotation-upload-hint"
+          onChange={chooseFile}
+        />
         <p id="quotation-upload-hint" className={fileError ? "text-sm text-red-700" : s.muted} role={fileError ? "alert" : undefined}>
           {fileError || (file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : "Chỉ nhận .docx hoặc .xlsx, tối đa 20 MB.")}
         </p>

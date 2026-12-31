@@ -8,7 +8,10 @@ import { CalendarClock, CheckCircle2, FilePlus2, Files, Hourglass, Trash2, XCirc
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { internalApi, dateTime, type EmployeeOption } from "@/services/internal-api";
 import { useInternalUser } from "./internal-shell";
-import { DependentDocumentButton } from "./dependent-document-dialog";
+import { DependentDocumentDialog } from "./dependent-document-dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DateInput } from "@/components/signed-scans/date-input";
+import { RowMenu } from "./row-menu";
 import { internalStyles as ui } from "./internal-theme";
 import s from "./workspace.module.css";
 
@@ -41,6 +44,9 @@ export default function ProgressList() {
   const [expiryPage, setExpiryPage] = useState(1);
   const [expired, setExpired] = useState(false);
   const showExpiry = stage === "EXPIRING";
+  const [dependent, setDependent] = useState<Row | null>(null);
+  /** A signed contract (not an appendix or a record) may get its own dependent documents. */
+  const canAddDependent = (row: Row) => row.stage === "SIGNED" && (row.documentType ?? 1) === 1 && (user.canWrite || user.canCheck);
   useEffect(() => {
     let active = true;
     setItems(null); setExpiryError(""); setExpiryPage(1);
@@ -128,13 +134,13 @@ export default function ProgressList() {
     {notice && <p role="status" className={ui.notice} style={{ marginBottom: 16 }}>{notice}</p>}
     <section className={ui.card}>
       <div className={s.contractFilters}>
-        {!showExpiry && <input aria-label="Tìm hợp đồng" className={ui.field} placeholder="Tên, số hợp đồng, khách hàng hoặc mã số thuế…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}/>}
+        {!showExpiry && <input aria-label="Tìm hợp đồng" className={ui.field} placeholder="Tìm tên, số, khách hàng, mã số thuế…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}/>}
         <select aria-label="Lọc trạng thái" className={ui.field} value={stage} onChange={e => filter(e.target.value)}>
           <option value="">Tất cả trạng thái</option><option value="SENT">Đã gửi khách</option><option value="EXPIRING">Sắp hết hạn (30 ngày tới)</option>{Object.entries(stages).map(([key, label]) => <option value={key} key={key}>{label}{counts[key] ? ` (${counts[key]})` : ""}</option>)}</select>
         {!showExpiry && user.canManageAll && <select aria-label="Nhân viên phụ trách" className={ui.field} value={owner} onChange={e => { setOwner(e.target.value); setPage(1); }}>
           <option value="">Mọi nhân viên</option>{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select>}
-        {!showExpiry && <><input aria-label="Tạo từ ngày" title="Tạo từ ngày" className={ui.field} type="date" value={from} max={to || undefined} aria-invalid={badRange} onChange={e => { setFrom(e.target.value); setPage(1); }}/>
-        <input aria-label="Tạo đến ngày" title="Tạo đến ngày" className={ui.field} type="date" value={to} min={from || undefined} aria-invalid={badRange} onChange={e => { setTo(e.target.value); setPage(1); }}/></>}
+        {!showExpiry && <><div className={s.filterDate}><span>Từ ngày</span><DateInput aria-label="Tạo từ ngày" className={ui.field} value={from} max={to || undefined} onChange={v => { setFrom(v); setPage(1); }}/></div>
+        <div className={s.filterDate}><span>Đến ngày</span><DateInput aria-label="Tạo đến ngày" className={ui.field} value={to} min={from || undefined} onChange={v => { setTo(v); setPage(1); }}/></div></>}
       </div>
       {!showExpiry && badRange && <p role="alert" className={ui.error} style={{ marginBottom: 12 }}>“Từ ngày” phải trước hoặc bằng “Đến ngày”.</p>}
       {showExpiry ? renderExpiry() : busy && !data ? <div className={s.empty}>Đang tải hợp đồng…</div> : !data || data.items.length === 0 ? <div className={s.empty}><Files size={42} strokeWidth={1.3}/>
@@ -150,10 +156,13 @@ export default function ProgressList() {
           <td className={s.muted}>{row.enteredAt ?? row.createdAt ? dateTime((row.enteredAt ?? row.createdAt)!) : "—"}</td>
           <td><div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <Link className={ui.secondaryButton} href={`/workspace/contracts/drafts/${row.id}`}>Mở</Link>
-            {row.stage === "SIGNED" && (row.documentType ?? 1) === 1 && (user.canWrite || user.canCheck) && <DependentDocumentButton contractId={row.id} contractName={row.name}/>}
-            {row.canDelete && <button className={ui.secondaryButton} disabled={acting} onClick={() => remove(row)} aria-label={`Xóa hẳn ${row.name}`}><Trash2 size={15}/>Xóa hẳn</button>}
+            {(canAddDependent(row) || row.canDelete) && <RowMenu name={row.name} disabled={acting}>
+              {canAddDependent(row) && <DropdownMenuItem onSelect={() => setDependent(row)}><FilePlus2/>Tạo văn bản phụ thuộc</DropdownMenuItem>}
+              {row.canDelete && <DropdownMenuItem variant="destructive" onSelect={() => remove(row)}><Trash2/>Xóa hẳn</DropdownMenuItem>}
+            </RowMenu>}
           </div></td></tr>)}</tbody></table></div>}
       {!showExpiry && !!data && <ListPager page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} label="hợp đồng" disabled={busy}/>}
     </section>
+    {dependent && <DependentDocumentDialog contractId={dependent.id} contractName={dependent.name} close={() => setDependent(null)}/>}
   </div>;
 }

@@ -222,7 +222,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                         {supportMenuOpen && (
                           <div className={s.contractSubmenu}>
                             <Link href={item.href} aria-current={path === item.href ? "page" : undefined} className={path === item.href ? s.navActive : s.navLink}>
-                              Danh sách phiếu hỗ trợ
+                              Danh sách yêu cầu
                             </Link>
                             {visibleSections.map((sub) => {
                               const isSubActive =
@@ -268,7 +268,7 @@ export default function InternalShell({ children }: { children: ReactNode }) {
                   <AdminNotificationBell tickets={user.permissions.some((p) => p.startsWith("ticket."))} />
                   <Link href="/workspace/profile" className={s.muted} title="Hồ sơ của tôi" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <UserRound size={16} />
-                    {user.name}
+                    <span className="hidden sm:inline">{user.name}</span>
                   </Link>
                   <button
                     data-leave-workspace

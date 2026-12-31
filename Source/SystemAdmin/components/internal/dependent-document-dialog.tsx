@@ -22,7 +22,7 @@ export function DependentDocumentButton({ contractId, contractName }: { contract
   </>;
 }
 
-function DependentDocumentDialog({ contractId, contractName, close }: { contractId: string; contractName: string; close: () => void }) {
+export function DependentDocumentDialog({ contractId, contractName, close }: { contractId: string; contractName: string; close: () => void }) {
   const router = useRouter();
   const [source, setSource] = useState<DependentSource | null>(null);
   const [error, setError] = useState("");

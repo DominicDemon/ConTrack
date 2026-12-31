@@ -10,6 +10,7 @@ import { readItemsTable, type AddedRow } from "./word-items-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FileInput } from "@/components/ui/custom/file-input";
 import Link from "next/link";
 import { ArrowLeft, FileText, Files, Maximize2, Minimize2, Save } from "lucide-react";
 import { internalStyles as ui } from "./internal-theme";
@@ -707,7 +708,7 @@ export default function TemplateUpload({ onImported, disabled, draft, locate, in
     <input type="file" aria-label="Ảnh chèn thêm" ref={imageInput} hidden accept="image/png,image/jpeg" onChange={e=>void addImage(e.target.files?.[0])}/>
   </>;
   const metadata = <fieldset disabled={busy} className={page ? s.fields : styles.metadata} style={page ? { border: 0, padding: 0, minWidth: 0 } : undefined} hidden={!page && fullScreen}>
-          <label className={page ? s.label : undefined}><span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span><Input className={page ? ui.field : undefined} type="file" accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/></label>
+          <FileInput label={<span>File Word (.doc, .docx, tối đa 10 MB)<span className={styles.required} aria-hidden>*</span></span>} accept=".doc,.docx" onChange={e => void extract(e.target.files?.[0])}/>
           {!editTemplate && <Button type="button" variant="outline" className={page ? "w-fit" : undefined} disabled={busy} onClick={() => void createBlank()}>Hoặc tạo văn bản trắng</Button>}
           <label className={page ? s.label : undefined}><span>Tên mẫu<span className={styles.required} aria-hidden>*</span></span><Input className={page ? ui.field : undefined} value={name} maxLength={500} placeholder="Tên hợp đồng" onChange={e => {setName(e.target.value); invalidate();}}/></label>
           <label className={page ? s.label : undefined}><span>Loại mẫu<span className={styles.required} aria-hidden>*</span></span><select className={page ? ui.field : styles.select} value={otherCategory ? "other" : documentType} onChange={e => {if (e.target.value === "other") setOtherCategory(true); else { setOtherCategory(false); setDocumentType(Number(e.target.value)); } invalidate();}}>

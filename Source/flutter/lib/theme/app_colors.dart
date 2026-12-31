@@ -3,31 +3,31 @@ import 'package:flutter/material.dart';
 /// Bảng màu Design Tokens tương xứng 1:1 với globals.css của Web Frontend
 abstract class AppColors {
   // --- LIGHT THEME (khai báo tương ứng với :root trong globals.css) ---
-  static const Color lightBackground = Color(0xFFF8F8F8);
-  static const Color lightForeground = Color(0xFF161616);
-  static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightCardForeground = Color(0xFF161616);
+  static const Color lightBackground = Color(0xFFE9EEF3);
+  static const Color lightForeground = Color(0xFF1F2A37);
+  static const Color lightCard = Color(0xFFF9FBFC);
+  static const Color lightCardForeground = Color(0xFF1F2A37);
 
   static const Color lightPrimary = Color(
-    0xFF005398,
+    0xFF1C5A94,
   ); // Deep Blue (từ --primary)
-  static const Color lightPrimaryForeground = Color(0xFFF8F8F8);
+  static const Color lightPrimaryForeground = Color(0xFFFFFFFF);
 
-  static const Color lightSecondary = Color(0xFFEBF3F6);
-  static const Color lightSecondaryForeground = Color(0xFF161616);
+  static const Color lightSecondary = Color(0xFFE6EDF4);
+  static const Color lightSecondaryForeground = Color(0xFF1F2A37);
 
-  static const Color lightMuted = Color(0xFFD1D9DC);
-  static const Color lightMutedForeground = Color(0xFF636363);
+  static const Color lightMuted = Color(0xFFDDE5EC);
+  static const Color lightMutedForeground = Color(0xFF4A5868);
 
-  static const Color lightAccent = Color(0xFFEBEBEB);
-  static const Color lightAccentForeground = Color(0xFF222222);
+  static const Color lightAccent = Color(0xFFDFE8F1);
+  static const Color lightAccentForeground = Color(0xFF1F2A37);
 
-  static const Color lightDestructive = Color(0xFFE7000B);
-  static const Color lightDestructiveForeground = Color(0xFFF8F8F8);
+  static const Color lightDestructive = Color(0xFFB42318);
+  static const Color lightDestructiveForeground = Color(0xFFFFFFFF);
 
-  static const Color lightBorder = Color(0xFFDEE6E9);
+  static const Color lightBorder = Color(0xFFD0D9E2);
   static const Color lightInput = Color(0xFFF5F5F5);
-  static const Color lightRing = Color(0xFF005398);
+  static const Color lightRing = Color(0xFF1C5A94);
 
   // Chart colors (theo --chart-1..5 trong globals.css)
   static const Color chart1 = Color(0xFFF54900);

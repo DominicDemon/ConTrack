@@ -66,7 +66,8 @@ function Input({
   };
 
   const showClearButton = charCount > 0 && !props.disabled && !props.readOnly;
-  const showCharCount = Boolean(maxLength) && !props.disabled;
+  // Only near a long limit, when the person needs to know: never "0/50" beside an empty box or a search.
+  const showCharCount = maxLength >= 50 && charCount >= maxLength * 0.8 && type !== "search" && !props.disabled;
 
   return (
     <div className="relative w-full">
@@ -102,7 +103,7 @@ function Input({
               tabIndex={-1}
               onClick={handleClear}
               className="p-1 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground transition-colors shrink-0 flex items-center justify-center"
-              aria-label="Clear input"
+              aria-label="Xóa nội dung"
               title="Xóa nội dung"
             >
               <X className="w-3.5 h-3.5" />

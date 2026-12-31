@@ -39,6 +39,7 @@
 /* On a phone the menu takes its own row, so nothing is squeezed or cut off. */
 @media (max-width: 760px) {
   .header.portalHeader { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .portalHeader .portalName { display: none; }
   .portalHeader .portalNav { order: 3; flex-basis: 100%; margin: 0; overflow-x: auto; }
   .portalHeader .portalNav > a { flex: 1 0 auto; justify-content: center; padding-inline: 8px; white-space: nowrap; }
 }
@@ -46,7 +47,7 @@
 .account { margin-top: auto; border-top: 1px solid var(--border); padding-top: 20px; display: grid; gap: 8px; }
 .main { min-width: 0; }
 .header { background: var(--card); min-height: 62px; padding: 10px 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); }
-.page { padding: 28px 32px; max-width: 1800px; margin: auto; }
+.page { padding: 28px 32px; max-width: 1280px; margin: auto; }
 .titleRow { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
 .titleRow h1, .page > h1 { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--card); margin-bottom: 28px; }
@@ -65,6 +66,36 @@
 /* The name keeps a readable width (the table scrolls sideways instead); the last column holds the buttons. */
 .table td:first-child { min-width: 180px; }
 .table td:last-child { white-space: nowrap; }
+/* On a phone each row of a .cards table is a card: the name first, then "label: value" lines (td data-label). */
+@media (max-width: 700px) {
+  .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cards, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
+  .cards tbody tr { padding: 14px 16px; border-top: 1px solid var(--border); }
+  .cards tbody tr:first-child { border-top: 0; }
+  .cards td { padding: 3px 0; border: 0; }
+  .cards td:first-child { min-width: 0; padding-bottom: 6px; overflow-wrap: anywhere; }
+  .cards td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: right; }
+  .cards td[data-label]::before { content: attr(data-label); color: var(--muted-foreground); font-size: 13px; text-align: left; }
+  .cards td:last-child:not([data-label]) { padding-top: 10px; }
+  .cards td:last-child:not([data-label]):empty { display: none; }
+}
+/* Signing panel of the customer: the PDF beside what the customer has to do. */
+.companySigningDetail { margin: 18px 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.companySigningDetailHeader { padding: 18px 22px; border-bottom: 1px solid var(--border); }
+.companySigningDetailHeader h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 650; }
+.companySigningDetailHeader h2 svg { color: var(--primary); }
+.companySigningDetailHeader p { margin-top: 4px; color: var(--muted-foreground); font-size: 13.5px; }
+.companySigningWork { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.companySigningPdf { min-width: 0; padding: 16px; background: var(--secondary); }
+.companySigningPdfLabel { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 12px; font-size: 13px; }
+.companySigningPdfLabel span { color: var(--muted-foreground); }
+.companySigningActions { display: grid; align-content: start; gap: 13px; padding: 20px; }
+.companySigningActions > button, .companySigningActions > a { justify-content: center; }
+.companySigningSignatureLabel { font-size: 13px; font-weight: 650; }
+.companySigningCanvas { display: block; width: 100%; height: auto; aspect-ratio: 45 / 13; touch-action: none; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+.companySigningConfirm { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.5; }
+.companySigningConfirm input { flex: none; margin-top: 3px; }
+@media (max-width: 850px) { .companySigningWork { grid-template-columns: minmax(0, 1fr); } .companySigningPdf { padding: 12px; } .companySigningActions { padding: 16px; border-top: 1px solid var(--border); } }
 @media (max-width: 600px) { .toolbar { gap: 8px; padding: 12px; } .toolbar input, .toolbar select { flex-basis: 100%; max-width: none; } }
 .badge { display: inline-flex; border-radius: 5px; padding: 4px 8px; background: var(--secondary); color: var(--primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .warning { background: var(--warning-soft); color: var(--warning-ink); }

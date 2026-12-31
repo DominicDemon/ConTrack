@@ -48,7 +48,7 @@ function VerifiedForm({ status, replacing, onDone }: { status: KeyStatus; replac
   const router = useRouter();
   const [password, setPassword] = useState(""); const [code, setCode] = useState(""); const [value, setValue] = useState(""); const [again, setAgain] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  if (!status.email) return <p className={s.muted}>Tài khoản chưa có email để nhận mã. Thêm email ở <Link href="/portal/profile">Hồ sơ của tôi</Link> rồi quay lại.</p>;
+  if (!status.email) return <p className={s.muted}>Tài khoản chưa có email để nhận mã. Thêm email ở <Link href="/portal/profile">Thông tin tài khoản</Link> rồi quay lại.</p>;
   async function send() {
     setError(""); if (!password) { setError("Nhập mật khẩu đăng nhập."); return; }
     setBusy(true);

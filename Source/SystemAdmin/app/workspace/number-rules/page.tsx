@@ -11,6 +11,7 @@ export default function NumberRulesPage() {
   const { canCheck, canApprove } = useInternalUser();
   if (!canCheck && !canApprove) return <p role="alert">Chỉ Hành chính và Ban Giám Đốc được quản lý quy tắc.</p>;
   return <main className={s.page}>
+    <div className={s.titleRow}><div><span className={s.eyebrow}>Thư viện mẫu</span><h1>Quy tắc số hợp đồng</h1></div></div>
     <section className={ui.card} style={{ padding: 20 }}><NumberRule owner="0" manage/></section>
-      <section className={ui.card} style={{ marginTop: 16, padding: 20 }}><NumberTypeCodes/></section></main>;
+    <section className={ui.card} style={{ marginTop: 16, padding: 20 }}><NumberTypeCodes/></section></main>;
 }

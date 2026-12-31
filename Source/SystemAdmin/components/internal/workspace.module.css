@@ -131,7 +131,7 @@
 .header { background: var(--card); min-height: 62px; padding: 10px 32px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--border); }
 .page { padding: 28px 32px; max-width: 1800px; margin: auto; }
 .titleRow { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
-.titleRow h1, .page > h1 { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
+.titleRow h1, .page > h1, .pageTitle { font-size: 27px; font-weight: 650; letter-spacing: -.7px; margin-bottom: 5px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--card); margin-bottom: 28px; }
 .stat { padding: 22px; display: flex; align-items: center; gap: 18px; }
 .stat + .stat { border-left: 1px solid var(--border); }
@@ -156,27 +156,27 @@
 .empty { padding: 60px 20px; text-align: center; display: grid; justify-items: center; gap: 14px; color: var(--muted-foreground); }
 .empty svg { color: var(--primary); }
 .editorHeader { position: sticky; top: 0; z-index: 10; background: var(--card); padding: 14px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.workflowGuide { margin-bottom: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--secondary); }
-.workflowGuideHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+/* One line of steps; only the step to do now is explained below it. */
+.workflowGuide { margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.workflowGuideHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .workflowGuideHeader strong { font-size: 14px; }
-.workflowSteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
-.workflowStep { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--muted-foreground); }
-.workflowStepNumber { display: grid; flex: 0 0 23px; place-items: center; width: 23px; height: 23px; border: 1px solid var(--border); border-radius: 50%; font-size: 13px; font-weight: 700; }
-.workflowStep > div { min-width: 0; }
-.workflowStep strong { display: block; color: var(--foreground); font-size: 13px; line-height: 1.4; }
-.workflowStep p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; }
-.workflowStepDone { border-color: transparent; background: var(--success-soft); color: var(--success-ink); }
-.workflowStepDone strong { color: var(--success-ink); }
-.workflowStepDone .workflowStepNumber { border-color: currentColor; }
-.workflowStepCurrent { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
-.workflowStepCurrent .workflowStepNumber { border-color: var(--primary); color: var(--primary); }
+.workflowSteps { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.workflowStep { display: flex; align-items: center; gap: 7px; color: var(--muted-foreground); font-size: 13px; }
+.workflowStep:not(:last-child)::after { content: ""; width: 14px; height: 1px; background: var(--border); }
+.workflowStep strong { font-weight: 600; }
+.workflowStepNumber { display: grid; flex: 0 0 22px; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 50%; font-size: 12px; font-weight: 700; }
+.workflowNow { margin: 9px 0 0; font-size: 13.5px; }
+.workflowStepDone { color: var(--success-ink); }
+.workflowStepDone .workflowStepNumber { border-color: transparent; background: var(--success-soft); }
+.workflowStepCurrent { color: var(--primary); }
+.workflowStepCurrent .workflowStepNumber { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
 .customerPortalAccess { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--secondary); }
 .customerPortalAccess > div { min-width: 0; }
 .customerPortalAccess strong { font-size: 13px; }
 .customerPortalAccess p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.5; }
 .customerPortalAccess a { flex: none; color: var(--primary); font-size: 13px; font-weight: 600; text-underline-offset: 3px; }
-@media (max-width: 1050px) { .workflowSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .workflowGuideHeader { flex-direction: column; } .workflowSteps { grid-template-columns: 1fr; } }
+/* On a phone only the step to do now keeps its name; the others are their numbers. */
+@media (max-width: 600px) { .workflowGuideHeader { flex-direction: column; align-items: flex-start; } .workflowStep:not([aria-current]) strong, .workflowStep::after { display: none; } }
 @media (max-width: 600px) { .customerPortalAccess { align-items: flex-start; flex-direction: column; } }
 .editorHeader h1 { font-size: 18px; font-weight: 650; }
 .editorHeader .actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
@@ -188,7 +188,15 @@
 .quotationEditor { height: clamp(560px, calc(100dvh - 250px), 1100px); }
 .section h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin-bottom: 18px; }
 .section h2 svg { color: var(--primary); width: 18px; }
+.section summary { cursor: pointer; font-size: 15px; font-weight: 650; }
+.section summary svg { display: inline-block; width: 18px; margin: 0 4px; vertical-align: -6px; color: var(--primary); }
+.section details[open] > summary { margin-bottom: 18px; }
 .fields { display: grid; gap: 16px; }
+/* Short fields side by side; an address, a long text, a message or a button takes its own row. */
+.fieldsPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; align-items: start; }
+.fieldsPair > .fieldWide, .fieldsPair > :not(label), .fieldsPair > label:has(textarea) { grid-column: 1 / -1; }
+.section .fields > button, .fieldsPair > button { justify-self: start; }
+@media (max-width: 700px) { .fieldsPair { grid-template-columns: 1fr; } }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .lineItem { padding: 16px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 12px; margin-bottom: 12px; }
 .lineItem header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -212,7 +220,8 @@
 .demoStamp { color: #805400; border: 1px dashed #d4b971; padding: 8px 12px; text-align: center; font: 11px/1.5 'Segoe UI', sans-serif; }
 .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; text-align: center; margin-top: 48px; break-inside: avoid; }
 .signatures p { min-height: 88px; }
-.messages { padding: 12px 24px 0; display: grid; gap: 8px; }
+.messages { padding: 12px 22px 0; display: grid; gap: 8px; }
+.messages > .workflowGuide { margin-bottom: 0; }
 @media (max-width: 1100px) { .shell { grid-template-columns: 185px minmax(0, 1fr); } .sidebar { padding: 22px 12px; } .page { padding: 24px 20px; } .header { padding: 10px 24px; } }
 @media (max-width: 850px) {
   .shell { display: block; } .sidebar { padding: 12px 16px; flex-direction: row; gap: 20px; align-items: center; border-bottom: 1px solid var(--border); }
@@ -229,8 +238,13 @@
 @media (max-width: 600px) { .signingHeading { align-items: flex-start; } .signingHeading .secondaryButton { font-size: 0; gap: 0; padding: 9px; } .signingMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .signingMetrics > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--signing-line); } .signingMetrics > div:nth-child(4) { border-top: 1px solid var(--signing-line); } .signingToolbar { align-items: flex-start; flex-direction: column; } .signingSearch { width: 100%; } .signingRow { grid-template-columns: 1fr auto; gap: 10px; padding: 14px 4px; } .signingIdentity { grid-column: 1 / -1; } .signingProgress { grid-column: 1; } .signingState { grid-column: 1; } .signingUpdated { grid-column: 2; grid-row: 3; } .signingDetailStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 0; } .signingDetailStrip > div:nth-child(3) { padding-left: 0; border-left: 0; } .timelineMeta { align-items: flex-start; flex-direction: column; gap: 3px; } }
 @media (max-width: 450px) { .columns { grid-template-columns: 1fr; } .titleRow { flex-direction: column; } .header .muted { display: none; } .brand { gap: 7px; } .navActive, .navLink { font-size: 13px; padding: 9px; } }
 
-.contractFilters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); padding: 12px; }
-.contractFilters > * { width: 100%; min-width: 0; }
+.contractFilters { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; }
+.contractFilters > * { flex: 1 1 150px; min-width: 0; }
+.contractFilters > input:first-child { flex: 2 1 260px; }
+.contractFilters > .filterDate { flex: 0 1 222px; }
+@media (max-width: 600px) { .contractFilters > *, .contractFilters > .filterDate { flex-basis: 100%; } .filterDate > span:first-child { width: 62px; } }
+.filterDate { display: flex; align-items: center; gap: 8px; }
+.filterDate > span:first-child { flex: none; color: var(--muted-foreground); font-size: 13px; font-weight: 600; }
 .contractTabs { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
 .contractQuickActions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .sentCountCard { display: inline-flex; align-items: center; gap: 16px; padding: 12px 16px; min-height: 44px; cursor: pointer; }

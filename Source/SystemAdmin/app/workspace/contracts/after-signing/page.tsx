@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlarmClock, CheckCircle2, Files, Hourglass, PackageCheck } from "lucide-react";
+import { AlarmClock, CheckCircle2, FileCheck2, FilePlus2, Files, Hourglass, PackageCheck, Stamp } from "lucide-react";
 import { ListPager } from "@/components/scanned-contracts/list-pager";
 import { SummaryCards } from "@/components/ui/custom/summary-cards";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +10,9 @@ import { useInternalUser } from "@/components/internal/internal-shell";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import { ConfirmPayment, dayText, HandoverForm, paymentStates, PaymentStateBadge } from "@/components/internal/payment-state";
 import { SignedPdf } from "@/components/internal/signed-pdf";
-import { DependentDocumentButton } from "@/components/internal/dependent-document-dialog";
+import { DependentDocumentDialog } from "@/components/internal/dependent-document-dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { RowMenu } from "@/components/internal/row-menu";
 import s from "@/components/internal/workspace.module.css";
 import { dateTime, internalApi, money, type EmployeeOption } from "@/services/internal-api";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
@@ -46,7 +48,7 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
   const [page, setPage] = useState(1); const [reload, setReload] = useState(0);
   const [data, setData] = useState<Page | null>(null); const [busy, setBusy] = useState(true); const [error, setError] = useState("");
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null); const [pdf, setPdf] = useState<Row | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null); const [pdf, setPdf] = useState<Row | null>(null); const [dependent, setDependent] = useState<Row | null>(null);
   useEffect(() => onNotificationRefresh(() => setReload(n => n + 1)), []);
   useEffect(() => { if (user.canManageAll) internalApi<EmployeeOption[]>("/employees").then(setEmployees).catch(e => setError(e.message)); }, [user.canManageAll]);
   useEffect(() => {
@@ -67,6 +69,17 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
   const counts = data?.counts ?? {};
   const filtered = !!(search || state || owner || method);
   const opened = data?.items.find(row => row.documentId === openId) ?? null;
+
+  const canSeePaper = user.permissions.includes("contract.signed_evidence.view");
+  /** What a signed contract also offers beside Chi tiết, each only when this user may do it. */
+  const rowActions = (row: Row) => [
+    row.paperSigned
+      ? canSeePaper && <DropdownMenuItem key="paper" asChild><Link href={`/workspace/signed-contracts/${row.documentId}`}><Files/>Mở hồ sơ ký giấy</Link></DropdownMenuItem>
+      : row.canOpenSigned && <DropdownMenuItem key="signed" onSelect={() => setPdf(row)}><FileCheck2/>Xem bản đã ký</DropdownMenuItem>,
+    (row.hasPaperCopy || row.canAddPaperCopy) && canSeePaper
+      && <DropdownMenuItem key="stamped" asChild><Link href={`/workspace/signed-contracts/${row.documentId}`}><Stamp/>{row.hasPaperCopy ? "Mở bản đóng dấu" : "Tải bản đóng dấu"}</Link></DropdownMenuItem>,
+    (user.canWrite || user.canCheck) && <DropdownMenuItem key="dependent" onSelect={() => setDependent(row)}><FilePlus2/>Tạo văn bản phụ thuộc</DropdownMenuItem>,
+  ].filter(Boolean);
 
   return <div className={s.page}>
     <div className={s.titleRow}><div><span className={s.eyebrow}>Quản lý hợp đồng</span><h1>Theo dõi sau ký</h1></div></div>
@@ -99,19 +112,15 @@ function AfterSigningList({ documentId }: { documentId: string | null }) {
             <td>{row.next ? <>{row.next.title}<div className={`${s.muted} whitespace-nowrap`}>{row.next.dueDate ? `Hạn ${dayText(row.next.dueDate)}` : "Chưa có hạn"}</div></> : "—"}</td>
             <td><PaymentStateBadge state={row.state} daysOverdue={row.next?.daysOverdue}/></td>
             <td className="whitespace-nowrap tabular-nums">{dayText(row.expireOn)}</td>
-            <td><div className="flex flex-wrap justify-end gap-2">
-              {row.paperSigned ? user.permissions.includes("contract.signed_evidence.view")
-                && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>Mở hồ sơ ký giấy</Link>
-                : row.canOpenSigned && <button type="button" className={ui.secondaryButton} onClick={() => setPdf(row)}>Xem bản đã ký</button>}
-              {(row.hasPaperCopy || row.canAddPaperCopy) && user.permissions.includes("contract.signed_evidence.view")
-                && <Link className={ui.secondaryButton} href={`/workspace/signed-contracts/${row.documentId}`}>{row.hasPaperCopy ? "Mở bản đóng dấu" : "Tải bản đóng dấu"}</Link>}
-              {(user.canWrite || user.canCheck) && <DependentDocumentButton contractId={row.documentId} contractName={row.name}/>}
-              <button type="button" className={ui.secondaryButton} onClick={() => setOpenId(row.documentId)}>Chi tiết</button></div></td>
+            <td><div className="flex justify-end gap-2">
+              <button type="button" className={ui.secondaryButton} onClick={() => setOpenId(row.documentId)}>Chi tiết</button>
+              {rowActions(row).length > 0 && <RowMenu name={row.name}>{rowActions(row)}</RowMenu>}</div></td>
           </tr>)}</tbody></table></div>}
       {!!data && <ListPager page={page} pageSize={data.pageSize} total={data.total} onPage={setPage} label="hợp đồng" disabled={busy}/>}
     </section>
     {opened && <Details row={opened} canRecord={user.canCheck} close={() => setOpenId(null)} onSaved={() => setReload(n => n + 1)}/>}
     {pdf && <SignedPdf entry={pdf} close={() => setPdf(null)}/>}
+    {dependent && <DependentDocumentDialog contractId={dependent.documentId} contractName={dependent.name} close={() => setDependent(null)}/>}
   </div>;
 }
 

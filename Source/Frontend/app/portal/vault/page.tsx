@@ -230,7 +230,7 @@ export default function CustomerVaultPage() {
 
   const percent = usage ? Math.min(100, Math.round(usage.usedBytes / usage.limitBytes * 100)) : 0;
   const folderOptions = <>{categories.map(c => <option key={c} value={c}>{c}</option>)}</>;
-  return <><PortalHeader name={session?.name}/><div className={s.page} style={{ maxWidth: 1100, margin: "0 auto" }}>
+  return <><PortalHeader name={session?.name}/><div className={s.page}>
     <DocumentTabs active="vault"/>
     <h1 style={{ display: "flex", gap: 10, alignItems: "center" }}><Archive/>Kho lưu trữ của tôi</h1>
     <details style={{ marginTop: 6, fontSize: 13 }} className={s.muted}><summary style={{ cursor: "pointer" }}>Ai có thể mở tài liệu của tôi?</summary>

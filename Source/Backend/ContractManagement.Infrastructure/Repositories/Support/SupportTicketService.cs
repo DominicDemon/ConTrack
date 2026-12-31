@@ -1,6 +1,5 @@
 using ContractManagement.Application.Common.Files;
 using System.Text.Json;
-using ContractManagement.API.Common.Enums;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -1751,9 +1750,10 @@ public sealed class SupportTicketService : ISupportTicketService
                             await TryInsertTicketAttachmentAsync(db, entity.TicketMessageId, safeDbUrl, safeDbName, cancellationToken);
                         }
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Bỏ qua lỗi ghi DB nếu chuỗi đính kèm vượt giới hạn cột
+                        // Tin nhắn vẫn được giữ trong kho ticket; chỉ bản ghi trong database bị thiếu.
+                        _logger.LogError(ex, "Không lưu được tin nhắn của khách hàng vào database cho ticket {TicketId}.", ticketId);
                     }
                 }
             }
@@ -1891,9 +1891,10 @@ public sealed class SupportTicketService : ISupportTicketService
                             await TryInsertTicketAttachmentAsync(db, entity.TicketMessageId, safeDbUrl, safeDbName, cancellationToken);
                         }
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Bỏ qua lỗi ghi DB nếu chuỗi đính kèm vượt giới hạn cột
+                        // Tin nhắn vẫn được giữ trong kho ticket; chỉ bản ghi trong database bị thiếu.
+                        _logger.LogError(ex, "Không lưu được tin nhắn của nhân viên vào database cho ticket {TicketId}.", ticketId);
                     }
                 }
             }
@@ -2631,8 +2632,9 @@ public sealed class SupportTicketService : ISupportTicketService
 
             return dbServices;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogError(ex, "Không đọc được danh sách dịch vụ hỗ trợ; dùng danh sách mặc định.");
             return defaultServices;
         }
     }
@@ -2663,7 +2665,7 @@ public sealed class SupportTicketService : ISupportTicketService
     }
 
     /// <summary>Phòng ban và trưởng phòng lấy từ dữ liệu: EMPLOYEE_DEPARTMENT + DEPARTMENT.department_manager_employee_id.</summary>
-    private static async Task<Dictionary<int, (int DepartmentId, bool IsHead)>> LoadEmployeeDepartmentMapAsync(MasterDbContext db, CancellationToken ct)
+    private async Task<Dictionary<int, (int DepartmentId, bool IsHead)>> LoadEmployeeDepartmentMapAsync(MasterDbContext db, CancellationToken ct)
     {
         var map = new Dictionary<int, (int DepartmentId, bool IsHead)>();
         try
@@ -2677,14 +2679,15 @@ public sealed class SupportTicketService : ISupportTicketService
                 map[(int)row.EmployeeId] = ((int)row.DepartmentId, row.IsHead);
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Không đọc được phòng ban: nhân viên được coi là chưa xếp phòng (ClassifyEmployee).
+            _logger.LogError(ex, "Không đọc được phòng ban của nhân viên khi xử lý ticket.");
         }
         return map;
     }
 
-    private static async Task TryUpdateTicketDepartmentIdAsync(MasterDbContext db, long ticketId, int departmentId, CancellationToken ct)
+    private async Task TryUpdateTicketDepartmentIdAsync(MasterDbContext db, long ticketId, int departmentId, CancellationToken ct)
     {
         try
         {
@@ -2697,10 +2700,13 @@ public sealed class SupportTicketService : ISupportTicketService
                 await cmd.ExecuteNonQueryAsync(ct);
             }, ct);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không lưu được phòng ban {DepartmentId} cho ticket {TicketId}.", departmentId, ticketId);
+        }
     }
 
-    private static async Task<Dictionary<long, int>> LoadTicketDepartmentIdsAsync(MasterDbContext db, IReadOnlyList<long> ticketIds, CancellationToken ct)
+    private async Task<Dictionary<long, int>> LoadTicketDepartmentIdsAsync(MasterDbContext db, IReadOnlyList<long> ticketIds, CancellationToken ct)
     {
         var map = new Dictionary<long, int>();
         if (ticketIds.Count == 0) return map;
@@ -2712,11 +2718,14 @@ public sealed class SupportTicketService : ISupportTicketService
                 .ToListAsync(ct);
             foreach (var row in rows) map[row.TicketSupportId] = (int)row.DepartmentId;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không đọc được phòng ban của {Count} ticket.", ticketIds.Count);
+        }
         return map;
     }
 
-    private static async Task TryInsertTicketAttachmentAsync(MasterDbContext db, long messageId, string? fileName1, string? fileName2, CancellationToken ct)
+    private async Task TryInsertTicketAttachmentAsync(MasterDbContext db, long messageId, string? fileName1, string? fileName2, CancellationToken ct)
     {
         try
         {
@@ -2730,10 +2739,13 @@ public sealed class SupportTicketService : ISupportTicketService
                 await cmd.ExecuteNonQueryAsync(ct);
             }, ct);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không lưu được tệp đính kèm của tin nhắn ticket {MessageId}.", messageId);
+        }
     }
 
-    private static async Task<List<TicketAttachmentRow>> LoadTicketAttachmentsAsync(MasterDbContext db, IReadOnlyList<long> messageIds, CancellationToken ct)
+    private async Task<List<TicketAttachmentRow>> LoadTicketAttachmentsAsync(MasterDbContext db, IReadOnlyList<long> messageIds, CancellationToken ct)
     {
         var list = new List<TicketAttachmentRow>();
         if (messageIds.Count == 0) return list;
@@ -2754,11 +2766,14 @@ public sealed class SupportTicketService : ISupportTicketService
                 }
             }, ct);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không đọc được tệp đính kèm của {Count} tin nhắn ticket.", messageIds.Count);
+        }
         return list;
     }
 
-    private static async Task TryInsertTicketHistoryAsync(
+    private async Task TryInsertTicketHistoryAsync(
         MasterDbContext db,
         long ticketId,
         int? employeeStart,
@@ -2785,7 +2800,10 @@ public sealed class SupportTicketService : ISupportTicketService
                 await cmd.ExecuteNonQueryAsync(ct);
             }, ct);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Không ghi được lịch sử ticket {TicketId} ({OldStatus} -> {NewStatus}).", ticketId, oldStatus, newStatus);
+        }
     }
 
     private static (string Role, int? DepartmentId) ClassifyEmployee(Employee emp, Dictionary<int, (int DepartmentId, bool IsHead)> empDeptMap)
@@ -2812,7 +2830,7 @@ public sealed class SupportTicketService : ISupportTicketService
         return (isHead ? "DEPARTMENT_HEAD" : "STAFF", membership.DepartmentId);
     }
 
-    private static async Task<Employee?> FindDepartmentHeadAsync(MasterDbContext db, int departmentId, CancellationToken ct)
+    private async Task<Employee?> FindDepartmentHeadAsync(MasterDbContext db, int departmentId, CancellationToken ct)
     {
         var dept = await db.Departments.AsNoTracking()
             .FirstOrDefaultAsync(d => d.DepartmentId == departmentId, ct);
@@ -2923,7 +2941,7 @@ public sealed class SupportTicketService : ISupportTicketService
         }
     }
 
-    private static async Task<List<SupportTicketDto>> HydrateTicketDtosAsync(
+    private async Task<List<SupportTicketDto>> HydrateTicketDtosAsync(
         MasterDbContext db,
         IReadOnlyList<TicketSupport> ticketEntities,
         CancellationToken ct)

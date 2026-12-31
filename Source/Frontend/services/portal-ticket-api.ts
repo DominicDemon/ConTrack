@@ -1,8 +1,7 @@
 import { customerApi, handleAuthError } from "./customer-api";
 import type { CreateSupportTicketRequestDto, SupportServiceItemDto, TicketDto } from "./ticket-api";
 
-// Same names and types as main's ticket-api.ts, served by /api/customer/support with the portal session (the customer is CUSTOMER.customer_id).
-// Unlike main's version there is no mock fallback; a signed-out customer is sent to the portal login.
+// Support tickets of the signed-in customer (/api/customer/support); types are in ticket-api.ts. A signed-out customer is sent to the portal login.
 export * from "./ticket-api";
 
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {

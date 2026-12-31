@@ -881,7 +881,6 @@ public static class InternalHost
          select new CustomerOwnerOption(e.EmployeeId, e.EmployeeDisplayName)).ToListAsync(ct);
     public sealed record EmailCodeInput(string? Password, string? NewEmail);
     public sealed record EmailConfirmInput(string? Code);
-    public sealed record CustomerCredentialsInput(string? Password, string? Phone);
 }
 
 public sealed class StringLongConverter : JsonConverter<long>

@@ -337,10 +337,6 @@ public sealed class FileProtectionService(
         return await scope.FilterAsync(db, candidates, cancellationToken);
     }
 
-    public async Task<bool> HasActiveKeyAsync(long employeeId, CancellationToken cancellationToken) =>
-        await db.EmployeeEncryptionKeys.AnyAsync(
-            key => key.EmployeeId == employeeId && key.EmployeeEncryptionKeyStatus == ActiveStatus, cancellationToken);
-
     // ---------------------------------------------------------------------------------------------
     // Files
     // ---------------------------------------------------------------------------------------------

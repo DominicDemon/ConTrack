@@ -28,7 +28,6 @@ public sealed class EsmsOptions
     public int TemporaryPasswordHours { get; set; } = 24;
     public string TemporaryPasswordTemplate { get; set; } =
         "ConTrack: Ban co hop dong can xem. Dang nhap {portalUrl} bang SDT {phone}, mat khau tam {password}, het han sau 24 gio.";
-    public string ReviewNoticeTemplate { get; set; } = "ConTrack: Ban co hop dong {contractCode} can xem lai. Dang nhap {portalUrl} de xem.";
     public string ReviewOtpTemplate { get; set; } = "ConTrack: Ma xac nhan xem hop dong cua ban la {otp}, het han sau 5 phut.";
 }
 
@@ -93,8 +92,6 @@ public sealed class SmsOutboxWriter(IDataProtectionProvider protection, IOptions
 
     public string TemporaryPasswordMessage(string portalUrl, string phone, string password) => options.Value.TemporaryPasswordTemplate
         .Replace("{portalUrl}", portalUrl).Replace("{phone}", phone).Replace("{password}", password);
-    public string ReviewNoticeMessage(string portalUrl, string contractCode) => options.Value.ReviewNoticeTemplate
-        .Replace("{portalUrl}", portalUrl).Replace("{contractCode}", contractCode);
 
     public string Decrypt(byte[] value) => Encoding.UTF8.GetString(protector.Unprotect(value));
 }

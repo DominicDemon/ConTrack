@@ -18,7 +18,12 @@ public sealed class CustomerAccountTests
     private sealed class Mailbox : IEmailTransport
     {
         public List<EmailMessage> Sent { get; } = [];
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken) { Sent.Add(message); return Task.CompletedTask; }
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
     }
 
     private static readonly InternalUser Sale = new(7, "Sale", "sale", ["contract.write"]);
@@ -27,18 +32,44 @@ public sealed class CustomerAccountTests
     [Fact]
     public async Task AccountIsCreatedOnlyAfterSigningAndEmailsPhoneAndTemporaryPassword()
     {
-        await using var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        var customer = new Customer { CustomerId = 3, CustomerDisplayName = "An", CustomerPersonalPhone = "0912345678", CustomerEmail = "an@example.com",
-            CustomerStatus = 1, CustomerPasswordHash = "random", CreatedAt = DateTime.UtcNow };
+        await using var db = new MasterDbContext(
+            new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options
+        );
+        var customer = new Customer
+        {
+            CustomerId = 3,
+            CustomerDisplayName = "An",
+            CustomerPersonalPhone = "0912345678",
+            CustomerEmail = "an@example.com",
+            CustomerStatus = 1,
+            CustomerPasswordHash = "random",
+            CreatedAt = DateTime.UtcNow,
+        };
         db.Customers.Add(customer);
-        var doc = new ContractDocument { ContractDocumentId = 1, CustomerId = 3, EmployeeId = Sale.Id, ContractDocumentName = "HĐ", ContractDocumentCode = "HD-1",
-            ContractDocumentStatus = ContractDocumentStatus.PendingSignature, CreatedDate = DateTime.UtcNow, RowVersion = [1] };
+        var doc = new ContractDocument
+        {
+            ContractDocumentId = 1,
+            CustomerId = 3,
+            EmployeeId = Sale.Id,
+            ContractDocumentName = "HĐ",
+            ContractDocumentCode = "HD-1",
+            ContractDocumentStatus = ContractDocumentStatus.PendingSignature,
+            CreatedDate = DateTime.UtcNow,
+            RowVersion = [1],
+        };
         db.ContractDocuments.Add(doc);
         await db.SaveChangesAsync();
         var mailbox = new Mailbox();
         var config = new ConfigurationBuilder().Build();
-        var repo = new ContractReviewRepository(db, null!, null!, config, null!, Options.Create(new EsmsOptions()),
-            customerMail: new CustomerContractMailer(db, mailbox, config, NullLogger<CustomerContractMailer>.Instance));
+        var repo = new ContractReviewRepository(
+            db,
+            null!,
+            null!,
+            config,
+            null!,
+            Options.Create(new EsmsOptions()),
+            customerMail: new CustomerContractMailer(db, mailbox, config, NullLogger<CustomerContractMailer>.Instance)
+        );
 
         Assert.False(await ReviewData.HasAccount(db, 3, default));
         Assert.Equal("Khách tiềm năng An", await ReviewData.CustomerLabel(db, 3, default));
@@ -58,7 +89,10 @@ public sealed class CustomerAccountTests
         Assert.Equal("an@example.com", mail.Recipient);
         var password = System.Text.RegularExpressions.Regex.Match(mail.TextBody, "Mật khẩu tạm: (\\S+)").Groups[1].Value;
         Assert.Contains("0912345678", mail.TextBody);
-        Assert.NotEqual(PasswordVerificationResult.Failed, new PasswordHasher<Customer>().VerifyHashedPassword(customer, customer.CustomerPasswordHash, password));
+        Assert.NotEqual(
+            PasswordVerificationResult.Failed,
+            new PasswordHasher<Customer>().VerifyHashedPassword(customer, customer.CustomerPasswordHash, password)
+        );
         Assert.True(await ReviewData.HasAccount(db, 3, default));
         Assert.Equal("Khách An", await ReviewData.CustomerLabel(db, 3, default));
 
@@ -70,8 +104,16 @@ public sealed class CustomerAccountTests
         Assert.True((await repo.ResetTemporaryPassword(3, Office, default)).EmailSent);
         Assert.Equal(2, mailbox.Sent.Count);
         // Three issues within the hour are the limit.
-        Assert.Equal(429, (await Assert.ThrowsAsync<InternalAppException>(async () =>
-        { await repo.ResetTemporaryPassword(3, Office, default); await repo.ResetTemporaryPassword(3, Office, default); })).Status);
+        Assert.Equal(
+            429,
+            (
+                await Assert.ThrowsAsync<InternalAppException>(async () =>
+                {
+                    await repo.ResetTemporaryPassword(3, Office, default);
+                    await repo.ResetTemporaryPassword(3, Office, default);
+                })
+            ).Status
+        );
     }
 
     [Fact]

@@ -6,12 +6,10 @@ public sealed record PdfSignaturePlacement(
     decimal Y,
     decimal Width,
     decimal Height,
-    string? SignerFullName = null);
+    string? SignerFullName = null
+);
 
 public interface IElectronicSigningPdfService
 {
-    byte[] StampSignature(
-        byte[] sourcePdf,
-        byte[] signaturePng,
-        PdfSignaturePlacement placement);
+    byte[] StampSignature(byte[] sourcePdf, byte[] signaturePng, PdfSignaturePlacement placement);
 }

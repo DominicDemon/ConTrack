@@ -39,7 +39,9 @@ const toUpload = async (pages: ScanPages) =>
 
 const tooBig = (file: File) =>
   // The server takes requests up to this size; the type of the file is not limited.
-  file.size > MAX_SCAN_BYTES ? "Tệp vượt quá giới hạn 20 MB của máy chủ. Hãy scan thành PDF nhẹ hơn hoặc chụp ít trang hơn." : undefined;
+  file.size > MAX_SCAN_BYTES
+    ? "Tệp vượt quá giới hạn 20 MB của máy chủ. Hãy scan thành PDF nhẹ hơn hoặc chụp ít trang hơn."
+    : undefined;
 
 /** F18, input: the scan of the paper both parties signed, for the agreed version, with the date on it. */
 export function UploadEvidenceForm({
@@ -90,8 +92,8 @@ export function UploadEvidenceForm({
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">
-        Bản ký được lưu cho <strong className="text-foreground">phiên bản {version.versionNo}</strong> đã thống nhất. Sau khi
-        tải lên, bản ký ở trạng thái chờ kiểm tra; hợp đồng chỉ chuyển sang Đã ký khi được xác nhận hợp lệ.
+        Bản ký được lưu cho <strong className="text-foreground">phiên bản {version.versionNo}</strong> đã thống nhất.
+        Sau khi tải lên, bản ký ở trạng thái chờ kiểm tra; hợp đồng chỉ chuyển sang Đã ký khi được xác nhận hợp lệ.
       </p>
       <div className="space-y-2">
         <Label htmlFor={dateId}>
@@ -196,9 +198,9 @@ export function SupersedeEvidenceForm({
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">
-        Chỉ dùng khi tải sai tệp hoặc có bản scan rõ hơn của <strong className="text-foreground">cùng</strong> tài liệu đã
-        ký. Nếu nội dung thỏa thuận khác, cần lập phiên bản hoặc phụ lục mới. Bản cũ được giữ lại và chỉ bị đánh dấu đã
-        thay khi bản mới được xác nhận hợp lệ.
+        Chỉ dùng khi tải sai tệp hoặc có bản scan rõ hơn của <strong className="text-foreground">cùng</strong> tài liệu
+        đã ký. Nếu nội dung thỏa thuận khác, cần lập phiên bản hoặc phụ lục mới. Bản cũ được giữ lại và chỉ bị đánh dấu
+        đã thay khi bản mới được xác nhận hợp lệ.
       </p>
       <div className="space-y-2">
         <Label htmlFor={reasonId}>
@@ -232,7 +234,9 @@ export function SupersedeEvidenceForm({
           disabled={submitting}
           error={errors.file}
         />
-        <p className="text-xs text-muted-foreground">Bản mới giữ ngày ký {formatSignDate(evidence.signDate)} của bản giấy.</p>
+        <p className="text-xs text-muted-foreground">
+          Bản mới giữ ngày ký {formatSignDate(evidence.signDate)} của bản giấy.
+        </p>
       </div>
       <Button variant="outline" disabled={submitting} onClick={openConfirm}>
         {submitting ? <Loader2 className="size-4 animate-spin" /> : <FileUp className="size-4" />}
@@ -284,7 +288,12 @@ export function AcceptEvidenceDialog({
   evidence: SignedEvidence;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (input: { partyASigned: boolean; partyBSigned: boolean; contentMatches: boolean; note: string | null }) => Promise<boolean>;
+  onSubmit: (input: {
+    partyASigned: boolean;
+    partyBSigned: boolean;
+    contentMatches: boolean;
+    note: string | null;
+  }) => Promise<boolean>;
 }) {
   const [checks, setChecks] = useState({ partyA: false, partyB: false, content: false });
   const [note, setNote] = useState("");
@@ -351,9 +360,7 @@ export function AcceptEvidenceDialog({
           </CheckRow>
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${baseId}-note`}>
-            Ghi chú kiểm tra {evidence.needsNoteToAccept && <Required />}
-          </Label>
+          <Label htmlFor={`${baseId}-note`}>Ghi chú kiểm tra {evidence.needsNoteToAccept && <Required />}</Label>
           <Textarea
             id={`${baseId}-note`}
             value={note}

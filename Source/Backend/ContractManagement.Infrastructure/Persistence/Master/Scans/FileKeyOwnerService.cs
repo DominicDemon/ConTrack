@@ -1,11 +1,11 @@
-using ContractManagement.API.Domains.Email;
-using ContractManagement.Application.Features.Internal;
-using ContractManagement.Application.Features.Internal.Scans;
-using ContractManagement.Domain.Entities.Master;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Features.Internal;
+using ContractManagement.Application.Features.Internal.Scans;
+using ContractManagement.Domain.Entities.Master;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -22,7 +22,8 @@ public sealed record MyFileKeyDto(
     bool EncryptionEnabled,
     bool ServerKeepsRecoveryKey,
     string? Email,
-    bool CentralScans = false);
+    bool CentralScans = false
+);
 
 /// <summary><see cref="RecoveredFiles"/>: older files the new key opens at once; null when they come back later.</summary>
 public sealed record SetFileKeyResultDto(DateTime SetAt, bool Replaced, int? RecoveredFiles);
@@ -43,7 +44,8 @@ public sealed class FileKeyOwnerService(
     IEmailTransport email,
     IOptions<SmtpEmailOptions> smtp,
     IHostEnvironment environment,
-    ILogger<FileKeyOwnerService> logger)
+    ILogger<FileKeyOwnerService> logger
+)
 {
     /// <summary>New keys set after forgetting one, per employee and day: more points to someone else trying.</summary>
     public const int MaxResetsPerDay = 3;
@@ -64,7 +66,9 @@ public sealed class FileKeyOwnerService(
             key is null ? null : DateTime.SpecifyKind(key.IssuedAt, DateTimeKind.Utc),
             protection.Enabled,
             protection.ServerKeepsRecoveryKey,
-            Mask(me.EmployeeEmail), protection.CentralScans);
+            Mask(me.EmployeeEmail),
+            protection.CentralScans
+        );
     }
 
     /// <summary>Checks the login password, then emails a 6-digit code for creating or setting a new key.</summary>
@@ -74,7 +78,10 @@ public sealed class FileKeyOwnerService(
         var me = await CheckPasswordAsync(password, cancellationToken);
         if (!SmtpEmailOptions.IsEmailAddress(me.EmployeeEmail))
         {
-            throw new InternalAppException(409, "Tài khoản của bạn chưa có email hợp lệ để nhận mã. Hãy thêm email ở mục \"Hồ sơ của tôi\".");
+            throw new InternalAppException(
+                409,
+                "Tài khoản của bạn chưa có email hợp lệ để nhận mã. Hãy thêm email ở mục \"Hồ sơ của tôi\"."
+            );
         }
 
         var code = codes.Issue(me.EmployeeId);
@@ -91,9 +98,15 @@ public sealed class FileKeyOwnerService(
             return Mask(me.EmployeeEmail)!;
         }
 
-        await email.SendAsync(Message(me.EmployeeEmail!, "Mã xác nhận đặt key mở tệp",
-            $"Mã xác nhận để đặt key mở tệp scan của bạn là {code}. Mã có hiệu lực {FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. "
-            + "Nếu bạn không yêu cầu, hãy đổi mật khẩu đăng nhập và báo quản trị ngay."), cancellationToken);
+        await email.SendAsync(
+            Message(
+                me.EmployeeEmail!,
+                "Mã xác nhận đặt key mở tệp",
+                $"Mã xác nhận để đặt key mở tệp scan của bạn là {code}. Mã có hiệu lực {FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. "
+                    + "Nếu bạn không yêu cầu, hãy đổi mật khẩu đăng nhập và báo quản trị ngay."
+            ),
+            cancellationToken
+        );
         return Mask(me.EmployeeEmail)!;
     }
 
@@ -107,8 +120,16 @@ public sealed class FileKeyOwnerService(
         var me = await CheckPasswordAsync(password, cancellationToken);
         var current = await ActiveKeyAsync(cancellationToken);
         CheckNewKey(me, newKey);
-        if (current is not null && FileCrypto.UnlockPrivateKey(current.EmployeeEncryptionKeyPrivatekey, current.EmployeeEncryptionKeySalt,
-                current.EmployeeEncryptionKeyIterations, newKey!) is { } same)
+        if (
+            current is not null
+            && FileCrypto.UnlockPrivateKey(
+                current.EmployeeEncryptionKeyPrivatekey,
+                current.EmployeeEncryptionKeySalt,
+                current.EmployeeEncryptionKeyIterations,
+                newKey!
+            )
+                is { } same
+        )
         {
             same.Dispose();
             throw new ArgumentException("Key mới trùng key hiện tại. Bạn vẫn nhớ key này nên không cần đặt lại.");
@@ -117,12 +138,20 @@ public sealed class FileKeyOwnerService(
         if (current is not null)
         {
             var since = DateTime.UtcNow.AddDays(-1);
-            var resets = await db.AuditLogs.CountAsync(log => log.ActionType == "EncryptionKeyResetByOwner"
-                && log.EntityName == FileProtectionService.KeyEntity && log.EntityId == me.EmployeeId.ToString()
-                && log.CreatedAt > since, cancellationToken);
+            var resets = await db.AuditLogs.CountAsync(
+                log =>
+                    log.ActionType == "EncryptionKeyResetByOwner"
+                    && log.EntityName == FileProtectionService.KeyEntity
+                    && log.EntityId == me.EmployeeId.ToString()
+                    && log.CreatedAt > since,
+                cancellationToken
+            );
             if (resets >= MaxResetsPerDay)
             {
-                throw new InternalAppException(429, $"Bạn đã đặt lại key {MaxResetsPerDay} lần trong 24 giờ. Hãy thử lại sau hoặc báo quản trị.");
+                throw new InternalAppException(
+                    429,
+                    $"Bạn đã đặt lại key {MaxResetsPerDay} lần trong 24 giờ. Hãy thử lại sau hoặc báo quản trị."
+                );
             }
         }
 
@@ -130,9 +159,11 @@ public sealed class FileKeyOwnerService(
         codes.Verify(me.EmployeeId, code);
         var pair = FileCrypto.CreateUserKeyPair(newKey!);
         var recovered = await protection.InstallKeyAsync(me.EmployeeId, pair, cancellationToken);
-        await TellAsync(me, current is null
-            ? "Bạn vừa tạo key mở tệp scan."
-            : "Key mở tệp scan của bạn vừa được đặt lại; key cũ không còn dùng được.", cancellationToken);
+        await TellAsync(
+            me,
+            current is null ? "Bạn vừa tạo key mở tệp scan." : "Key mở tệp scan của bạn vừa được đặt lại; key cũ không còn dùng được.",
+            cancellationToken
+        );
         return new SetFileKeyResultDto(DateTime.UtcNow, current is not null, recovered);
     }
 
@@ -142,9 +173,10 @@ public sealed class FileKeyOwnerService(
         RequireMayHold();
         var me = await MeAsync(cancellationToken);
         var key = await db.EmployeeEncryptionKeys.SingleOrDefaultAsync(
-                candidate => candidate.EmployeeId == me.EmployeeId && candidate.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus,
-                cancellationToken)
-            ?? throw new InternalAppException(409, "Bạn chưa có key. Hãy tạo key trước.", FileKeyCodes.NoKeyIssued);
+            candidate =>
+                candidate.EmployeeId == me.EmployeeId && candidate.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus,
+            cancellationToken
+        ) ?? throw new InternalAppException(409, "Bạn chưa có key. Hãy tạo key trước.", FileKeyCodes.NoKeyIssued);
         if (attempts.RemainingLock(me.EmployeeId) is { } remaining)
         {
             throw Locked(remaining);
@@ -152,7 +184,12 @@ public sealed class FileKeyOwnerService(
 
         using var privateKey = string.IsNullOrEmpty(currentKey)
             ? null
-            : FileCrypto.UnlockPrivateKey(key.EmployeeEncryptionKeyPrivatekey, key.EmployeeEncryptionKeySalt, key.EmployeeEncryptionKeyIterations, currentKey);
+            : FileCrypto.UnlockPrivateKey(
+                key.EmployeeEncryptionKeyPrivatekey,
+                key.EmployeeEncryptionKeySalt,
+                key.EmployeeEncryptionKeyIterations,
+                currentKey
+            );
         if (privateKey is null)
         {
             attempts.RecordFailure(me.EmployeeId);
@@ -173,15 +210,17 @@ public sealed class FileKeyOwnerService(
         key.EmployeeEncryptionKeyIterations = resealed.Iterations;
         key.IssuedByEmployeeId = me.EmployeeId;
         key.IssuedAt = now;
-        db.AuditLogs.Add(new AuditLog
-        {
-            ActionType = "EncryptionKeyChangedByOwner",
-            EntityName = FileProtectionService.KeyEntity,
-            EntityId = me.EmployeeId.ToString(),
-            ActorType = "Employee",
-            ActorId = me.EmployeeId,
-            CreatedAt = now,
-        });
+        db.AuditLogs.Add(
+            new AuditLog
+            {
+                ActionType = "EncryptionKeyChangedByOwner",
+                EntityName = FileProtectionService.KeyEntity,
+                EntityId = me.EmployeeId.ToString(),
+                ActorType = "Employee",
+                ActorId = me.EmployeeId,
+                CreatedAt = now,
+            }
+        );
         await db.SaveChangesAsync(cancellationToken);
         await TellAsync(me, "Bạn vừa đổi key mở tệp scan.", cancellationToken);
         return new SetFileKeyResultDto(DateTime.SpecifyKind(now, DateTimeKind.Utc), false, null);
@@ -196,15 +235,23 @@ public sealed class FileKeyOwnerService(
     }
 
     private async Task<Employee> MeAsync(CancellationToken cancellationToken) =>
-        await db.Employees.AsNoTracking()
-            .SingleOrDefaultAsync(employee => employee.EmployeeId == currentEmployee.EmployeeId
-                && employee.EmployeeStatus == FileProtectionService.ActiveStatus, cancellationToken)
+        await db
+            .Employees.AsNoTracking()
+            .SingleOrDefaultAsync(
+                employee =>
+                    employee.EmployeeId == currentEmployee.EmployeeId && employee.EmployeeStatus == FileProtectionService.ActiveStatus,
+                cancellationToken
+            )
         ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
 
     private Task<EmployeeEncryptionKey?> ActiveKeyAsync(CancellationToken cancellationToken) =>
-        db.EmployeeEncryptionKeys.AsNoTracking().SingleOrDefaultAsync(
-            key => key.EmployeeId == currentEmployee.EmployeeId && key.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus,
-            cancellationToken);
+        db
+            .EmployeeEncryptionKeys.AsNoTracking()
+            .SingleOrDefaultAsync(
+                key =>
+                    key.EmployeeId == currentEmployee.EmployeeId && key.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus,
+                cancellationToken
+            );
 
     /// <summary>The login password, with the same lock as wrong keys so neither can be guessed.</summary>
     private async Task<Employee> CheckPasswordAsync(string? password, CancellationToken cancellationToken)
@@ -215,8 +262,11 @@ public sealed class FileKeyOwnerService(
             throw Locked(remaining);
         }
 
-        if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(me.EmployeePasswordHash)
-            || Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, password) == PasswordVerificationResult.Failed)
+        if (
+            string.IsNullOrEmpty(password)
+            || string.IsNullOrEmpty(me.EmployeePasswordHash)
+            || Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, password) == PasswordVerificationResult.Failed
+        )
         {
             attempts.RecordFailure(me.EmployeeId);
             throw new InternalAppException(400, "Mật khẩu đăng nhập không đúng.");
@@ -232,16 +282,21 @@ public sealed class FileKeyOwnerService(
             throw new ArgumentException(problem);
         }
 
-        if (!string.IsNullOrEmpty(me.EmployeePasswordHash)
-            && Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, newKey!) != PasswordVerificationResult.Failed)
+        if (
+            !string.IsNullOrEmpty(me.EmployeePasswordHash)
+            && Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, newKey!) != PasswordVerificationResult.Failed
+        )
         {
             throw new ArgumentException("Key không được trùng mật khẩu đăng nhập.");
         }
     }
 
-    private static InternalAppException Locked(TimeSpan remaining) => new(429,
-        $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.",
-        FileKeyCodes.KeyLocked);
+    private static InternalAppException Locked(TimeSpan remaining) =>
+        new(
+            429,
+            $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.",
+            FileKeyCodes.KeyLocked
+        );
 
     /// <summary>Best effort: the key is already set, so a mail that fails only goes to the log.</summary>
     private async Task TellAsync(Employee me, string what, CancellationToken cancellationToken)
@@ -253,9 +308,15 @@ public sealed class FileKeyOwnerService(
 
         try
         {
-            await email.SendAsync(Message(me.EmployeeEmail!, "Key mở tệp scan của bạn đã thay đổi",
-                $"{what} Thời điểm: {DateTime.UtcNow.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). "
-                + "Nếu không phải bạn làm, hãy đổi mật khẩu đăng nhập và báo quản trị ngay để thu hồi key."), cancellationToken);
+            await email.SendAsync(
+                Message(
+                    me.EmployeeEmail!,
+                    "Key mở tệp scan của bạn đã thay đổi",
+                    $"{what} Thời điểm: {DateTime.UtcNow.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). "
+                        + "Nếu không phải bạn làm, hãy đổi mật khẩu đăng nhập và báo quản trị ngay để thu hồi key."
+                ),
+                cancellationToken
+            );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -295,7 +356,8 @@ public sealed class FileKeyCodeStore
     private readonly ConcurrentDictionary<long, Entry> _entries = new();
     private readonly TimeProvider _clock;
 
-    public FileKeyCodeStore() : this(TimeProvider.System) { }
+    public FileKeyCodeStore()
+        : this(TimeProvider.System) { }
 
     public FileKeyCodeStore(TimeProvider clock) => _clock = clock;
 
@@ -329,8 +391,11 @@ public sealed class FileKeyCodeStore
     {
         lock (_entries)
         {
-            if (!_entries.TryGetValue(employeeId, out var entry) || entry.WrongTries >= MaxWrongTries
-                || _clock.GetUtcNow() - entry.IssuedAt > Lifetime)
+            if (
+                !_entries.TryGetValue(employeeId, out var entry)
+                || entry.WrongTries >= MaxWrongTries
+                || _clock.GetUtcNow() - entry.IssuedAt > Lifetime
+            )
             {
                 throw new InternalAppException(400, "Mã xác nhận đã hết hạn hoặc chưa được gửi. Hãy bấm gửi mã mới.");
             }
@@ -339,9 +404,12 @@ public sealed class FileKeyCodeStore
             {
                 _entries[employeeId] = entry with { WrongTries = entry.WrongTries + 1 };
                 var left = MaxWrongTries - entry.WrongTries - 1;
-                throw new InternalAppException(400, left > 0
-                    ? $"Mã xác nhận không đúng. Còn {left} lần thử."
-                    : "Mã xác nhận không đúng. Mã này đã hết lượt, hãy gửi mã mới.");
+                throw new InternalAppException(
+                    400,
+                    left > 0
+                        ? $"Mã xác nhận không đúng. Còn {left} lần thử."
+                        : "Mã xác nhận không đúng. Mã này đã hết lượt, hãy gửi mã mới."
+                );
             }
 
             // Used: the employee keeps the send history, so the hourly limit still holds.

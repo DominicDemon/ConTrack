@@ -1,11 +1,11 @@
 using System.IO.Compression;
-using DocumentFormat.OpenXml;
-using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Wordprocessing;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Persistence.Master;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
 using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.Tests.Infrastructure;
@@ -26,8 +26,11 @@ public sealed class QuotationDraftCreateTests
 
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
-            var row = await service.Create(new("customer-quote.xlsx", Convert.ToBase64String(workbook), null, null),
-                actor, CancellationToken.None);
+            var row = await service.Create(
+                new("customer-quote.xlsx", Convert.ToBase64String(workbook), null, null),
+                actor,
+                CancellationToken.None
+            );
 
             Assert.Null(row.CustomerId);
             Assert.Null(row.CustomerName);
@@ -44,7 +47,8 @@ public sealed class QuotationDraftCreateTests
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -59,8 +63,9 @@ public sealed class QuotationDraftCreateTests
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
 
-            var error = await Assert.ThrowsAsync<InternalAppException>(() => service.Create(
-                new("quote.xlsx", Convert.ToBase64String(CreateWorkbook()), null, null), actor, CancellationToken.None));
+            var error = await Assert.ThrowsAsync<InternalAppException>(() =>
+                service.Create(new("quote.xlsx", Convert.ToBase64String(CreateWorkbook()), null, null), actor, CancellationToken.None)
+            );
 
             Assert.Equal(409, error.Status);
             Assert.Contains("027-quotation-draft-customer-optional.sql", error.Message);
@@ -69,7 +74,8 @@ public sealed class QuotationDraftCreateTests
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -84,15 +90,17 @@ public sealed class QuotationDraftCreateTests
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
 
-            await Assert.ThrowsAsync<ArgumentException>(() => service.Create(
-                new("quote.xlsx", Convert.ToBase64String([1, 2, 3]), null, null), actor, CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                service.Create(new("quote.xlsx", Convert.ToBase64String([1, 2, 3]), null, null), actor, CancellationToken.None)
+            );
 
             Assert.Empty(await db.ContractDocuments.ToListAsync());
             Assert.Empty(await db.ContractTemplates.ToListAsync());
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -110,8 +118,11 @@ public sealed class QuotationDraftCreateTests
 
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
-            var created = await service.Create(new("customer-quote.docx", Convert.ToBase64String(documentBytes), null, "Báo giá Word"),
-                actor, CancellationToken.None);
+            var created = await service.Create(
+                new("customer-quote.docx", Convert.ToBase64String(documentBytes), null, "Báo giá Word"),
+                actor,
+                CancellationToken.None
+            );
             var storedDocument = await db.ContractDocuments.SingleAsync(x => x.ContractDocumentId == created.Id);
             var snapshot = await db.ContractDynamicValues.SingleAsync(x => x.ContractDocumentId == created.Id);
             var content = System.Text.Json.JsonSerializer.Deserialize<DraftContent>(snapshot.FieldValue, InternalRepository.Json)!;
@@ -129,13 +140,15 @@ public sealed class QuotationDraftCreateTests
             Assert.Equal(created.Title, copy.Title);
             Assert.Equal(created.FileName, copy.FileName);
             Assert.Equal(2, await db.FileStorages.CountAsync());
-            Assert.All(await db.FileStorages.OrderBy(x => x.FileStorageFileid).ToListAsync(),
-                file => Assert.Equal(storedFile.FileStorageSha256, file.FileStorageSha256));
+            Assert.All(await db.FileStorages.OrderBy(x => x.FileStorageFileid).ToListAsync(), file =>
+                Assert.Equal(storedFile.FileStorageSha256, file.FileStorageSha256)
+            );
             Assert.Equal(ContractDocumentStatus.Draft, storedDocument.ContractDocumentStatus);
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -150,15 +163,17 @@ public sealed class QuotationDraftCreateTests
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
 
-            await Assert.ThrowsAsync<ArgumentException>(() => service.Create(
-                new("quote.docx", Convert.ToBase64String([1, 2, 3]), null, null), actor, CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                service.Create(new("quote.docx", Convert.ToBase64String([1, 2, 3]), null, null), actor, CancellationToken.None)
+            );
 
             Assert.Empty(await db.ContractDocuments.ToListAsync());
             Assert.Empty(await db.ContractTemplates.ToListAsync());
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -171,25 +186,34 @@ public sealed class QuotationDraftCreateTests
         {
             await using var db = CreateDatabase();
             db.DocumentCategories.Add(QuotationCategory());
-            db.Customers.Add(new Customer
-            {
-                CustomerId = 1,
-                CustomerDisplayName = "Khách hàng",
-                CustomerPersonalPhone = "0901234567",
-                CustomerEmail = "customer@example.test",
-                CustomerOwnerEmployeeId = 7,
-                CustomerStatus = 1,
-                CreatedAt = DateTime.UtcNow
-            });
+            db.Customers.Add(
+                new Customer
+                {
+                    CustomerId = 1,
+                    CustomerDisplayName = "Khách hàng",
+                    CustomerPersonalPhone = "0901234567",
+                    CustomerEmail = "customer@example.test",
+                    CustomerOwnerEmployeeId = 7,
+                    CustomerStatus = 1,
+                    CreatedAt = DateTime.UtcNow,
+                }
+            );
             await db.SaveChangesAsync();
 
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
-            var created = await service.Create(new("quote.docx", Convert.ToBase64String(CreateWordDocument()), 1, "Báo giá Word"),
-                actor, CancellationToken.None);
+            var created = await service.Create(
+                new("quote.docx", Convert.ToBase64String(CreateWordDocument()), 1, "Báo giá Word"),
+                actor,
+                CancellationToken.None
+            );
             var updatedBytes = CreateWordDocument();
-            var saved = await service.Save(created.Id,
-                new("quote-revised.docx", Convert.ToBase64String(updatedBytes)), actor, CancellationToken.None);
+            var saved = await service.Save(
+                created.Id,
+                new("quote-revised.docx", Convert.ToBase64String(updatedBytes)),
+                actor,
+                CancellationToken.None
+            );
             var document = await db.ContractDocuments.SingleAsync(x => x.ContractDocumentId == created.Id);
             var version = await db.ContractVersions.SingleAsync(x => x.ContractVersionId == document.ContractDocumentCurrentVersionId);
             var review = new ContractReviewRequest
@@ -201,7 +225,7 @@ public sealed class QuotationDraftCreateTests
                 SentByEmployeeId = 7,
                 SentAt = DateTime.UtcNow,
                 ContractReviewRequestStatus = ContractReviewStatus.Sent,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = DateTime.UtcNow,
             };
             db.ContractReviewRequests.Add(review);
             await db.SaveChangesAsync();
@@ -216,7 +240,8 @@ public sealed class QuotationDraftCreateTests
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
@@ -233,22 +258,27 @@ public sealed class QuotationDraftCreateTests
         {
             await using var db = CreateDatabase();
             db.DocumentCategories.Add(QuotationCategory());
-            db.Customers.Add(new Customer
-            {
-                CustomerId = 1,
-                CustomerDisplayName = "Khách hàng",
-                CustomerPersonalPhone = "0901234567",
-                CustomerEmail = "customer@example.test",
-                CustomerOwnerEmployeeId = 7,
-                CustomerStatus = 1,
-                CreatedAt = DateTime.UtcNow
-            });
+            db.Customers.Add(
+                new Customer
+                {
+                    CustomerId = 1,
+                    CustomerDisplayName = "Khách hàng",
+                    CustomerPersonalPhone = "0901234567",
+                    CustomerEmail = "customer@example.test",
+                    CustomerOwnerEmployeeId = 7,
+                    CustomerStatus = 1,
+                    CreatedAt = DateTime.UtcNow,
+                }
+            );
             await db.SaveChangesAsync();
 
             var service = new QuotationDocumentService(db, new InternalTemplateStorage(storageRoot));
             var actor = new InternalUser(7, "Sale", "sale", ["draft.write"]);
-            var source = await service.Create(new("original.xlsx", Convert.ToBase64String(CreateWorkbook()), 1, "Báo giá gốc"),
-                actor, CancellationToken.None);
+            var source = await service.Create(
+                new("original.xlsx", Convert.ToBase64String(CreateWorkbook()), 1, "Báo giá gốc"),
+                actor,
+                CancellationToken.None
+            );
             var document = await db.ContractDocuments.SingleAsync(x => x.ContractDocumentId == source.Id);
             var version = await db.ContractVersions.SingleAsync(x => x.ContractVersionId == document.ContractDocumentCurrentVersionId);
             document.ContractDocumentStatus = sourceStatus;
@@ -270,23 +300,28 @@ public sealed class QuotationDraftCreateTests
         }
         finally
         {
-            if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true);
+            if (Directory.Exists(storageRoot))
+                Directory.Delete(storageRoot, recursive: true);
         }
     }
 
     private static MasterDbContext CreateDatabase() =>
-        new(new DbContextOptionsBuilder<MasterDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString(), options => options.EnableNullChecks(false)).Options);
+        new(
+            new DbContextOptionsBuilder<MasterDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString(), options => options.EnableNullChecks(false))
+                .Options
+        );
 
-    private static DocumentCategory QuotationCategory() => new()
-    {
-        DocumentCategoryId = QuotationDocumentService.DocumentType,
-        DocumentCategoryName = "Báo giá Excel nội bộ",
-        IsActive = false,
-        EffectiveLabel = "",
-        ItemsLabel = "",
-        CreatedDate = DateTime.UtcNow
-    };
+    private static DocumentCategory QuotationCategory() =>
+        new()
+        {
+            DocumentCategoryId = QuotationDocumentService.DocumentType,
+            DocumentCategoryName = "Báo giá Excel nội bộ",
+            IsActive = false,
+            EffectiveLabel = "",
+            ItemsLabel = "",
+            CreatedDate = DateTime.UtcNow,
+        };
 
     private static byte[] CreateWorkbook()
     {

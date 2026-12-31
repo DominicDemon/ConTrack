@@ -15,20 +15,35 @@ void main() {
   for (final action in ['Hủy', 'Vẫn lưu', 'Trùng file']) {
     testWidgets('Upload scan - $action', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      dotenv.loadFromString(envString: 'API_INTERNAL_BASE_URL=http://api.test/');
-      await tester.pumpWidget(MaterialApp(navigatorKey: navigatorKey, home: const Scaffold()));
+      dotenv.loadFromString(
+        envString: 'API_INTERNAL_BASE_URL=http://api.test/',
+      );
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigatorKey, home: const Scaffold()),
+      );
       final attempts = <String>[];
-      final client = InternalApiClient(MockClient((request) async {
-        if (request.url.path.endsWith('/auth/csrf')) return http.Response('{"token":"t"}', 200);
-        attempts.add(utf8.decode(request.bodyBytes, allowMalformed: true));
-        if (attempts.length > 1) return http.Response('{}', 200);
-        return http.Response(jsonEncode({
-          'message': 'Test',
-          'code': action == 'Trùng file' ? 'scan_exact' : 'scan_similar',
-        }), 409);
-      }));
+      final client = InternalApiClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/auth/csrf')) {
+            return http.Response('{"token":"t"}', 200);
+          }
+          attempts.add(utf8.decode(request.bodyBytes, allowMalformed: true));
+          if (attempts.length > 1) return http.Response('{}', 200);
+          return http.Response(
+            jsonEncode({
+              'message': 'Test',
+              'code': action == 'Trùng file' ? 'scan_exact' : 'scan_similar',
+            }),
+            409,
+          );
+        }),
+      );
       final sent = client.postFiles('/upload', [
-        ScanFile(bytes: Uint8List.fromList([1, 2]), fileName: 'a.pdf', contentType: 'application/pdf'),
+        ScanFile(
+          bytes: Uint8List.fromList([1, 2]),
+          fileName: 'a.pdf',
+          contentType: 'application/pdf',
+        ),
       ]);
       final result = action == 'Vẫn lưu'
           ? expectLater(sent, completes)

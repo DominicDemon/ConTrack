@@ -13,17 +13,27 @@ internal sealed class PageSender : IDisposable
     readonly BlockingCollection<byte[]> waiting = new(4);
     readonly Task worker;
 
-    internal PageSender(int dpi) => worker = Task.Run(() =>
-    {
-        Exception? failure = null;
-        foreach (var raw in waiting.GetConsumingEnumerable())
+    internal PageSender(int dpi) =>
+        worker = Task.Run(() =>
         {
-            // After a failure the rest is still taken off the queue, or the scanner thread would wait forever.
-            if (failure != null) continue;
-            try { SendPage(raw, dpi); } catch (Exception e) { failure = e; }
-        }
-        if (failure != null) throw new InvalidOperationException("Không đọc được ảnh máy quét trả về. Hãy quét lại.", failure);
-    });
+            Exception? failure = null;
+            foreach (var raw in waiting.GetConsumingEnumerable())
+            {
+                // After a failure the rest is still taken off the queue, or the scanner thread would wait forever.
+                if (failure != null)
+                    continue;
+                try
+                {
+                    SendPage(raw, dpi);
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            }
+            if (failure != null)
+                throw new InvalidOperationException("Không đọc được ảnh máy quét trả về. Hãy quét lại.", failure);
+        });
 
     /// <summary>Pages taken from the scanner so far.</summary>
     internal int Count { get; private set; }
@@ -31,7 +41,8 @@ internal sealed class PageSender : IDisposable
     internal void Add(Stream page)
     {
         using var copy = new MemoryStream();
-        if (page.CanSeek) page.Position = 0;
+        if (page.CanSeek)
+            page.Position = 0;
         page.CopyTo(copy);
         waiting.Add(copy.ToArray());
         Count++;
@@ -62,16 +73,30 @@ internal sealed class PageSender : IDisposable
         {
             // The page is kept as it was scanned.
         }
-        Send(new { page = new { original, cleaned, blank } });
+        Send(
+            new
+            {
+                page = new
+                {
+                    original,
+                    cleaned,
+                    blank,
+                },
+            }
+        );
     }
 
     static string Encode(Image image)
     {
         // Always three colours: the PDF is written with RGB pages.
         using var rgb = new Bitmap(image.Width, image.Height, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(rgb)) g.DrawImage(image, 0, 0, image.Width, image.Height);
+        using (var g = Graphics.FromImage(rgb))
+            g.DrawImage(image, 0, 0, image.Width, image.Height);
         using var output = new MemoryStream();
-        using var quality = new EncoderParameters(1) { Param = { [0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L) } };
+        using var quality = new EncoderParameters(1)
+        {
+            Param = { [0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L) },
+        };
         rgb.Save(output, Jpeg, quality);
         return Convert.ToBase64String(output.ToArray());
     }

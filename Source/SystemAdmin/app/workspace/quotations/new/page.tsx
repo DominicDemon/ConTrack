@@ -26,11 +26,20 @@ export default function NewQuotationDocumentPage() {
 
   useEffect(() => {
     let active = true;
-    void quotationApi.searchCustomers()
-      .then(result => { if (active) setCustomers(result); })
-      .catch(e => { if (active) setCustomersError(e instanceof Error ? e.message : "Không tải được danh sách khách hàng."); })
-      .finally(() => { if (active) setCustomerBusy(false); });
-    return () => { active = false; };
+    void quotationApi
+      .searchCustomers()
+      .then((result) => {
+        if (active) setCustomers(result);
+      })
+      .catch((e) => {
+        if (active) setCustomersError(e instanceof Error ? e.message : "Không tải được danh sách khách hàng.");
+      })
+      .finally(() => {
+        if (active) setCustomerBusy(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
@@ -60,11 +69,7 @@ export default function NewQuotationDocumentPage() {
     try {
       const workbook = await encodeQuotationFile(file);
       const quotationTitle = title.trim() || fileNameWithoutExtension(file.name);
-      const document = await quotationApi.create(
-        customerId || null,
-        quotationTitle,
-        workbook,
-      );
+      const document = await quotationApi.create(customerId || null, quotationTitle, workbook);
       router.push(`/workspace/quotations/${document.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không tạo được báo giá.");
@@ -81,7 +86,11 @@ export default function NewQuotationDocumentPage() {
           <h1>Tạo báo giá</h1>
         </div>
       </div>
-      {error && <p role="alert" className={ui.error}>{error}</p>}
+      {error && (
+        <p role="alert" className={ui.error}>
+          {error}
+        </p>
+      )}
       <form className={`${ui.card} ${s.section} grid max-w-3xl gap-5`} onSubmit={submit}>
         <FileInput
           label="File báo giá (.docx hoặc .xlsx)"
@@ -91,28 +100,60 @@ export default function NewQuotationDocumentPage() {
           aria-describedby="quotation-upload-hint"
           onChange={chooseFile}
         />
-        <p id="quotation-upload-hint" className={fileError ? "text-sm text-red-700" : s.muted} role={fileError ? "alert" : undefined}>
-          {fileError || (file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : "Chỉ nhận .docx hoặc .xlsx, tối đa 20 MB.")}
+        <p
+          id="quotation-upload-hint"
+          className={fileError ? "text-sm text-red-700" : s.muted}
+          role={fileError ? "alert" : undefined}
+        >
+          {fileError ||
+            (file
+              ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`
+              : "Chỉ nhận .docx hoặc .xlsx, tối đa 20 MB.")}
         </p>
-        {customersError && <p role="alert" className={ui.error}>{customersError} Bạn vẫn có thể lưu nháp chưa gắn khách hàng.</p>}
+        {customersError && (
+          <p role="alert" className={ui.error}>
+            {customersError} Bạn vẫn có thể lưu nháp chưa gắn khách hàng.
+          </p>
+        )}
         <label className={s.label}>
           Khách hàng
-          <select className={ui.field} value={customerId} onChange={event => setCustomerId(event.target.value)} disabled={customerBusy || saving}>
+          <select
+            className={ui.field}
+            value={customerId}
+            onChange={(event) => setCustomerId(event.target.value)}
+            disabled={customerBusy || saving}
+          >
             <option value="">Chưa chọn (có thể bổ sung sau)</option>
-            {customers.map(customer =>
-              <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone ?? "Thiếu số điện thoại"}</option>)}
+            {customers.map((customer) => (
+              <option key={customer.id} value={customer.id}>
+                {customer.name} · {customer.phone ?? "Thiếu số điện thoại"}
+              </option>
+            ))}
           </select>
         </label>
         <label className={s.label}>
           Tên báo giá
-          <input className={ui.field} maxLength={300} value={title}
-            onChange={event => setTitle(event.target.value)} placeholder={file ? fileNameWithoutExtension(file.name) : "Mặc định lấy theo tên file"} disabled={saving}/>
+          <input
+            className={ui.field}
+            maxLength={300}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder={file ? fileNameWithoutExtension(file.name) : "Mặc định lấy theo tên file"}
+            disabled={saving}
+          />
         </label>
-        {file && <p className={ui.notice}><FileSpreadsheet size={16} className="inline"/> Sau khi tạo, bạn có thể chỉnh sửa file trong ONLYOFFICE.</p>}
+        {file && (
+          <p className={ui.notice}>
+            <FileSpreadsheet size={16} className="inline" /> Sau khi tạo, bạn có thể chỉnh sửa file trong ONLYOFFICE.
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-3">
-          <Link href="/workspace/quotations" className={ui.secondaryButton}><ArrowLeft size={16}/> Danh sách</Link>
+          <Link href="/workspace/quotations" className={ui.secondaryButton}>
+            <ArrowLeft size={16} /> Danh sách
+          </Link>
           <button className={ui.primaryButton} disabled={saving || !file}>
-            <Plus size={16}/>{saving ? "Đang tải file…" : "Tạo báo giá"}
+            <Plus size={16} />
+            {saving ? "Đang tải file…" : "Tạo báo giá"}
           </button>
         </div>
       </form>

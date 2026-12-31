@@ -1,6 +1,6 @@
-using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -14,13 +14,19 @@ namespace ContractManagement.API.Domains.Support;
 /// <summary>What ends a ticket or brings it back: the report, the result, reopening, the status, deletion.</summary>
 public sealed partial class SupportTicketService
 {
-    public async Task<bool> DeleteByDirectorAsync(int ticketId, int directorId, string directorName, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteByDirectorAsync(
+        int ticketId,
+        int directorId,
+        string directorName,
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var ticket = await FindTicketAsync(ticketId, cancellationToken);
-            if (ticket is null) return false;
+            if (ticket is null)
+                return false;
 
             var now = DateTime.UtcNow;
             using var scope = _scopeFactory.CreateScope();
@@ -32,16 +38,20 @@ public sealed partial class SupportTicketService
                 var oldStatus = entity.TicketStatus;
                 entity.TicketStatus = DeletedStatus;
                 entity.UpdatedAt = now;
-                AddHistory(db, ticketId, null, null, directorId, oldStatus, DeletedStatus,
-                    $"Giám đốc {directorName} xóa ticket.");
+                AddHistory(db, ticketId, null, null, directorId, oldStatus, DeletedStatus, $"Giám đốc {directorName} xóa ticket.");
                 await SaveTicketAsync(db, ticketId);
             }
 
             var state = await EnsureStateLoadedAsync(CancellationToken.None);
-            state.DeletedTickets.Add(new DeletedSupportTicket
-            {
-                Ticket = ticket, DeletedAt = now, DeletedByEmployeeId = directorId, DeletedByName = directorName
-            });
+            state.DeletedTickets.Add(
+                new DeletedSupportTicket
+                {
+                    Ticket = ticket,
+                    DeletedAt = now,
+                    DeletedByEmployeeId = directorId,
+                    DeletedByName = directorName,
+                }
+            );
             state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
             // Their links would open a ticket that is no longer there.
             state.AdminNotifications.RemoveAll(n => n.SubjectId == ticketId);
@@ -61,18 +71,21 @@ public sealed partial class SupportTicketService
         int currentEmployeeId,
         string currentEmployeeName,
         StaffCompleteTicketRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
-            if (roleInfo.Role == "SYSADMIN") return null;
+            if (roleInfo.Role == "SYSADMIN")
+                return null;
 
             var state = await EnsureStateLoadedAsync(cancellationToken);
             var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
                 ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
-            if (ticket is null) return null;
+            if (ticket is null)
+                return null;
 
             if (!CanEmployeeViewTicket(ticket, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId))
             {
@@ -87,12 +100,14 @@ public sealed partial class SupportTicketService
             // Nếu là nhân viên (STAFF), kiểm tra xem nhân viên này có đang là người phụ trách hiện tại không
             if (string.Equals(roleInfo.Role, "STAFF", StringComparison.OrdinalIgnoreCase))
             {
-                var isActiveAssignee = ticket.AssignedEmployeeId == currentEmployeeId
+                var isActiveAssignee =
+                    ticket.AssignedEmployeeId == currentEmployeeId
                     || ticket.AssignedEmployeeIds.Contains(currentEmployeeId)
                     || ticket.Assignments.Any(a =>
                         a.EmployeeId == currentEmployeeId
                         && string.Equals(a.AssignmentRole, "ASSIGNEE", StringComparison.OrdinalIgnoreCase)
-                        && a.UnassignedAt == null);
+                        && a.UnassignedAt == null
+                    );
 
                 if (!isActiveAssignee)
                 {
@@ -100,7 +115,8 @@ public sealed partial class SupportTicketService
                 }
             }
 
-            var isUnresolved = string.Equals(request.ReportType, "UNRESOLVED", StringComparison.OrdinalIgnoreCase)
+            var isUnresolved =
+                string.Equals(request.ReportType, "UNRESOLVED", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(request.ReportType, "HANDOVER", StringComparison.OrdinalIgnoreCase);
             var msgType = isUnresolved ? "STAFF_REPORT" : "STAFF_COMPLETION";
             var msgContent = isUnresolved
@@ -129,7 +145,7 @@ public sealed partial class SupportTicketService
                         TicketMessageSenderEmployeeId = currentEmployeeId,
                         TicketMessageType = msgType,
                         TicketMessageContent = msgContent,
-                        CreatedAt = DateTime.UtcNow
+                        CreatedAt = DateTime.UtcNow,
                     };
                     db.TicketMessages.Add(msg);
 
@@ -143,7 +159,8 @@ public sealed partial class SupportTicketService
                         newStatus,
                         isUnresolved
                             ? $"Nhân viên {currentEmployeeName} báo cáo chưa xử lý được / đề xuất chuyển người: {request.Resolution.Trim()}"
-                            : $"Nhân viên {currentEmployeeName} gửi kết quả hoàn tất lên Trưởng phòng: {request.Resolution.Trim()}");
+                            : $"Nhân viên {currentEmployeeName} gửi kết quả hoàn tất lên Trưởng phòng: {request.Resolution.Trim()}"
+                    );
                     await SaveTicketAsync(db, ticketId);
                 }
             }
@@ -155,42 +172,47 @@ public sealed partial class SupportTicketService
             ticket.TicketStatus = newStatus;
             ticket.UpdatedAt = DateTime.UtcNow;
 
-            ticket.Messages.Add(new SupportTicketMessageDto
-            {
-                TicketMessageId = state.NextMessageId++,
-                TicketSupportId = ticketId,
-                SenderEmployeeId = currentEmployeeId,
-                SenderName = currentEmployeeName,
-                IsFromEmployee = true,
-                TicketMessageContent = msgContent,
-                TicketMessageType = msgType,
-                CreatedAt = DateTime.UtcNow
-            });
+            ticket.Messages.Add(
+                new SupportTicketMessageDto
+                {
+                    TicketMessageId = state.NextMessageId++,
+                    TicketSupportId = ticketId,
+                    SenderEmployeeId = currentEmployeeId,
+                    SenderName = currentEmployeeName,
+                    IsFromEmployee = true,
+                    TicketMessageContent = msgContent,
+                    TicketMessageType = msgType,
+                    CreatedAt = DateTime.UtcNow,
+                }
+            );
 
             state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
             state.Tickets.Insert(0, ticket);
 
-            state.AdminNotifications.Insert(0, new AdminNotificationDto
-            {
-                NotificationId = state.NextNotificationId++,
-                SubjectType = "SupportTicket",
-                SubjectId = ticket.TicketSupportId,
-                TicketCode = ticket.TicketCode,
-                TenantName = ticket.TenantName,
-                TenantCode = ticket.TenantCode,
-                Title = isUnresolved
-                    ? $"[{ticket.Department}] NV {currentEmployeeName} đề xuất phân công lại {ticket.TicketCode}"
-                    : $"[{ticket.Department}] NV {currentEmployeeName} báo cáo hoàn tất {ticket.TicketCode}",
-                Body = isUnresolved
-                    ? $"Nhân viên {currentEmployeeName} báo chưa xử lý được ticket '{ticket.TicketSubject}', cần Trưởng phòng điều phối người khác."
-                    : $"Nhân viên {currentEmployeeName} đã gửi kết quả xử lý ticket '{ticket.TicketSubject}' lên Trưởng phòng.",
-                Priority = ticket.TicketPriority,
-                DepartmentId = ticket.DepartmentId,
-                Department = ticket.Department,
-                TargetEmployeeId = ticket.DepartmentHeadEmployeeId,
-                ActionKey = isUnresolved ? "staff-unresolved-ticket" : "staff-completed-ticket",
-                CreatedAtUtc = DateTime.UtcNow
-            });
+            state.AdminNotifications.Insert(
+                0,
+                new AdminNotificationDto
+                {
+                    NotificationId = state.NextNotificationId++,
+                    SubjectType = "SupportTicket",
+                    SubjectId = ticket.TicketSupportId,
+                    TicketCode = ticket.TicketCode,
+                    TenantName = ticket.TenantName,
+                    TenantCode = ticket.TenantCode,
+                    Title = isUnresolved
+                        ? $"[{ticket.Department}] NV {currentEmployeeName} đề xuất phân công lại {ticket.TicketCode}"
+                        : $"[{ticket.Department}] NV {currentEmployeeName} báo cáo hoàn tất {ticket.TicketCode}",
+                    Body = isUnresolved
+                        ? $"Nhân viên {currentEmployeeName} báo chưa xử lý được ticket '{ticket.TicketSubject}', cần Trưởng phòng điều phối người khác."
+                        : $"Nhân viên {currentEmployeeName} đã gửi kết quả xử lý ticket '{ticket.TicketSubject}' lên Trưởng phòng.",
+                    Priority = ticket.TicketPriority,
+                    DepartmentId = ticket.DepartmentId,
+                    Department = ticket.Department,
+                    TargetEmployeeId = ticket.DepartmentHeadEmployeeId,
+                    ActionKey = isUnresolved ? "staff-unresolved-ticket" : "staff-completed-ticket",
+                    CreatedAtUtc = DateTime.UtcNow,
+                }
+            );
 
             await SaveStateAsync(state, CancellationToken.None);
 
@@ -207,7 +229,8 @@ public sealed partial class SupportTicketService
         int currentEmployeeId,
         string currentEmployeeName,
         HeadResolveTicketRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         SupportTicketDto? resolvedTicket = null;
         string? noticeToEmail = null;
@@ -228,7 +251,8 @@ public sealed partial class SupportTicketService
             var state = await EnsureStateLoadedAsync(cancellationToken);
             var existingTicket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
                 ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
-            if (existingTicket is null) return null;
+            if (existingTicket is null)
+                return null;
             if (string.Equals(NormalizeStatus(existingTicket.TicketStatus), "Resolved", StringComparison.OrdinalIgnoreCase))
             {
                 throw new ArgumentException("Yêu cầu hỗ trợ này đã hoàn thành và đóng trước đó.");
@@ -259,7 +283,8 @@ public sealed partial class SupportTicketService
                     ticketEntity.TicketResolution = resolutionText;
                     ticketEntity.TicketStatus = targetStatus;
                     ticketEntity.TicketResolvedAt = DateTime.UtcNow;
-                    if (request.CloseTicket) ticketEntity.TicketClosedAt = DateTime.UtcNow;
+                    if (request.CloseTicket)
+                        ticketEntity.TicketClosedAt = DateTime.UtcNow;
                     ticketEntity.UpdatedAt = DateTime.UtcNow;
 
                     var msg = new TicketMessage
@@ -268,7 +293,7 @@ public sealed partial class SupportTicketService
                         TicketMessageSenderEmployeeId = currentEmployeeId,
                         TicketMessageType = "RESOLUTION",
                         TicketMessageContent = customerNotice,
-                        CreatedAt = DateTime.UtcNow
+                        CreatedAt = DateTime.UtcNow,
                     };
                     db.TicketMessages.Add(msg);
 
@@ -280,7 +305,8 @@ public sealed partial class SupportTicketService
                         currentEmployeeId,
                         oldStatus,
                         targetStatus,
-                        $"{roleLabel} {currentEmployeeName} gửi kết quả cho khách hàng: {customerNotice}");
+                        $"{roleLabel} {currentEmployeeName} gửi kết quả cho khách hàng: {customerNotice}"
+                    );
                     await SaveTicketAsync(db, ticketId);
                 }
             }
@@ -302,37 +328,42 @@ public sealed partial class SupportTicketService
                     ticket.AssignedAt = DateTime.UtcNow;
                     if (!ticket.Assignments.Any(a => a.EmployeeId == currentEmployeeId && a.AssignmentRole == "ASSIGNEE"))
                     {
-                        ticket.Assignments.Add(new TicketEmployeeAssignmentDto
-                        {
-                            TicketSupportEmployeeId = ticket.Assignments.Count + 1,
-                            TicketSupportId = ticketId,
-                            EmployeeId = currentEmployeeId,
-                            EmployeeName = currentEmployeeName,
-                            AssignmentRole = "ASSIGNEE",
-                            AssignedAt = DateTime.UtcNow,
-                            AssignedByEmployeeId = currentEmployeeId,
-                            AssignedByName = currentEmployeeName
-                        });
+                        ticket.Assignments.Add(
+                            new TicketEmployeeAssignmentDto
+                            {
+                                TicketSupportEmployeeId = ticket.Assignments.Count + 1,
+                                TicketSupportId = ticketId,
+                                EmployeeId = currentEmployeeId,
+                                EmployeeName = currentEmployeeName,
+                                AssignmentRole = "ASSIGNEE",
+                                AssignedAt = DateTime.UtcNow,
+                                AssignedByEmployeeId = currentEmployeeId,
+                                AssignedByName = currentEmployeeName,
+                            }
+                        );
                     }
                 }
 
                 ticket.TicketResolution = resolutionText;
                 ticket.TicketStatus = targetStatus;
                 ticket.TicketResolvedAt = DateTime.UtcNow;
-                if (request.CloseTicket) ticket.TicketClosedAt = DateTime.UtcNow;
+                if (request.CloseTicket)
+                    ticket.TicketClosedAt = DateTime.UtcNow;
                 ticket.UpdatedAt = DateTime.UtcNow;
 
-                ticket.Messages.Add(new SupportTicketMessageDto
-                {
-                    TicketMessageId = state.NextMessageId++,
-                    TicketSupportId = ticketId,
-                    SenderEmployeeId = currentEmployeeId,
-                    SenderName = currentEmployeeName,
-                    IsFromEmployee = true,
-                    TicketMessageContent = customerNotice,
-                    TicketMessageType = "RESOLUTION",
-                    CreatedAt = DateTime.UtcNow
-                });
+                ticket.Messages.Add(
+                    new SupportTicketMessageDto
+                    {
+                        TicketMessageId = state.NextMessageId++,
+                        TicketSupportId = ticketId,
+                        SenderEmployeeId = currentEmployeeId,
+                        SenderName = currentEmployeeName,
+                        IsFromEmployee = true,
+                        TicketMessageContent = customerNotice,
+                        TicketMessageType = "RESOLUTION",
+                        CreatedAt = DateTime.UtcNow,
+                    }
+                );
 
                 state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
                 state.Tickets.Insert(0, ticket);
@@ -348,30 +379,41 @@ public sealed partial class SupportTicketService
                 {
                     foreach (var staffId in ticket.AssignedEmployeeIds.Where(id => id != currentEmployeeId))
                     {
-                        state.AdminNotifications.Insert(0, new AdminNotificationDto
-                        {
-                            NotificationId = state.NextNotificationId++,
-                            Title = request.CloseTicket
-                                ? $"Yêu cầu [{ticket.TicketCode}] đã hoàn thành"
-                                : $"Yêu cầu [{ticket.TicketCode}] có cập nhật kết quả",
-                            Body = $"{roleLabel} {currentEmployeeName} đã {(request.CloseTicket ? "gửi kết quả và đóng phiếu" : "cập nhật kết quả")}: {ticket.TicketSubject}",
-                            SubjectType = "SupportTicket",
-                            SubjectId = ticket.TicketSupportId,
-                            TicketCode = ticket.TicketCode,
-                            TenantName = ticket.TenantName,
-                            TenantCode = ticket.TenantCode,
-                            Priority = ticket.TicketPriority,
-                            DepartmentId = ticket.DepartmentId,
-                            Department = ticket.Department,
-                            TargetEmployeeId = staffId,
-                            ActionKey = request.CloseTicket ? "ticket-resolved" : "ticket-updated",
-                            CreatedAtUtc = DateTime.UtcNow
-                        });
+                        state.AdminNotifications.Insert(
+                            0,
+                            new AdminNotificationDto
+                            {
+                                NotificationId = state.NextNotificationId++,
+                                Title = request.CloseTicket
+                                    ? $"Yêu cầu [{ticket.TicketCode}] đã hoàn thành"
+                                    : $"Yêu cầu [{ticket.TicketCode}] có cập nhật kết quả",
+                                Body =
+                                    $"{roleLabel} {currentEmployeeName} đã {(request.CloseTicket ? "gửi kết quả và đóng phiếu" : "cập nhật kết quả")}: {ticket.TicketSubject}",
+                                SubjectType = "SupportTicket",
+                                SubjectId = ticket.TicketSupportId,
+                                TicketCode = ticket.TicketCode,
+                                TenantName = ticket.TenantName,
+                                TenantCode = ticket.TenantCode,
+                                Priority = ticket.TicketPriority,
+                                DepartmentId = ticket.DepartmentId,
+                                Department = ticket.Department,
+                                TargetEmployeeId = staffId,
+                                ActionKey = request.CloseTicket ? "ticket-resolved" : "ticket-updated",
+                                CreatedAtUtc = DateTime.UtcNow,
+                            }
+                        );
                     }
                 }
 
-                TellHeadAboutDirector(state, ticket, roleInfo.Role, ticket.AssignedEmployeeIds, $"Giám đốc đã gửi kết quả Ticket [{ticket.TicketCode}] cho khách",
-                    $"Giám đốc {currentEmployeeName} đã {(request.CloseTicket ? "gửi kết quả và đóng phiếu" : "cập nhật kết quả")}: {ticket.TicketSubject}", "director-resolved");
+                TellHeadAboutDirector(
+                    state,
+                    ticket,
+                    roleInfo.Role,
+                    ticket.AssignedEmployeeIds,
+                    $"Giám đốc đã gửi kết quả Ticket [{ticket.TicketCode}] cho khách",
+                    $"Giám đốc {currentEmployeeName} đã {(request.CloseTicket ? "gửi kết quả và đóng phiếu" : "cập nhật kết quả")}: {ticket.TicketSubject}",
+                    "director-resolved"
+                );
                 await SaveStateAsync(state, CancellationToken.None);
                 resolvedTicket = ticket;
                 noticeToEmail = customerNotice;
@@ -394,18 +436,27 @@ public sealed partial class SupportTicketService
     /// The customer is not satisfied with the result: a closed (Resolved) ticket of theirs goes back to work. It returns to its
     /// assignees (In_Progress) or to the department head (Open); the reason is kept as a customer message and the head is notified.
     /// </summary>
-    public async Task<SupportTicketDto?> ReopenByCustomerAsync(int ticketId, int customerId, string customerName, string? reason, CancellationToken cancellationToken = default)
+    public async Task<SupportTicketDto?> ReopenByCustomerAsync(
+        int ticketId,
+        int customerId,
+        string customerName,
+        string? reason,
+        CancellationToken cancellationToken = default
+    )
     {
-        if (customerId <= 0) throw new ArgumentException("Thiếu khách hàng mở lại yêu cầu.");
+        if (customerId <= 0)
+            throw new ArgumentException("Thiếu khách hàng mở lại yêu cầu.");
         var why = (reason ?? string.Empty).Trim();
-        if (why.Length is < 5 or > NoteLimits.MaxLength) throw new ArgumentException($"Cho biết lý do mở lại yêu cầu (5–{NoteLimits.MaxLength} ký tự).");
+        if (why.Length is < 5 or > NoteLimits.MaxLength)
+            throw new ArgumentException($"Cho biết lý do mở lại yêu cầu (5–{NoteLimits.MaxLength} ký tự).");
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var state = await EnsureStateLoadedAsync(cancellationToken);
             var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId)
                 ?? await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
-            if (ticket is null || !BelongsToCustomerTenant(ticket, 0, string.Empty, customerId)) return null;
+            if (ticket is null || !BelongsToCustomerTenant(ticket, 0, string.Empty, customerId))
+                return null;
             if (!string.Equals(NormalizeStatus(ticket.TicketStatus), "Resolved", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Chỉ mở lại được yêu cầu đã đóng.");
             var now = DateTime.UtcNow;
@@ -416,7 +467,9 @@ public sealed partial class SupportTicketService
             using (var scope = _scopeFactory.CreateScope())
             {
                 var db = scope.ServiceProvider.GetService<MasterDbContext>();
-                var entity = db is null ? null : await db.TicketSupports.FirstOrDefaultAsync(t => t.TicketSupportId == ticketId, cancellationToken);
+                var entity = db is null
+                    ? null
+                    : await db.TicketSupports.FirstOrDefaultAsync(t => t.TicketSupportId == ticketId, cancellationToken);
                 if (db is not null && entity is not null)
                 {
                     var oldStatus = entity.TicketStatus;
@@ -424,14 +477,16 @@ public sealed partial class SupportTicketService
                     entity.TicketResolvedAt = null;
                     entity.TicketClosedAt = null;
                     entity.UpdatedAt = now;
-                    db.TicketMessages.Add(new TicketMessage
-                    {
-                        TicketSupportId = ticketId,
-                        TicketMessageSenderCustomerId = customerId,
-                        TicketMessageContent = content,
-                        TicketMessageType = "CUSTOMER_REPLY",
-                        CreatedAt = now
-                    });
+                    db.TicketMessages.Add(
+                        new TicketMessage
+                        {
+                            TicketSupportId = ticketId,
+                            TicketMessageSenderCustomerId = customerId,
+                            TicketMessageContent = content,
+                            TicketMessageType = "CUSTOMER_REPLY",
+                            CreatedAt = now,
+                        }
+                    );
                     AddHistory(db, ticketId, null, null, null, oldStatus, newStatus, content);
                     await SaveTicketAsync(db, ticketId);
                 }
@@ -441,20 +496,41 @@ public sealed partial class SupportTicketService
             ticket.TicketResolvedAt = null;
             ticket.TicketClosedAt = null;
             ticket.UpdatedAt = now;
-            ticket.Messages.Add(new SupportTicketMessageDto
-            {
-                TicketMessageId = state.NextMessageId++, TicketSupportId = ticketId, SenderCustomerId = customerId, SenderName = customerName,
-                IsFromEmployee = false, TicketMessageContent = content, TicketMessageType = "CUSTOMER_REPLY", CreatedAt = now
-            });
+            ticket.Messages.Add(
+                new SupportTicketMessageDto
+                {
+                    TicketMessageId = state.NextMessageId++,
+                    TicketSupportId = ticketId,
+                    SenderCustomerId = customerId,
+                    SenderName = customerName,
+                    IsFromEmployee = false,
+                    TicketMessageContent = content,
+                    TicketMessageType = "CUSTOMER_REPLY",
+                    CreatedAt = now,
+                }
+            );
             state.Tickets.RemoveAll(t => t.TicketSupportId == ticketId);
             state.Tickets.Insert(0, ticket);
-            state.AdminNotifications.Insert(0, new AdminNotificationDto
-            {
-                NotificationId = state.NextNotificationId++, SubjectType = "SupportTicket", SubjectId = ticket.TicketSupportId, TicketCode = ticket.TicketCode,
-                TenantName = ticket.TenantName, TenantCode = ticket.TenantCode, Title = $"[{ticket.Department}] Khách hàng mở lại {ticket.TicketCode}",
-                Body = $"{customerName}: {TruncatePreview(why, 160)}", Priority = ticket.TicketPriority, DepartmentId = ticket.DepartmentId, Department = ticket.Department,
-                TargetEmployeeId = ticket.DepartmentHeadEmployeeId ?? ticket.AssignedEmployeeId, ActionKey = "customer-reopened-ticket", CreatedAtUtc = now
-            });
+            state.AdminNotifications.Insert(
+                0,
+                new AdminNotificationDto
+                {
+                    NotificationId = state.NextNotificationId++,
+                    SubjectType = "SupportTicket",
+                    SubjectId = ticket.TicketSupportId,
+                    TicketCode = ticket.TicketCode,
+                    TenantName = ticket.TenantName,
+                    TenantCode = ticket.TenantCode,
+                    Title = $"[{ticket.Department}] Khách hàng mở lại {ticket.TicketCode}",
+                    Body = $"{customerName}: {TruncatePreview(why, 160)}",
+                    Priority = ticket.TicketPriority,
+                    DepartmentId = ticket.DepartmentId,
+                    Department = ticket.Department,
+                    TargetEmployeeId = ticket.DepartmentHeadEmployeeId ?? ticket.AssignedEmployeeId,
+                    ActionKey = "customer-reopened-ticket",
+                    CreatedAtUtc = now,
+                }
+            );
             await SaveStateAsync(state, CancellationToken.None);
             return CloneTicketWithViewer(ticket, "CUSTOMER", customerId, null);
         }
@@ -469,7 +545,8 @@ public sealed partial class SupportTicketService
         int systemAdminId,
         string adminFullName,
         UpdateTicketStatusRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         SupportTicketDto? updatedTicket = null;
         bool shouldNotifyCustomer = false;
@@ -488,7 +565,8 @@ public sealed partial class SupportTicketService
 
             var state = await EnsureStateLoadedAsync(cancellationToken);
             var ticket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId);
-            if (ticket is null) return null;
+            if (ticket is null)
+                return null;
 
             if (!CanEmployeeViewTicket(ticket, systemAdminId, roleInfo.Role, roleInfo.DepartmentId))
             {
@@ -514,7 +592,8 @@ public sealed partial class SupportTicketService
                     {
                         var oldStatus = entity.TicketStatus;
                         entity.TicketStatus = normalizedStatus;
-                        if (!string.IsNullOrWhiteSpace(request.Resolution)) entity.TicketResolution = request.Resolution;
+                        if (!string.IsNullOrWhiteSpace(request.Resolution))
+                            entity.TicketResolution = request.Resolution;
                         if (normalizedStatus == "Resolved")
                         {
                             entity.TicketResolvedAt = DateTime.UtcNow;
@@ -530,7 +609,8 @@ public sealed partial class SupportTicketService
                             systemAdminId > 0 ? systemAdminId : null,
                             oldStatus,
                             normalizedStatus,
-                            request.Resolution);
+                            request.Resolution
+                        );
                         await SaveTicketAsync(db, ticketId);
                     }
                 }
@@ -555,7 +635,8 @@ public sealed partial class SupportTicketService
                         ticket,
                         $"Có kết quả xử lý yêu cầu [{ticket.TicketCode}]",
                         $"{adminFullName} ({ticket.Department}): {TruncatePreview(notice, 160)}",
-                        "ticket-resolved");
+                        "ticket-resolved"
+                    );
                     shouldNotifyCustomer = true;
                     resolutionNotice = notice;
                 }

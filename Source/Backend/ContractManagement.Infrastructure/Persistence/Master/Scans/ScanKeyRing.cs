@@ -22,20 +22,22 @@ public sealed class ScanKeyRing(IDataProtectionProvider provider)
         var keys = DataProtectionProvider.Create(new DirectoryInfo(path), builder =>
         {
             builder.SetApplicationName("ConTrack.EmployeeScans");
-            if (OperatingSystem.IsWindows()) builder.ProtectKeysWithDpapi();
+            if (OperatingSystem.IsWindows())
+                builder.ProtectKeysWithDpapi();
         });
         return new ScanKeyRing(keys);
     }
 
-    private IDataProtector ForFile(long fileId) => provider.CreateProtector(
-        "ConTrack.EmployeeScans.FileKey.v1", fileId.ToString(CultureInfo.InvariantCulture));
+    private IDataProtector ForFile(long fileId) =>
+        provider.CreateProtector("ConTrack.EmployeeScans.FileKey.v1", fileId.ToString(CultureInfo.InvariantCulture));
 
-    internal ScanServerKey Protect(long fileId, byte[] fileKey) => new()
-    {
-        FileId = fileId,
-        ProtectedKey = ForFile(fileId).Protect(fileKey),
-        CreatedAt = DateTime.UtcNow
-    };
+    internal ScanServerKey Protect(long fileId, byte[] fileKey) =>
+        new()
+        {
+            FileId = fileId,
+            ProtectedKey = ForFile(fileId).Protect(fileKey),
+            CreatedAt = DateTime.UtcNow,
+        };
 
     internal byte[] Open(ScanServerKey row)
     {

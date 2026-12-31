@@ -27,8 +27,13 @@ class ScanLoupe extends StatelessWidget {
     final radius = diameter / 2;
     final x = point.dx.clamp(radius, size.width - radius);
     final distance = radius + 32;
-    final y = point.dy >= diameter + 32 ? point.dy - distance : point.dy + distance;
-    return Rect.fromCircle(center: Offset(x, y.clamp(radius, size.height - radius)), radius: radius);
+    final y = point.dy >= diameter + 32
+        ? point.dy - distance
+        : point.dy + distance;
+    return Rect.fromCircle(
+      center: Offset(x, y.clamp(radius, size.height - radius)),
+      radius: radius,
+    );
   }
 
   @override
@@ -45,7 +50,9 @@ class ScanLoupe extends StatelessWidget {
               magnificationScale: 2.5,
               focalPointOffset: target - rect.center,
               decoration: const MagnifierDecoration(
-                shape: CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+                shape: CircleBorder(
+                  side: BorderSide(color: Colors.white, width: 2),
+                ),
                 shadows: [BoxShadow(blurRadius: 8, color: Colors.black45)],
               ),
             ),
@@ -69,7 +76,12 @@ class ScanFlight extends StatelessWidget {
   final Uint8List thumbnail;
   final Rect destination;
   final VoidCallback onEnd;
-  const ScanFlight({super.key, required this.thumbnail, required this.destination, required this.onEnd});
+  const ScanFlight({
+    super.key,
+    required this.thumbnail,
+    required this.destination,
+    required this.onEnd,
+  });
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: LayoutBuilder(
@@ -90,18 +102,29 @@ class ScanFlight extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(5),
-              boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black45)],
+              boxShadow: const [
+                BoxShadow(blurRadius: 12, color: Colors.black45),
+              ],
             ),
             child: Padding(
               padding: const EdgeInsets.all(2),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(3),
-                child: Image.memory(thumbnail, cacheWidth: 320, fit: BoxFit.cover),
+                child: Image.memory(
+                  thumbnail,
+                  cacheWidth: 320,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
           ),
           builder: (context, t, child) => Stack(
-            children: [Positioned.fromRect(rect: Rect.lerp(start, destination, t)!, child: child!)],
+            children: [
+              Positioned.fromRect(
+                rect: Rect.lerp(start, destination, t)!,
+                child: child!,
+              ),
+            ],
           ),
         );
       },

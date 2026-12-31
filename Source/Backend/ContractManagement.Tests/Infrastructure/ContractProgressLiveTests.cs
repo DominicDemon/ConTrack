@@ -30,19 +30,49 @@ public class ContractProgressLiveTests
         var repository = new InternalRepository(db, new InternalTemplateStorage(Path.GetTempPath()));
         var progress = new ContractProgressService(db);
         var suffix = Guid.NewGuid().ToString("N")[..16];
-        var employee = new Employee { EmployeeCode = "C3_" + suffix, EmployeeUsername = "c3_" + suffix,
-            EmployeeDisplayName = "TEST3 Sale", EmployeePasswordHash = "TEST_DISABLED", EmployeeStatus = "ACTIVE" };
-        var customer = new Customer { CustomerDisplayName = "TEST3 Customer " + suffix,
-            CustomerPersonalPhone = "09" + DateTime.UtcNow.Ticks.ToString()[^8..], CustomerPasswordHash = "TEST_DISABLED" };
-        var templateRow = new ContractTemplate { ContractTemplateCode = "PROGRESS_" + suffix, ContractTemplateName = "TEST3 Progress",
-            ContractTemplateDocumentType = 1, ContractTemplateLanguageMode = 1, IsActive = true, CreatedDate = DateTime.UtcNow };
+        var employee = new Employee
+        {
+            EmployeeCode = "C3_" + suffix,
+            EmployeeUsername = "c3_" + suffix,
+            EmployeeDisplayName = "TEST3 Sale",
+            EmployeePasswordHash = "TEST_DISABLED",
+            EmployeeStatus = "ACTIVE",
+        };
+        var customer = new Customer
+        {
+            CustomerDisplayName = "TEST3 Customer " + suffix,
+            CustomerPersonalPhone = "09" + DateTime.UtcNow.Ticks.ToString()[^8..],
+            CustomerPasswordHash = "TEST_DISABLED",
+        };
+        var templateRow = new ContractTemplate
+        {
+            ContractTemplateCode = "PROGRESS_" + suffix,
+            ContractTemplateName = "TEST3 Progress",
+            ContractTemplateDocumentType = 1,
+            ContractTemplateLanguageMode = 1,
+            IsActive = true,
+            CreatedDate = DateTime.UtcNow,
+        };
         db.AddRange(employee, customer, templateRow);
         await db.SaveChangesAsync();
         var sale = new InternalUser(employee.EmployeeId, "Sale test", "test", ["draft.write"]);
-        var template = new TemplateDefinition(templateRow.ContractTemplateId, templateRow.ContractTemplateName, "test", true, [],
-            [new("PAY", "Thanh toán", "Bên A thanh toán trong vòng mười ngày sau khi nghiệm thu.")]);
-        var content = new DraftContent { TemplateId = template.Id, TemplateSnapshot = template, Name = "TEST3 " + suffix,
-            CustomerId = customer.CustomerId, PartyType = "PERSON", Terms = template.Terms };
+        var template = new TemplateDefinition(
+            templateRow.ContractTemplateId,
+            templateRow.ContractTemplateName,
+            "test",
+            true,
+            [],
+            [new("PAY", "Thanh toán", "Bên A thanh toán trong vòng mười ngày sau khi nghiệm thu.")]
+        );
+        var content = new DraftContent
+        {
+            TemplateId = template.Id,
+            TemplateSnapshot = template,
+            Name = "TEST3 " + suffix,
+            CustomerId = customer.CustomerId,
+            PartyType = "PERSON",
+            Terms = template.Terms,
+        };
         DraftValidation.Prepare(content, template);
         var draft = await repository.Save(null, new(content, null, null), sale, default);
         var office = sale with { Permissions = ["contract.check"] };
@@ -55,10 +85,25 @@ public class ContractProgressLiveTests
         var officeDraft = await repository.Save(null, new(content, null, null), office, default);
         Assert.Equal(true, officeDraft.Content.OfficeOrigin);
         officeDraft.Content.OfficeOrigin = false;
-        var editedOffice = await repository.Save(officeDraft.Id, new(officeDraft.Content, officeDraft.RowVersion, officeDraft.VersionRowVersion), sale, default);
+        var editedOffice = await repository.Save(
+            officeDraft.Id,
+            new(officeDraft.Content, officeDraft.RowVersion, officeDraft.VersionRowVersion),
+            sale,
+            default
+        );
         Assert.Equal(true, editedOffice.Content.OfficeOrigin);
-        var versionId = await db.ContractDocuments.Where(d => d.ContractDocumentId == draft.Id).Select(d => d.ContractDocumentCurrentVersionId).SingleAsync();
-        db.Add(new ContractChecklist { VersionId = versionId, Configured = true, Rules = "[\"warranty\"]" });
+        var versionId = await db
+            .ContractDocuments.Where(d => d.ContractDocumentId == draft.Id)
+            .Select(d => d.ContractDocumentCurrentVersionId)
+            .SingleAsync();
+        db.Add(
+            new ContractChecklist
+            {
+                VersionId = versionId,
+                Configured = true,
+                Rules = "[\"warranty\"]",
+            }
+        );
         await db.SaveChangesAsync();
 
         Assert.Empty((await progress.List(new(Search: draft.Code), sale with { Id = -1 }, default)).Items);

@@ -10,8 +10,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: `${APP_NAME} | Quản lý Hợp đồng`,
-  description:
-    "Nền tảng số hóa, lưu trữ và quản lý hợp đồng doanh nghiệp (Mua, Bán, Phụ lục, Bàn giao).",
+  description: "Nền tảng số hóa, lưu trữ và quản lý hợp đồng doanh nghiệp (Mua, Bán, Phụ lục, Bàn giao).",
   generator: "Next.js",
   icons: {
     icon: [
@@ -19,9 +18,7 @@ export const metadata: Metadata = {
       { url: "/dtc-192x192.png?v=3", type: "image/png", sizes: "192x192" },
     ],
     shortcut: "/dtc-32x32.ico?v=3",
-    apple: [
-      { url: "/dtc-apple-touch-icon.png?v=3", type: "image/png", sizes: "180x180" },
-    ],
+    apple: [{ url: "/dtc-apple-touch-icon.png?v=3", type: "image/png", sizes: "180x180" }],
   },
 };
 
@@ -35,12 +32,7 @@ export default function RootLayout({
       <body
         className={`${GeistSans.variable} ${GeistMono.variable} font-sans antialiased bg-background text-foreground min-h-screen`}
       >
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <SidebarProvider>{children}</SidebarProvider>
 
           <Toaster richColors position="top-right" />

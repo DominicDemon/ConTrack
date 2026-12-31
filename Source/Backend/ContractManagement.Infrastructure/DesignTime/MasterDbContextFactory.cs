@@ -15,7 +15,6 @@ public sealed class MasterDbContextFactory : IDesignTimeDbContextFactory<MasterD
         {
             throw new InvalidOperationException("ConnectionStrings:MasterDatabase is not configured.");
         }
-        return new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>()
-            .UseSqlServer(connectionString).Options);
+        return new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseSqlServer(connectionString).Options);
     }
 }

@@ -52,11 +52,15 @@ export const paperOutstanding = (copies: PaperCopies) =>
   copies.returned < copies.expectedReturn || (copies.items ?? []).some((item) => item.returned < item.expectedReturn);
 
 export const paperCopyStatus = (copies: PaperCopies | null): StatusLabel =>
-  !copies ? { label: "Chưa theo dõi", tone: "neutral" }
-    : copies.sent === 0 ? { label: "Chưa gửi", tone: "neutral" }
-    : !paperOutstanding(copies) ? { label: "Hoàn tất", tone: "success" }
-    : copies.returned === 0 && !(copies.items ?? []).some((item) => item.returned > 0) ? { label: "Chờ khách gửi lại", tone: "pending" }
-    : { label: "Nhận thiếu", tone: "danger" };
+  !copies
+    ? { label: "Chưa theo dõi", tone: "neutral" }
+    : copies.sent === 0
+      ? { label: "Chưa gửi", tone: "neutral" }
+      : !paperOutstanding(copies)
+        ? { label: "Hoàn tất", tone: "success" }
+        : copies.returned === 0 && !(copies.items ?? []).some((item) => item.returned > 0)
+          ? { label: "Chờ khách gửi lại", tone: "pending" }
+          : { label: "Nhận thiếu", tone: "danger" };
 
 /** Today in Vietnam (yyyy-mm-dd), as the server counts it. */
 export const vietnamToday = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -65,7 +69,9 @@ const dayNumber = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) -
 
 /** The date the copies are due back (yyyy-mm-dd), once they were sent. */
 export const paperDueDate = (copies: PaperCopies | null) =>
-  copies?.sent && copies.sentDate ? new Date((dayNumber(copies.sentDate) + copies.returnDays) * 86400000).toISOString().slice(0, 10) : null;
+  copies?.sent && copies.sentDate
+    ? new Date((dayNumber(copies.sentDate) + copies.returnDays) * 86400000).toISOString().slice(0, 10)
+    : null;
 
 /** Days left until the copies are due back (negative = overdue), or null when nothing is awaited; as PaperCopyPolicy.DaysLeft. */
 export const paperDaysLeft = (copies: PaperCopies | null, today = vietnamToday()) => {
@@ -79,9 +85,11 @@ const DUE_SOON_DAYS = 2;
 /** "Quá hạn" or "Sắp đến hạn" for copies still awaited; null otherwise. */
 export const paperDeadline = (copies: PaperCopies | null): StatusLabel | null => {
   const days = paperDaysLeft(copies);
-  return days === null || days > DUE_SOON_DAYS ? null
-    : days < 0 ? { label: `Quá hạn ${-days} ngày`, tone: "danger" }
-    : { label: days === 0 ? "Hạn nhận lại hôm nay" : `Còn ${days} ngày đến hạn`, tone: "pending" };
+  return days === null || days > DUE_SOON_DAYS
+    ? null
+    : days < 0
+      ? { label: `Quá hạn ${-days} ngày`, tone: "danger" }
+      : { label: days === 0 ? "Hạn nhận lại hôm nay" : `Còn ${days} ngày đến hạn`, tone: "pending" };
 };
 
 export const KEYWORD_JOB_STATUS: Record<ScanKeywordJobStatus, StatusLabel> = {
@@ -101,8 +109,7 @@ const KEYWORD_ERRORS: Record<string, string> = {
   ScanFileLocked: "Tệp đã mã hóa, cần key để đọc lại",
 };
 
-export const keywordErrorMessage = (code: string | null) =>
-  (code && KEYWORD_ERRORS[code]) || "Không đọc được từ khóa";
+export const keywordErrorMessage = (code: string | null) => (code && KEYWORD_ERRORS[code]) || "Không đọc được từ khóa";
 
 /** 0312345678001 → 0312345678-001; 0901234567 → 0901 234 567; 02439998888 → 024 3999 8888. */
 export const formatKeywordValue = (type: ScanKeywordType, value: string) => {
@@ -135,4 +142,3 @@ export const formatSignDate = (value: string) => {
 export const formatMoney = (amount: number) => `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
 
 export const formatDateTime = (value: string) => format(parseApiDate(value), "HH:mm dd/MM/yyyy");
-

@@ -3,12 +3,7 @@ import { cn } from "@/lib/utils";
 
 /** Upper case without Vietnamese accents, as the server compares: "Thương mại" and "THUONG MAI" match. */
 const fold = (char: string) =>
-  char
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toUpperCase();
+  char.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toUpperCase();
 
 /** The characters kept for comparing, folded, each with the index of the character it came from. */
 function project(text: string, keep: (char: string) => boolean) {

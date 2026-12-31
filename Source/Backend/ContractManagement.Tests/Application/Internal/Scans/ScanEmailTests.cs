@@ -1,5 +1,6 @@
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Features.Internal.Scans;
+
 namespace ContractManagement.Tests.Application.Internal.Scans;
 
 public sealed class ScanEmailTests
@@ -9,12 +10,17 @@ public sealed class ScanEmailTests
         [("Số hợp đồng", "HD-20261026-000001"), ("Khách hàng", "Công ty <ABC> & Co")],
         "hop-dong.pdf",
         "application/pdf",
-        [0x25, 0x50, 0x44, 0x46]);
+        [0x25, 0x50, 0x44, 0x46]
+    );
 
     [Fact]
     public void Recipients_SplitsPastedListsTrimsAndDropsDuplicates()
     {
-        var addresses = ScanEmail.Recipients(["a@example.com, b@example.com", " c@example.com ;A@EXAMPLE.COM", "d@example.com\ne@example.com"]);
+        var addresses = ScanEmail.Recipients([
+            "a@example.com, b@example.com",
+            " c@example.com ;A@EXAMPLE.COM",
+            "d@example.com\ne@example.com",
+        ]);
 
         Assert.Equal(["a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"], addresses);
     }
@@ -82,7 +88,12 @@ public sealed class ScanEmailTests
     [Fact]
     public void SmtpMessage_CarriesTheAttachmentWithItsName()
     {
-        var options = new SmtpEmailOptions { Username = "sender@example.com", FromAddress = "sender@example.com", AppPassword = "x" };
+        var options = new SmtpEmailOptions
+        {
+            Username = "sender@example.com",
+            FromAddress = "sender@example.com",
+            AppPassword = "x",
+        };
         var content = Content with { FileName = "Hợp đồng ký.pdf" };
 
         using var mail = SmtpEmailTransport.BuildMailMessage(ScanEmail.Compose("to@example.com", content, "A", null), options, null);
@@ -98,7 +109,12 @@ public sealed class ScanEmailTests
     [Fact]
     public void SmtpMessage_WithoutAttachmentsIsUnchanged()
     {
-        var options = new SmtpEmailOptions { Username = "sender@example.com", FromAddress = "sender@example.com", AppPassword = "x" };
+        var options = new SmtpEmailOptions
+        {
+            Username = "sender@example.com",
+            FromAddress = "sender@example.com",
+            AppPassword = "x",
+        };
 
         using var mail = SmtpEmailTransport.BuildMailMessage(new EmailMessage("to@example.com", "S", "T", "<p>H</p>"), options, null);
 

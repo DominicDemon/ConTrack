@@ -8,16 +8,7 @@ interface InputProps extends React.ComponentProps<"input"> {
   onClear?: () => void;
 }
 
-function Input({
-  className,
-  type,
-  maxLength = 50,
-  value,
-  defaultValue,
-  onChange,
-  onClear,
-  ...props
-}: InputProps) {
+function Input({ className, type, maxLength = 50, value, defaultValue, onChange, onClear, ...props }: InputProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const [charCount, setCharCount] = React.useState(() => {
@@ -53,10 +44,7 @@ function Input({
     e.preventDefault();
     const input = inputRef.current;
     if (input) {
-      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value",
-      )?.set;
+      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
       nativeInputValueSetter?.call(input, "");
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.focus();
@@ -84,13 +72,7 @@ function Input({
           "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
           "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
           className,
-          showClearButton && showCharCount
-            ? "pr-16"
-            : showCharCount
-              ? "pr-14"
-              : showClearButton
-                ? "pr-9"
-                : "pr-3",
+          showClearButton && showCharCount ? "pr-16" : showCharCount ? "pr-14" : showClearButton ? "pr-9" : "pr-3",
         )}
         {...props}
       />

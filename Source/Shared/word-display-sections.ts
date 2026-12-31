@@ -8,7 +8,7 @@ export function isGroupedWordSection(term: Section): boolean {
 
 /** Present older Word snapshots by heading without changing stored terms or approval data. */
 export function wordDisplaySections(terms: readonly Section[]): Section[] {
-  return terms.flatMap(term => {
+  return terms.flatMap((term) => {
     if (!isGroupedWordSection(term)) return [term];
 
     const sections: Section[] = [];

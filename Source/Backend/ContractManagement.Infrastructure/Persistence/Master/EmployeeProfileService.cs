@@ -1,9 +1,9 @@
+using System.Collections.Concurrent;
+using System.Net;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master.Scans;
-using System.Collections.Concurrent;
-using System.Net;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -20,7 +20,8 @@ public sealed record EmployeeProfileDto(
     string? Email,
     DateTime? EmailVerifiedAt,
     string? Phone,
-    DateTime? LastLoginAt);
+    DateTime? LastLoginAt
+);
 
 /// <summary>
 /// Lets an employee see their account and change their email. The email is where the codes for setting a file key
@@ -34,7 +35,8 @@ public sealed class EmployeeProfileService(
     IEmailTransport email,
     IOptions<SmtpEmailOptions> smtp,
     IHostEnvironment environment,
-    ILogger<EmployeeProfileService> logger)
+    ILogger<EmployeeProfileService> logger
+)
 {
     private static readonly PasswordHasher<Employee> Passwords = new();
 
@@ -48,7 +50,8 @@ public sealed class EmployeeProfileService(
             me.EmployeeEmail,
             Utc(me.EmployeeEmailVerifiedAt),
             me.EmployeePhone,
-            Utc(me.EmployeeLastLoginAt));
+            Utc(me.EmployeeLastLoginAt)
+        );
     }
 
     /// <summary>Checks the password and the new address, then emails a 6-digit code to the new address.</summary>
@@ -80,9 +83,15 @@ public sealed class EmployeeProfileService(
             return FileKeyOwnerService.Mask(address)!;
         }
 
-        await email.SendAsync(Message(address, "Mã xác nhận đổi email",
-            $"Mã xác nhận để dùng email này cho tài khoản {me.EmployeeUsername} là {code}. Mã có hiệu lực "
-            + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này."), cancellationToken);
+        await email.SendAsync(
+            Message(
+                address,
+                "Mã xác nhận đổi email",
+                $"Mã xác nhận để dùng email này cho tài khoản {me.EmployeeUsername} là {code}. Mã có hiệu lực "
+                    + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này."
+            ),
+            cancellationToken
+        );
         return FileKeyOwnerService.Mask(address)!;
     }
 
@@ -90,8 +99,9 @@ public sealed class EmployeeProfileService(
     public async Task<EmployeeProfileDto> ConfirmEmailAsync(long employeeId, string? code, CancellationToken cancellationToken)
     {
         var me = await db.Employees.SingleOrDefaultAsync(
-                employee => employee.EmployeeId == employeeId && employee.EmployeeStatus == FileProtectionService.ActiveStatus, cancellationToken)
-            ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
+            employee => employee.EmployeeId == employeeId && employee.EmployeeStatus == FileProtectionService.ActiveStatus,
+            cancellationToken
+        ) ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
         var address = codes.Verify(employeeId, code);
         if (await db.Employees.AnyAsync(other => other.EmployeeId != employeeId && other.EmployeeEmail == address, cancellationToken))
         {
@@ -104,24 +114,32 @@ public sealed class EmployeeProfileService(
         me.EmployeeEmailVerifiedAt = now;
         me.UpdatedAt = now;
         me.UpdatedBy = employeeId;
-        db.AuditLogs.Add(new AuditLog
-        {
-            ActionType = "CHANGE_EMAIL",
-            EntityName = "EMPLOYEE",
-            EntityId = employeeId.ToString(),
-            ActorType = "EMPLOYEE",
-            ActorId = employeeId,
-            CreatedAt = now,
-        });
+        db.AuditLogs.Add(
+            new AuditLog
+            {
+                ActionType = "CHANGE_EMAIL",
+                EntityName = "EMPLOYEE",
+                EntityId = employeeId.ToString(),
+                ActorType = "EMPLOYEE",
+                ActorId = employeeId,
+                CreatedAt = now,
+            }
+        );
         await db.SaveChangesAsync(cancellationToken);
 
         if (SmtpEmailOptions.IsEmailAddress(old) && smtp.Value.IsConfigured())
         {
             try
             {
-                await email.SendAsync(Message(old!, "Email tài khoản của bạn đã được đổi",
-                    $"Email của tài khoản {me.EmployeeUsername} vừa được đổi sang {FileKeyOwnerService.Mask(address)} lúc "
-                    + $"{now.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy báo quản trị ngay."), cancellationToken);
+                await email.SendAsync(
+                    Message(
+                        old!,
+                        "Email tài khoản của bạn đã được đổi",
+                        $"Email của tài khoản {me.EmployeeUsername} vừa được đổi sang {FileKeyOwnerService.Mask(address)} lúc "
+                            + $"{now.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy báo quản trị ngay."
+                    ),
+                    cancellationToken
+                );
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -133,8 +151,12 @@ public sealed class EmployeeProfileService(
     }
 
     private async Task<Employee> MeAsync(long employeeId, CancellationToken cancellationToken) =>
-        await db.Employees.AsNoTracking().SingleOrDefaultAsync(
-            employee => employee.EmployeeId == employeeId && employee.EmployeeStatus == FileProtectionService.ActiveStatus, cancellationToken)
+        await db
+            .Employees.AsNoTracking()
+            .SingleOrDefaultAsync(
+                employee => employee.EmployeeId == employeeId && employee.EmployeeStatus == FileProtectionService.ActiveStatus,
+                cancellationToken
+            )
         ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
 
     /// <summary>Same lock as wrong file keys: five wrong tries close both for 15 minutes.</summary>
@@ -142,12 +164,18 @@ public sealed class EmployeeProfileService(
     {
         if (attempts.RemainingLock(me.EmployeeId) is { } remaining)
         {
-            throw new InternalAppException(429,
-                $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.");
+            throw new InternalAppException(
+                429,
+                $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút."
+            );
         }
 
-        if (string.IsNullOrEmpty(password) || password.Length > 200 || string.IsNullOrEmpty(me.EmployeePasswordHash)
-            || Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, password) == PasswordVerificationResult.Failed)
+        if (
+            string.IsNullOrEmpty(password)
+            || password.Length > 200
+            || string.IsNullOrEmpty(me.EmployeePasswordHash)
+            || Passwords.VerifyHashedPassword(me, me.EmployeePasswordHash, password) == PasswordVerificationResult.Failed
+        )
         {
             attempts.RecordFailure(me.EmployeeId);
             throw new InternalAppException(400, "Mật khẩu đăng nhập không đúng.");
@@ -181,7 +209,8 @@ public sealed class EmailChangeCodes
     private readonly FileKeyCodeStore _codes;
     private readonly ConcurrentDictionary<long, string> _addresses = new();
 
-    public EmailChangeCodes() : this(TimeProvider.System) { }
+    public EmailChangeCodes()
+        : this(TimeProvider.System) { }
 
     public EmailChangeCodes(TimeProvider clock) => _codes = new FileKeyCodeStore(clock);
 

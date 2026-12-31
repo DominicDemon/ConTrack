@@ -30,11 +30,21 @@ class ScanDocument {
     final available = math.max(0, maxPages - current);
     return 'Mỗi bản scan tối đa $maxPages trang. Bạn có thể thêm $available trang. Hãy tách phần còn lại thành PDF khác.';
   }
-  const ScanDocument(this.pages, {this.name = '', this.pageSize = ScanPageSize.a4, this.useServerOcr = false, this.draftReceipt});
+
+  const ScanDocument(
+    this.pages, {
+    this.name = '',
+    this.pageSize = ScanPageSize.a4,
+    this.useServerOcr = false,
+    this.draftReceipt,
+  });
 
   /// Tên dùng làm tên tệp: bỏ các ký tự không hợp lệ.
   String get fileName {
-    final safe = name.trim().replaceAll(RegExp(r'[\\/:*?"<>|]+'), '-').replaceAll(RegExp(r'\s+'), ' ');
+    final safe = name
+        .trim()
+        .replaceAll(RegExp(r'[\\/:*?"<>|]+'), '-')
+        .replaceAll(RegExp(r'\s+'), ' ');
     return safe.isEmpty ? 'ban-scan' : safe;
   }
 }
@@ -61,22 +71,26 @@ class ScanPdfBuilder {
     for (final (maxSide, quality) in passes) {
       final document = pw.Document(compress: true);
       for (final page in pages) {
-        final image = pw.MemoryImage(toJpeg(page, maxSide: maxSide, quality: quality));
+        final image = pw.MemoryImage(
+          toJpeg(page, maxSide: maxSide, quality: quality),
+        );
         final format = switch (pageSize) {
           ScanPageSize.a4 => PdfPageFormat.a4,
           ScanPageSize.letter => PdfPageFormat.letter,
           // The page as large as the picture, its long side as long as an A4 page.
           ScanPageSize.fit => () {
-              final w = (image.width ?? 1).toDouble(), h = (image.height ?? 1).toDouble();
-              final scale = PdfPageFormat.a4.height / (w > h ? w : h);
-              return PdfPageFormat(w * scale, h * scale);
-            }(),
+            final w = (image.width ?? 1).toDouble(),
+                h = (image.height ?? 1).toDouble();
+            final scale = PdfPageFormat.a4.height / (w > h ? w : h);
+            return PdfPageFormat(w * scale, h * scale);
+          }(),
         };
         document.addPage(
           pw.Page(
             pageFormat: format,
             margin: pw.EdgeInsets.zero,
-            build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
+            build: (_) =>
+                pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
           ),
         );
       }
@@ -120,7 +134,9 @@ class OcrPages {
 /// Lays each page on its paper as [ScanPdfBuilder] does — centred on a white A4 or Letter page, or the picture alone
 /// for "Vừa ảnh" — so the PDF the server makes has the same pages. Call it with `compute(prepareOcrPages, document)`.
 OcrPages prepareOcrPages(ScanDocument document) {
-  if (document.pages.isEmpty) throw ArgumentError('Chưa có trang nào để tạo PDF.');
+  if (document.pages.isEmpty) {
+    throw ArgumentError('Chưa có trang nào để tạo PDF.');
+  }
   // Inches of the paper's long side and its width over its height.
   final (longInches, aspect) = switch (document.pageSize) {
     ScanPageSize.a4 => (11.69, 8.27 / 11.69),
@@ -132,34 +148,53 @@ OcrPages prepareOcrPages(ScanDocument document) {
   var longest = 1;
   for (final page in document.pages) {
     final info = img.findDecoderForData(page)?.startDecode(page);
-    if (info == null) throw const FormatException('Không đọc được ảnh trang scan.');
+    if (info == null) {
+      throw const FormatException('Không đọc được ảnh trang scan.');
+    }
     longest = math.max(longest, math.max(info.width, info.height));
   }
   if (document.pageSize == ScanPageSize.fit) {
-    return OcrPages(document.pages, (longest / longInches).round().clamp(72, 600));
+    return OcrPages(
+      document.pages,
+      (longest / longInches).round().clamp(72, 600),
+    );
   }
   final height = longest.clamp(1000, 3508);
   final width = (height * aspect).round();
   final pages = <Uint8List>[];
   for (final page in document.pages) {
     final decoded = img.decodeImage(page);
-    if (decoded == null) throw const FormatException('Không đọc được ảnh trang scan.');
+    if (decoded == null) {
+      throw const FormatException('Không đọc được ảnh trang scan.');
+    }
     final picture = img.bakeOrientation(decoded);
     final scale = math.min(width / picture.width, height / picture.height);
-    final fitted = img.copyResize(picture, width: math.max(1, (picture.width * scale).round()), height: math.max(1, (picture.height * scale).round()),
-        interpolation: img.Interpolation.average);
-    final paper = img.Image(width: width, height: height, numChannels: 3)..clear(img.ColorRgb8(255, 255, 255));
-    img.compositeImage(paper, fitted, dstX: (width - fitted.width) ~/ 2, dstY: (height - fitted.height) ~/ 2);
+    final fitted = img.copyResize(
+      picture,
+      width: math.max(1, (picture.width * scale).round()),
+      height: math.max(1, (picture.height * scale).round()),
+      interpolation: img.Interpolation.average,
+    );
+    final paper = img.Image(width: width, height: height, numChannels: 3)
+      ..clear(img.ColorRgb8(255, 255, 255));
+    img.compositeImage(
+      paper,
+      fitted,
+      dstX: (width - fitted.width) ~/ 2,
+      dstY: (height - fitted.height) ~/ 2,
+    );
     pages.add(img.encodeJpg(paper, quality: 85));
   }
   return OcrPages(pages, (height / longInches).round().clamp(72, 600));
 }
 
 /// Top-level so it can run in an isolate with `compute`.
-Future<Uint8List> buildScanPdf(List<Uint8List> pages) => ScanPdfBuilder.build(pages);
+Future<Uint8List> buildScanPdf(List<Uint8List> pages) =>
+    ScanPdfBuilder.build(pages);
 
 /// Một bản scan đã xem lại thành PDF, theo khổ trang đã chọn; gọi qua `compute(buildDocumentPdf, document)`.
-Future<Uint8List> buildDocumentPdf(ScanDocument document) => ScanPdfBuilder.build(document.pages, pageSize: document.pageSize);
+Future<Uint8List> buildDocumentPdf(ScanDocument document) =>
+    ScanPdfBuilder.build(document.pages, pageSize: document.pageSize);
 
 class ScanTooLargeException implements Exception {
   final int maxBytes;

@@ -19,7 +19,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/sonner";
@@ -60,7 +67,8 @@ function RecoverFilesDialog({
     try {
       const result = await encryptionKeysApi.recoverFiles(employee.employeeId, file);
       const parts = [`Đã mở lại ${result.granted} tệp cho key mới của ${employee.displayName}.`];
-      if (result.notRecoverable > 0) parts.push(`${result.notRecoverable} tệp lưu trước khi có khóa dự phòng này nên không mở lại được.`);
+      if (result.notRecoverable > 0)
+        parts.push(`${result.notRecoverable} tệp lưu trước khi có khóa dự phòng này nên không mở lại được.`);
       toast.success(parts.join(" "));
       setFile(null);
       onDone();
@@ -78,8 +86,8 @@ function RecoverFilesDialog({
         <DialogHeader>
           <DialogTitle>Mở lại tệp cũ cho {employee?.displayName}</DialogTitle>
           <DialogDescription>
-            Chọn tệp khóa dự phòng của công ty (recovery-private.pem). Hệ thống dùng nó để cấp lại cho key mới đúng những tệp
-            key cũ của nhân viên đã mở được, rồi bỏ đi ngay — không lưu lại.
+            Chọn tệp khóa dự phòng của công ty (recovery-private.pem). Hệ thống dùng nó để cấp lại cho key mới đúng
+            những tệp key cũ của nhân viên đã mở được, rồi bỏ đi ngay — không lưu lại.
           </DialogDescription>
         </DialogHeader>
         {employee && (
@@ -127,10 +135,17 @@ export function EncryptionKeysPage() {
   const [recovering, setRecovering] = useState<EmployeeKeyStatus | null>(null);
   const [recoveringId, setRecoveringId] = useState<string | null>(null);
   const [serverKeepsRecoveryKey, setServerKeepsRecoveryKey] = useState(false);
-  const [search, setSearch] = useState(""); const [keyState, setKeyState] = useState("");
-  const list = useListView(rows ?? [], { search, fields: r => [r.displayName, r.username], filterKey: keyState,
-    filter: r => !keyState || (keyState === "HAS" ? r.hasKey : keyState === "NONE" ? !r.hasKey : r.filesToRecover > 0),
-    sorts: { name: r => r.displayName, key: r => r.hasKey, setAt: r => r.setAt }, initial: { key: "name", dir: "asc" } });
+  const [search, setSearch] = useState("");
+  const [keyState, setKeyState] = useState("");
+  const list = useListView(rows ?? [], {
+    search,
+    fields: (r) => [r.displayName, r.username],
+    filterKey: keyState,
+    filter: (r) =>
+      !keyState || (keyState === "HAS" ? r.hasKey : keyState === "NONE" ? !r.hasKey : r.filesToRecover > 0),
+    sorts: { name: (r) => r.displayName, key: (r) => r.hasKey, setAt: (r) => r.setAt },
+    initial: { key: "name", dir: "asc" },
+  });
 
   const load = useCallback(async () => {
     try {
@@ -159,7 +174,8 @@ export function EncryptionKeysPage() {
     try {
       const result = await encryptionKeysApi.recoverFiles(row.employeeId);
       const parts = [`Đã mở lại ${result.granted} tệp cũ cho ${row.displayName}.`];
-      if (result.notRecoverable > 0) parts.push(`${result.notRecoverable} tệp lưu trước khi có khóa dự phòng nên không mở lại được.`);
+      if (result.notRecoverable > 0)
+        parts.push(`${result.notRecoverable} tệp lưu trước khi có khóa dự phòng nên không mở lại được.`);
       toast.success(parts.join(" "));
       void load();
     } catch (recoverError) {
@@ -185,7 +201,12 @@ export function EncryptionKeysPage() {
 
   return (
     <>
-      <div className={s.titleRow}><div><span className={s.eyebrow}>Bảo mật hồ sơ</span><h1>Quản lý key</h1></div></div>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>Bảo mật hồ sơ</span>
+          <h1>Quản lý key</h1>
+        </div>
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -200,75 +221,130 @@ export function EncryptionKeysPage() {
         </CardHeader>
         <CardContent>
           <div className="mb-4 flex flex-wrap gap-2">
-            <div className="w-full max-w-md"><Input type="search" aria-label="Tìm nhân viên" placeholder="Tìm tên hoặc tên đăng nhập…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-            <select aria-label="Lọc tình trạng key" className="h-9 rounded-md border bg-card px-3 text-sm" value={keyState} onChange={(event) => setKeyState(event.target.value)}>
-              <option value="">Mọi tình trạng key</option><option value="HAS">Đã đặt key</option><option value="NONE">Chưa đặt key</option><option value="RECOVER">Có tệp cần mở lại</option></select>
+            <div className="w-full max-w-md">
+              <Input
+                type="search"
+                aria-label="Tìm nhân viên"
+                placeholder="Tìm tên hoặc tên đăng nhập…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <select
+              aria-label="Lọc tình trạng key"
+              className="h-9 rounded-md border bg-card px-3 text-sm"
+              value={keyState}
+              onChange={(event) => setKeyState(event.target.value)}
+            >
+              <option value="">Mọi tình trạng key</option>
+              <option value="HAS">Đã đặt key</option>
+              <option value="NONE">Chưa đặt key</option>
+              <option value="RECOVER">Có tệp cần mở lại</option>
+            </select>
           </div>
           {!rows ? (
             <Skeleton className="h-24 w-full" />
           ) : list.total === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">Không tìm thấy nhân viên phù hợp. Thử đổi từ khóa hoặc bộ lọc.</p>
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              Không tìm thấy nhân viên phù hợp. Thử đổi từ khóa hoặc bộ lọc.
+            </p>
           ) : (
             <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <SortHeader label="Nhân viên" column="name" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-                  <SortHeader label="Key" column="key" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap" firstDir="desc"/>
-                  <SortHeader label="Đặt lúc" column="setAt" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap hidden sm:table-cell" firstDir="desc"/>
-                  <TableHead className="pr-4 text-right">Thao tác</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.rows.map((row) => (
-                  <TableRow key={row.employeeId}>
-                    <TableCell>
-                      <span className="font-medium">{row.displayName}</span>
-                      <span className="block text-xs text-muted-foreground">{row.username}</span>
-                    </TableCell>
-                    <TableCell>
-                      {row.hasKey ? <StatusBadge tone="success">Đã tạo</StatusBadge> : <StatusBadge tone="neutral">Chưa tạo</StatusBadge>}
-                      {row.hasKey && !row.mayHoldKey && (
-                        <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">Không còn quyền xem bản scan</span>
-                      )}
-                      {row.filesToRecover > 0 && (
-                        <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">
-                          {row.filesToRecover} tệp cũ chưa mở được
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
-                      {row.setAt ? formatDateTime(row.setAt) : "—"}
-                    </TableCell>
-                    <TableCell className="space-x-2 pr-4 text-right whitespace-nowrap">
-                      {row.filesToRecover > 0 && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={revokingId !== null || recoveringId !== null}
-                          onClick={() => void recover(row)}
-                        >
-                          {recoveringId === row.employeeId ? <Loader2 className="size-4 animate-spin" /> : <FileKey2 className="size-4" />}
-                          Mở lại tệp cũ
-                        </Button>
-                      )}
-                      {row.hasKey && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={revokingId !== null}
-                          onClick={() => setConfirming(row)}
-                        >
-                          {revokingId === row.employeeId && <Loader2 className="size-4 animate-spin" />}
-                          Thu hồi
-                        </Button>
-                      )}
-                    </TableCell>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortHeader
+                      label="Nhân viên"
+                      column="name"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                    />
+                    <SortHeader
+                      label="Key"
+                      column="key"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                      firstDir="desc"
+                    />
+                    <SortHeader
+                      label="Đặt lúc"
+                      column="setAt"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap hidden sm:table-cell"
+                      firstDir="desc"
+                    />
+                    <TableHead className="pr-4 text-right">Thao tác</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="nhân viên" />
+                </TableHeader>
+                <TableBody>
+                  {list.rows.map((row) => (
+                    <TableRow key={row.employeeId}>
+                      <TableCell>
+                        <span className="font-medium">{row.displayName}</span>
+                        <span className="block text-xs text-muted-foreground">{row.username}</span>
+                      </TableCell>
+                      <TableCell>
+                        {row.hasKey ? (
+                          <StatusBadge tone="success">Đã tạo</StatusBadge>
+                        ) : (
+                          <StatusBadge tone="neutral">Chưa tạo</StatusBadge>
+                        )}
+                        {row.hasKey && !row.mayHoldKey && (
+                          <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">
+                            Không còn quyền xem bản scan
+                          </span>
+                        )}
+                        {row.filesToRecover > 0 && (
+                          <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">
+                            {row.filesToRecover} tệp cũ chưa mở được
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
+                        {row.setAt ? formatDateTime(row.setAt) : "—"}
+                      </TableCell>
+                      <TableCell className="space-x-2 pr-4 text-right whitespace-nowrap">
+                        {row.filesToRecover > 0 && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={revokingId !== null || recoveringId !== null}
+                            onClick={() => void recover(row)}
+                          >
+                            {recoveringId === row.employeeId ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <FileKey2 className="size-4" />
+                            )}
+                            Mở lại tệp cũ
+                          </Button>
+                        )}
+                        {row.hasKey && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={revokingId !== null}
+                            onClick={() => setConfirming(row)}
+                          >
+                            {revokingId === row.employeeId && <Loader2 className="size-4 animate-spin" />}
+                            Thu hồi
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <ListPager
+                page={list.page}
+                pageSize={list.pageSize}
+                total={list.total}
+                onPage={list.setPage}
+                label="nhân viên"
+              />
             </>
           )}
         </CardContent>
@@ -279,8 +355,8 @@ export function EncryptionKeysPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Thu hồi key của {confirming?.displayName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Key thôi mở được tệp ngay. Tệp vẫn còn nguyên: người khác vẫn mở được, và nếu nhân viên còn quyền xem bản scan,
-              họ có thể tự tạo key mới ở mục “Key của tôi”.
+              Key thôi mở được tệp ngay. Tệp vẫn còn nguyên: người khác vẫn mở được, và nếu nhân viên còn quyền xem bản
+              scan, họ có thể tự tạo key mới ở mục “Key của tôi”.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

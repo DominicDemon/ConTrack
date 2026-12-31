@@ -23,11 +23,7 @@ export interface AdminNotificationResponse {
 
 export const adminNotificationApi = {
   list: (status: "all" | "unread" | "read" = "all", limit = 20) =>
-    internalApi<AdminNotificationResponse>(
-      `/tickets/notifications?status=${status}&limit=${limit}`,
-    ),
-  markRead: (id: number) =>
-    internalApi<void>(`/tickets/notifications/${id}/read`, "PATCH"),
-  markAllRead: () =>
-    internalApi<void>("/tickets/notifications/mark-all-read", "POST"),
+    internalApi<AdminNotificationResponse>(`/tickets/notifications?status=${status}&limit=${limit}`),
+  markRead: (id: number) => internalApi<void>(`/tickets/notifications/${id}/read`, "PATCH"),
+  markAllRead: () => internalApi<void>("/tickets/notifications/mark-all-read", "POST"),
 };

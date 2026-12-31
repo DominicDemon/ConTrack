@@ -34,16 +34,19 @@ export default function CustomerTicketDetailPage() {
       setLoading(false);
     }
   }, [allowed, id]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the ticket once
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the ticket once
+    void load();
+  }, [load]);
 
-  if (!allowed) return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] p-6 text-center">
-      <Headset className="w-12 h-12 text-muted-foreground/40 mb-3" />
-      <h2 className="text-lg font-semibold text-foreground mb-1">Không có quyền truy cập</h2>
-      <p className="text-sm text-muted-foreground max-w-md">Màn hình này chỉ dành cho Ban Giám Đốc.</p>
-    </div>
-  );
+  if (!allowed)
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] p-6 text-center">
+        <Headset className="w-12 h-12 text-muted-foreground/40 mb-3" />
+        <h2 className="text-lg font-semibold text-foreground mb-1">Không có quyền truy cập</h2>
+        <p className="text-sm text-muted-foreground max-w-md">Màn hình này chỉ dành cho Ban Giám Đốc.</p>
+      </div>
+    );
 
   return (
     <div className={`${s.page} space-y-6`}>
@@ -54,10 +57,16 @@ export default function CustomerTicketDetailPage() {
         </Card>
       ) : !ticket || error ? (
         <Card className="space-y-3 p-12 text-center">
-          <p role="alert" className="text-sm text-muted-foreground">{error || "Không tìm thấy yêu cầu."}</p>
+          <p role="alert" className="text-sm text-muted-foreground">
+            {error || "Không tìm thấy yêu cầu."}
+          </p>
           <div className="flex justify-center gap-2">
-            <Button variant="outline" onClick={() => router.push(CUSTOMER_TICKETS_PATH)}>Quay lại danh sách</Button>
-            <Button variant="outline" onClick={() => void load()}>Thử lại</Button>
+            <Button variant="outline" onClick={() => router.push(CUSTOMER_TICKETS_PATH)}>
+              Quay lại danh sách
+            </Button>
+            <Button variant="outline" onClick={() => void load()}>
+              Thử lại
+            </Button>
           </div>
         </Card>
       ) : (

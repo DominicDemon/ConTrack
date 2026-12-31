@@ -50,7 +50,9 @@ class InternalApiClient {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_cookiesKey);
       if (saved != null) {
-        (jsonDecode(saved) as Map<String, dynamic>).forEach((name, value) => _cookies[name] = value.toString());
+        (jsonDecode(saved) as Map<String, dynamic>).forEach(
+          (name, value) => _cookies[name] = value.toString(),
+        );
       }
     } catch (_) {
       // Unreadable storage only means signing in again.
@@ -89,7 +91,8 @@ class InternalApiClient {
     unawaited(_saveCookies());
   }
 
-  Uri _url(String path) => Uri.parse('${AppConfig.internalApiBaseUrl}/api/internal$path');
+  Uri _url(String path) =>
+      Uri.parse('${AppConfig.internalApiBaseUrl}/api/internal$path');
 
   Future<dynamic> _send(http.BaseRequest request, Duration timeout) async {
     final response = await _exchange(request, timeout);
@@ -102,24 +105,37 @@ class InternalApiClient {
   }
 
   /// Sends the request; a failed answer becomes an [InternalApiException] with the server's message.
-  Future<http.Response> _exchange(http.BaseRequest request, Duration timeout) async {
+  Future<http.Response> _exchange(
+    http.BaseRequest request,
+    Duration timeout,
+  ) async {
     await (_loaded ??= _loadCookies());
     request.headers.putIfAbsent('Accept', () => 'application/json');
     if (_cookies.isNotEmpty) {
-      request.headers['Cookie'] = _cookies.entries.map((c) => '${c.key}=${c.value}').join('; ');
+      request.headers['Cookie'] = _cookies.entries
+          .map((c) => '${c.key}=${c.value}')
+          .join('; ');
     }
 
     final http.Response response;
     try {
-      response = await http.Response.fromStream(await _http.send(request).timeout(timeout)).timeout(timeout);
+      response = await http.Response.fromStream(
+        await _http.send(request).timeout(timeout),
+      ).timeout(timeout);
     } on TimeoutException {
-      throw InternalApiException(message: 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.');
+      throw InternalApiException(
+        message: 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
+      );
     } on http.ClientException {
-      throw InternalApiException(message: 'Không kết nối được máy chủ. Vui lòng thử lại.');
+      throw InternalApiException(
+        message: 'Không kết nối được máy chủ. Vui lòng thử lại.',
+      );
     }
 
     _readCookies(response);
-    if (response.statusCode >= 200 && response.statusCode < 300) return response;
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response;
+    }
     dynamic body;
     if (response.bodyBytes.isNotEmpty) {
       try {
@@ -140,7 +156,9 @@ class InternalApiClient {
     final message = body is Map ? body['message']?.toString() : null;
     throw InternalApiException(
       statusCode: response.statusCode,
-      message: message == null || message.trim().isEmpty ? 'Yêu cầu thất bại (${response.statusCode}).' : message,
+      message: message == null || message.trim().isEmpty
+          ? 'Yêu cầu thất bại (${response.statusCode}).'
+          : message,
       code: body is Map ? body['code']?.toString() : null,
     );
   }
@@ -152,7 +170,8 @@ class InternalApiClient {
     return _csrfToken = (body as Map)['token'].toString();
   }
 
-  Future<dynamic> get(String path) => _send(http.Request('GET', _url(path)), _requestTimeout);
+  Future<dynamic> get(String path) =>
+      _send(http.Request('GET', _url(path)), _requestTimeout);
 
   Future<dynamic> postJson(String path, Object? body) async {
     final token = await _csrf();
@@ -164,14 +183,17 @@ class InternalApiClient {
   }
 
   Future<dynamic> delete(String path) async {
-    final request = http.Request('DELETE', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();
+    final request = http.Request('DELETE', _url(path))
+      ..headers['X-CSRF-TOKEN'] = await _csrf();
     return _send(request, _requestTimeout);
   }
 
   /// A file as stored (PDF or image), opened with the employee's file key when it is encrypted.
   Future<http.Response> download(String path, {String? fileKey}) {
     final request = http.Request('GET', _url(path))..headers['Accept'] = '*/*';
-    if (fileKey != null && fileKey.isNotEmpty) request.headers['X-File-Key'] = fileKey;
+    if (fileKey != null && fileKey.isNotEmpty) {
+      request.headers['X-File-Key'] = fileKey;
+    }
     return _exchange(request, _uploadTimeout);
   }
 
@@ -182,21 +204,40 @@ class InternalApiClient {
       ..headers['Accept'] = 'application/pdf, application/json'
       ..fields['dpi'] = '$dpi';
     for (var i = 0; i < pages.length; i++) {
-      request.files.add(http.MultipartFile.fromBytes('pages', pages[i], filename: 'page-${i + 1}.jpg', contentType: MediaType('image', 'jpeg')));
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'pages',
+          pages[i],
+          filename: 'page-${i + 1}.jpg',
+          contentType: MediaType('image', 'jpeg'),
+        ),
+      );
     }
     // Reading the text takes a few seconds a page.
-    return (await _exchange(request, Duration(seconds: 60 + pages.length * 20))).bodyBytes;
+    return (await _exchange(
+      request,
+      Duration(seconds: 60 + pages.length * 20),
+    )).bodyBytes;
   }
 
   /// Several files in one request, each under the form field "files".
-  Future<dynamic> postFiles(String path, List<ScanFile> files) => _upload((confirmed) async {
-    final request = http.MultipartRequest('POST', _url(path))..headers['X-CSRF-TOKEN'] = await _csrf();
-    if (confirmed) request.fields['confirmSimilar'] = 'true';
-    for (final file in files) {
-      request.files.add(http.MultipartFile.fromBytes('files', file.bytes, filename: file.fileName, contentType: MediaType.parse(file.contentType)));
-    }
-    return _send(request, _uploadTimeout);
-  });
+  Future<dynamic> postFiles(String path, List<ScanFile> files) =>
+      _upload((confirmed) async {
+        final request = http.MultipartRequest('POST', _url(path))
+          ..headers['X-CSRF-TOKEN'] = await _csrf();
+        if (confirmed) request.fields['confirmSimilar'] = 'true';
+        for (final file in files) {
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'files',
+              file.bytes,
+              filename: file.fileName,
+              contentType: MediaType.parse(file.contentType),
+            ),
+          );
+        }
+        return _send(request, _uploadTimeout);
+      });
 
   Future<dynamic> _upload(Future<dynamic> Function(bool) send) async {
     try {
@@ -210,7 +251,11 @@ class InternalApiClient {
     }
   }
 
-  Future<dynamic> postFile(String path, {required Map<String, String> fields, required ScanFile file}) => _upload((confirmed) async {
+  Future<dynamic> postFile(
+    String path, {
+    required Map<String, String> fields,
+    required ScanFile file,
+  }) => _upload((confirmed) async {
     final token = await _csrf();
     final request = http.MultipartRequest('POST', _url(path))
       ..headers['X-CSRF-TOKEN'] = token
@@ -223,7 +268,11 @@ class InternalApiClient {
           contentType: MediaType.parse(file.contentType),
         ),
       );
-    if (kDebugMode) debugPrint('[InternalApi] upload ${file.fileName} (${file.bytes.length} bytes)');
+    if (kDebugMode) {
+      debugPrint(
+        '[InternalApi] upload ${file.fileName} (${file.bytes.length} bytes)',
+      );
+    }
     return _send(request, _uploadTimeout);
   });
 }

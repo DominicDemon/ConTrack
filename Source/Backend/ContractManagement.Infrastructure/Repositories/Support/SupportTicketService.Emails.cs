@@ -1,6 +1,6 @@
-using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -21,29 +21,41 @@ public sealed partial class SupportTicketService
             var headEmail = head?.EmployeeEmail;
             var fallbackEmail = _configuration["SupportTicket:HandlerEmail"];
             // Ưu tiên gửi tới email thực của Trưởng phòng; nếu là email mẫu @contrack.vn hoặc thiếu, fallback về HandlerEmail để luôn gửi mail thành công
-            var recipient = (headEmail != null && SmtpEmailOptions.IsEmailAddress(headEmail) && !headEmail.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase))
-                ? headEmail
-                : (SmtpEmailOptions.IsEmailAddress(headEmail) ? headEmail : fallbackEmail);
+            var recipient =
+                (
+                    headEmail != null
+                    && SmtpEmailOptions.IsEmailAddress(headEmail)
+                    && !headEmail.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase)
+                )
+                    ? headEmail
+                    : (SmtpEmailOptions.IsEmailAddress(headEmail) ? headEmail : fallbackEmail);
 
             if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                _logger.LogWarning("Bỏ qua gửi email ticket mới {Code}: Trưởng phòng (#{HeadId}) chưa có email hợp lệ.", ticket.TicketCode, head?.EmployeeId);
+                _logger.LogWarning(
+                    "Bỏ qua gửi email ticket mới {Code}: Trưởng phòng (#{HeadId}) chưa có email hợp lệ.",
+                    ticket.TicketCode,
+                    head?.EmployeeId
+                );
                 return;
             }
 
-            var attachmentSummary = ticket.AttachmentNames.Count > 0
-                ? string.Join(", ", ticket.AttachmentNames)
-                : "Không có tệp đính kèm";
+            var attachmentSummary = ticket.AttachmentNames.Count > 0 ? string.Join(", ", ticket.AttachmentNames) : "Không có tệp đính kèm";
             var systemAdminUrl = BuildSystemAdminTicketUrl(ticket.TicketSupportId);
             var emailMsg = SupportTicketEmailTemplate.BuildNewTicketEmail(
                 recipient!,
                 ticket,
                 senderName,
                 attachmentSummary,
-                systemAdminUrl);
+                systemAdminUrl
+            );
 
             await _emailTransport.SendAsync(emailMsg, CancellationToken.None);
-            _logger.LogInformation("Đã gửi email thông báo ticket mới {Code} tới Trưởng phòng ({Recipient}).", ticket.TicketCode, recipient);
+            _logger.LogInformation(
+                "Đã gửi email thông báo ticket mới {Code} tới Trưởng phòng ({Recipient}).",
+                ticket.TicketCode,
+                recipient
+            );
         }
         catch (Exception ex)
         {
@@ -58,13 +70,22 @@ public sealed partial class SupportTicketService
             var staffEmail = staff.EmployeeEmail;
             var fallbackEmail = _configuration["SupportTicket:HandlerEmail"];
             // Ưu tiên gửi tới email của nhân viên; nếu là email mẫu @contrack.vn hoặc chưa có, fallback về HandlerEmail
-            var recipient = (staffEmail != null && SmtpEmailOptions.IsEmailAddress(staffEmail) && !staffEmail.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase))
-                ? staffEmail
-                : (SmtpEmailOptions.IsEmailAddress(staffEmail) ? staffEmail : fallbackEmail);
+            var recipient =
+                (
+                    staffEmail != null
+                    && SmtpEmailOptions.IsEmailAddress(staffEmail)
+                    && !staffEmail.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase)
+                )
+                    ? staffEmail
+                    : (SmtpEmailOptions.IsEmailAddress(staffEmail) ? staffEmail : fallbackEmail);
 
             if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                _logger.LogWarning("Bỏ qua gửi email phân công ticket {Code}: Nhân viên #{EmpId} chưa có email hợp lệ.", ticket.TicketCode, staff.EmployeeId);
+                _logger.LogWarning(
+                    "Bỏ qua gửi email phân công ticket {Code}: Nhân viên #{EmpId} chưa có email hợp lệ.",
+                    ticket.TicketCode,
+                    staff.EmployeeId
+                );
                 return;
             }
 
@@ -75,30 +96,62 @@ public sealed partial class SupportTicketService
                 staff.EmployeeDisplayName ?? staff.EmployeeUsername ?? "Nhân viên",
                 headName,
                 note,
-                systemAdminUrl);
+                systemAdminUrl
+            );
 
             await _emailTransport.SendAsync(emailMsg, CancellationToken.None);
-            _logger.LogInformation("Đã gửi email phân công ticket {Code} tới nhân viên #{EmpId} ({Recipient}).", ticket.TicketCode, staff.EmployeeId, recipient);
+            _logger.LogInformation(
+                "Đã gửi email phân công ticket {Code} tới nhân viên #{EmpId} ({Recipient}).",
+                ticket.TicketCode,
+                staff.EmployeeId,
+                recipient
+            );
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Không thể gửi email phân công ticket {Code} cho nhân viên {EmpId}.", ticket.TicketCode, staff.EmployeeId);
+            _logger.LogWarning(
+                ex,
+                "Không thể gửi email phân công ticket {Code} cho nhân viên {EmpId}.",
+                ticket.TicketCode,
+                staff.EmployeeId
+            );
         }
     }
 
-    private async Task SendTransferNoticeToHeadAsync(SupportTicketDto ticket, Employee head, string fromDepartment, string fromHeadName, string reason)
+    private async Task SendTransferNoticeToHeadAsync(
+        SupportTicketDto ticket,
+        Employee head,
+        string fromDepartment,
+        string fromHeadName,
+        string reason
+    )
     {
         try
         {
-            var recipient = SmtpEmailOptions.IsEmailAddress(head.EmployeeEmail) ? head.EmployeeEmail : _configuration["SupportTicket:HandlerEmail"];
+            var recipient = SmtpEmailOptions.IsEmailAddress(head.EmployeeEmail)
+                ? head.EmployeeEmail
+                : _configuration["SupportTicket:HandlerEmail"];
             if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                _logger.LogWarning("Bỏ qua email chuyển phòng ban ticket {Code}: Trưởng phòng #{HeadId} chưa có email hợp lệ.", ticket.TicketCode, head.EmployeeId);
+                _logger.LogWarning(
+                    "Bỏ qua email chuyển phòng ban ticket {Code}: Trưởng phòng #{HeadId} chưa có email hợp lệ.",
+                    ticket.TicketCode,
+                    head.EmployeeId
+                );
                 return;
             }
 
-            await _emailTransport.SendAsync(SupportTicketEmailTemplate.BuildTransferToHeadEmail(
-                recipient!, ticket, fromDepartment, fromHeadName, reason, BuildSystemAdminTicketUrl(ticket.TicketSupportId)), CancellationToken.None);
+            await _emailTransport.SendAsync(
+                SupportTicketEmailTemplate.BuildTransferToHeadEmail(
+                    recipient!,
+                    ticket,
+                    fromDepartment,
+                    fromHeadName,
+                    reason,
+                    BuildSystemAdminTicketUrl(ticket.TicketSupportId)
+                ),
+                CancellationToken.None
+            );
         }
         catch (Exception ex)
         {
@@ -117,8 +170,16 @@ public sealed partial class SupportTicketService
                 return;
             }
 
-            await _emailTransport.SendAsync(SupportTicketEmailTemplate.BuildTransferToCustomerEmail(
-                recipient!, ticket, fromDepartment, reason, BuildCustomerPortalTicketUrl(ticket.TicketSupportId)), CancellationToken.None);
+            await _emailTransport.SendAsync(
+                SupportTicketEmailTemplate.BuildTransferToCustomerEmail(
+                    recipient!,
+                    ticket,
+                    fromDepartment,
+                    reason,
+                    BuildCustomerPortalTicketUrl(ticket.TicketSupportId)
+                ),
+                CancellationToken.None
+            );
         }
         catch (Exception ex)
         {
@@ -126,7 +187,12 @@ public sealed partial class SupportTicketService
         }
     }
 
-    private async Task SendResolutionNoticeToCustomerAsync(SupportTicketDto ticket, string resolutionNotice, string senderName, bool isClosed)
+    private async Task SendResolutionNoticeToCustomerAsync(
+        SupportTicketDto ticket,
+        string resolutionNotice,
+        string senderName,
+        bool isClosed
+    )
     {
         var targetCustomerId = ticket.CustomerId ?? ticket.CreatedByEmployeeId;
         try
@@ -135,7 +201,11 @@ public sealed partial class SupportTicketService
 
             if (!SmtpEmailOptions.IsEmailAddress(recipient))
             {
-                _logger.LogWarning("Bỏ qua gửi email kết quả ticket {Code} cho khách hàng #{CustomerId}: chưa có email hợp lệ.", ticket.TicketCode, targetCustomerId);
+                _logger.LogWarning(
+                    "Bỏ qua gửi email kết quả ticket {Code} cho khách hàng #{CustomerId}: chưa có email hợp lệ.",
+                    ticket.TicketCode,
+                    targetCustomerId
+                );
                 return;
             }
 
@@ -146,9 +216,14 @@ public sealed partial class SupportTicketService
                 resolutionNotice,
                 senderName,
                 portalUrl,
-                isClosed);
+                isClosed
+            );
             await _emailTransport.SendAsync(emailMsg, CancellationToken.None);
-            _logger.LogInformation("Đã gửi email kết quả/phản hồi ticket {Code} tới khách hàng ({Recipient}).", ticket.TicketCode, recipient);
+            _logger.LogInformation(
+                "Đã gửi email kết quả/phản hồi ticket {Code} tới khách hàng ({Recipient}).",
+                ticket.TicketCode,
+                recipient
+            );
         }
         catch (Exception ex)
         {
@@ -167,23 +242,25 @@ public sealed partial class SupportTicketService
             var db = scope.ServiceProvider.GetService<MasterDbContext>();
             if (db != null)
             {
-                customerEmail = await db.Customers.AsNoTracking()
+                customerEmail = await db
+                    .Customers.AsNoTracking()
                     .Where(c => c.CustomerId == customerId)
                     .Select(c => c.CustomerEmail)
                     .FirstOrDefaultAsync();
             }
         }
 
-        var fallbackEmail = _configuration["SupportTicket:CustomerNotificationEmail"]
-            ?? _configuration["SupportTicket:HandlerEmail"];
+        var fallbackEmail = _configuration["SupportTicket:CustomerNotificationEmail"] ?? _configuration["SupportTicket:HandlerEmail"];
 
         var recipient = customerEmail;
-        if (string.IsNullOrWhiteSpace(recipient)
+        if (
+            string.IsNullOrWhiteSpace(recipient)
             || !SmtpEmailOptions.IsEmailAddress(recipient)
             || recipient.EndsWith("@abc-corp.vn", StringComparison.OrdinalIgnoreCase)
             || recipient.EndsWith("@minhphat-group.vn", StringComparison.OrdinalIgnoreCase)
             || recipient.EndsWith("@vietstar.vn", StringComparison.OrdinalIgnoreCase)
-            || recipient.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase))
+            || recipient.EndsWith("@contrack.vn", StringComparison.OrdinalIgnoreCase)
+        )
         {
             recipient = fallbackEmail ?? recipient;
         }

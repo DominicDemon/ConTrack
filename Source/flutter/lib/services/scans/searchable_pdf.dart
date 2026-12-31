@@ -7,6 +7,7 @@ import 'internal_api_client.dart';
 /// A PDF of a scan, and why its text could not be read when it is only the pictures.
 class ExportedPdf {
   final Uint8List bytes;
+
   /// Null when the PDF has its text; otherwise what stopped the reading (no network, the server's OCR missing…).
   final String? withoutTextBecause;
   const ExportedPdf(this.bytes, [this.withoutTextBecause]);
@@ -26,12 +27,16 @@ class SearchablePdf {
     final warning = ScanDocument.checkCount(0, document.pages.length);
     if (warning != null) throw FormatException(warning);
     // Saving a scan locally must never send its images to the server by default.
-    if (!document.useServerOcr) return ExportedPdf(await compute(buildDocumentPdf, document));
+    if (!document.useServerOcr) {
+      return ExportedPdf(await compute(buildDocumentPdf, document));
+    }
     String reason;
     try {
       final pages = await compute(prepareOcrPages, document);
       final pdf = await (send ?? _send)(pages);
-      if (pdf.length < 5 || String.fromCharCodes(pdf.take(5)) != '%PDF-') throw const FormatException('Máy chủ không trả về PDF.');
+      if (pdf.length < 5 || String.fromCharCodes(pdf.take(5)) != '%PDF-') {
+        throw const FormatException('Máy chủ không trả về PDF.');
+      }
       if (pdf.length <= ScanPdfBuilder.maxBytes) return ExportedPdf(pdf);
       reason = 'PDF có chữ vượt ${ScanPdfBuilder.maxBytes ~/ (1024 * 1024)} MB';
     } catch (e) {
@@ -45,7 +50,8 @@ class SearchablePdf {
   }
 
   /// What to tell the user when the PDF is only the pictures.
-  static String noTextNotice(String reason) => 'Chưa đọc được chữ ($reason), PDF chỉ có ảnh các trang.';
+  static String noTextNotice(String reason) =>
+      'Chưa đọc được chữ ($reason), PDF chỉ có ảnh các trang.';
 
   static Future<Uint8List> _send(OcrPages pages) {
     final session = SessionService.current;

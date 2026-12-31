@@ -139,7 +139,9 @@ export function ScanPagesPicker({ value, onChange, disabled, error, allowScanner
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {allowScanner && <DeviceScanner disabled={disabled || !!value} onFile={file => onChange({ kind: "pdf", file })} />}
+        {allowScanner && (
+          <DeviceScanner disabled={disabled || !!value} onFile={(file) => onChange({ kind: "pdf", file })} />
+        )}
         <Button
           type="button"
           className="hidden sm:inline-flex" // on a phone "Chọn ảnh" already offers the camera
@@ -229,11 +231,7 @@ export function ScanPagesPicker({ value, onChange, disabled, error, allowScanner
           {pages.map((page, index) => (
             <li key={page.id} className="overflow-hidden rounded-lg border bg-card">
               {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL, not a remote image */}
-              <img
-                src={page.url}
-                alt={`Trang ${index + 1}`}
-                className="aspect-[3/4] w-full bg-muted object-contain"
-              />
+              <img src={page.url} alt={`Trang ${index + 1}`} className="aspect-[3/4] w-full bg-muted object-contain" />
               <div className="flex items-center justify-between gap-1 border-t px-2 py-1">
                 <span className="text-sm font-medium">Trang {index + 1}</span>
                 <span className="flex">

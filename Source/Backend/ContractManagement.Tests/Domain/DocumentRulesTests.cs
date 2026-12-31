@@ -4,13 +4,19 @@ namespace ContractManagement.Tests.Domain;
 
 public class DocumentRulesTests
 {
-    private static TemplateDefinition Template(int type, List<DraftField>? fields = null) => new(1, "Mẫu", "v1", false,
-        fields ?? [], [new("BODY", "Nội dung", "Nội dung văn bản")], DocumentType: type);
-    private static DraftContent Draft(int type) => new()
-    {
-        TemplateId = 1, CustomerId = 1, PartyType = "PERSON", Name = "Văn bản", Terms = Template(type).Terms.ToList(),
-        Items = [new(null, "Máy chủ", 2, 0, 0, 0)]
-    };
+    private static TemplateDefinition Template(int type, List<DraftField>? fields = null) =>
+        new(1, "Mẫu", "v1", false, fields ?? [], [new("BODY", "Nội dung", "Nội dung văn bản")], DocumentType: type);
+
+    private static DraftContent Draft(int type) =>
+        new()
+        {
+            TemplateId = 1,
+            CustomerId = 1,
+            PartyType = "PERSON",
+            Name = "Văn bản",
+            Terms = Template(type).Terms.ToList(),
+            Items = [new(null, "Máy chủ", 2, 0, 0, 0)],
+        };
 
     [Fact]
     public void WordContractWithoutAnItemsTableNeedsNoItems()
@@ -109,7 +115,9 @@ public class DocumentRulesTests
     {
         var c = Draft(DocumentRules.PaymentRequest);
         c.Items = [new(null, "Thanh toán đợt 1", 1, 1000, 0, 0)];
-        var dates = Assert.Throws<DraftValidationException>(() => DraftValidation.RequireContractDates(c, Template(DocumentRules.PaymentRequest)));
+        var dates = Assert.Throws<DraftValidationException>(() =>
+            DraftValidation.RequireContractDates(c, Template(DocumentRules.PaymentRequest))
+        );
         Assert.Equal("expireDate", Assert.Single(dates.Issues).Path);
         Assert.Contains("hạn thanh toán", dates.Message);
 
@@ -125,13 +133,19 @@ public class DocumentRulesTests
     [Fact]
     public void ContractRulesAreUnchangedAndTemplateFlagsDecideRequiredFields()
     {
-        Assert.Throws<DraftValidationException>(() => DraftValidation.RequireContractDates(Draft(DocumentRules.Contract), Template(DocumentRules.Contract)));
+        Assert.Throws<DraftValidationException>(() =>
+            DraftValidation.RequireContractDates(Draft(DocumentRules.Contract), Template(DocumentRules.Contract))
+        );
         var c = Draft(DocumentRules.Contract);
         InternalDraftPolicy.Prepare(c, Template(DocumentRules.Contract));
         Assert.Contains("Lịch thanh toán", c.MissingFields);
 
         // A handover template that does not need the customer's address, but needs the place of handover.
-        var fields = new List<DraftField> { new("CUSTOMER_ADDRESS", "Địa chỉ khách hàng", false), new("HANDOVER_PLACE", "Địa điểm bàn giao", true) };
+        var fields = new List<DraftField>
+        {
+            new("CUSTOMER_ADDRESS", "Địa chỉ khách hàng", false),
+            new("HANDOVER_PLACE", "Địa điểm bàn giao", true),
+        };
         var h = Draft(DocumentRules.Handover);
         h.EffectiveDate = new(2026, 12, 1);
         h.TemplateSnapshot = DraftCompletionPolicy.UpgradeTemplate(Template(DocumentRules.Handover, fields));

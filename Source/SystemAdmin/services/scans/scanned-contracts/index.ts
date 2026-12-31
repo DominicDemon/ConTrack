@@ -256,8 +256,14 @@ export const scannedContractsApi = {
     return data;
   },
 
-  async listContracts(page = 1, pageSize = 20, query: { search?: string; sort?: string; desc?: boolean } = {}): Promise<ScanPage<ScannedContract>> {
-    const { data } = await scanApi.get<ScanPage<ScannedContract>>("/scanned-contracts", { params: { page, pageSize, ...query } });
+  async listContracts(
+    page = 1,
+    pageSize = 20,
+    query: { search?: string; sort?: string; desc?: boolean } = {},
+  ): Promise<ScanPage<ScannedContract>> {
+    const { data } = await scanApi.get<ScanPage<ScannedContract>>("/scanned-contracts", {
+      params: { page, pageSize, ...query },
+    });
     return data;
   },
 
@@ -280,7 +286,10 @@ export const scannedContractsApi = {
   },
 };
 
-export const OCR_JOB_STATUS_LABELS: Record<OcrJobStatus, { label: string; tone: "info" | "success" | "pending" | "danger" }> = {
+export const OCR_JOB_STATUS_LABELS: Record<
+  OcrJobStatus,
+  { label: string; tone: "info" | "success" | "pending" | "danger" }
+> = {
   QUEUED: { label: "Chờ đọc", tone: "info" },
   PROCESSING: { label: "Đang đọc", tone: "info" },
   SUCCESS: { label: "Đọc xong", tone: "success" },

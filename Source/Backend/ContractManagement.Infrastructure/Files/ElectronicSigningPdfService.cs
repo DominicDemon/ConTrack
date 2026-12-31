@@ -11,10 +11,7 @@ public sealed class ElectronicSigningPdfService : IElectronicSigningPdfService
     private const int MaximumSignatureDimension = 2048;
     private const int MaximumSignaturePixels = 4_000_000;
 
-    public byte[] StampSignature(
-        byte[] sourcePdf,
-        byte[] signaturePng,
-        PdfSignaturePlacement placement)
+    public byte[] StampSignature(byte[] sourcePdf, byte[] signaturePng, PdfSignaturePlacement placement)
     {
         ArgumentNullException.ThrowIfNull(sourcePdf);
         ArgumentNullException.ThrowIfNull(signaturePng);
@@ -25,11 +22,7 @@ public sealed class ElectronicSigningPdfService : IElectronicSigningPdfService
         }
 
         ValidatePng(signaturePng);
-        if (placement.PageNumber <= 0
-            || placement.X < 0
-            || placement.Y < 0
-            || placement.Width <= 0
-            || placement.Height <= 0)
+        if (placement.PageNumber <= 0 || placement.X < 0 || placement.Y < 0 || placement.Width <= 0 || placement.Height <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(placement), "The signature rectangle is invalid.");
         }
@@ -42,11 +35,7 @@ public sealed class ElectronicSigningPdfService : IElectronicSigningPdfService
         }
 
         var page = document.Pages[placement.PageNumber - 1];
-        var rectangle = new XRect(
-            (double)placement.X,
-            (double)placement.Y,
-            (double)placement.Width,
-            (double)placement.Height);
+        var rectangle = new XRect((double)placement.X, (double)placement.Y, (double)placement.Width, (double)placement.Height);
         if (rectangle.Right > page.Width.Point || rectangle.Bottom > page.Height.Point)
         {
             throw new ArgumentOutOfRangeException(nameof(placement), "The signature rectangle is outside the PDF page.");
@@ -87,19 +76,24 @@ public sealed class ElectronicSigningPdfService : IElectronicSigningPdfService
     private static void ValidatePng(ReadOnlySpan<byte> bytes)
     {
         ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
-        if (bytes.Length is < 24 or > MaximumSignatureBytes
+        if (
+            bytes.Length is < 24 or > MaximumSignatureBytes
             || !bytes[..8].SequenceEqual(signature)
-            || !bytes.Slice(12, 4).SequenceEqual("IHDR"u8))
+            || !bytes.Slice(12, 4).SequenceEqual("IHDR"u8)
+        )
         {
             throw new ArgumentException("A valid PNG signature image up to 1 MB is required.", nameof(bytes));
         }
 
         var width = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(16, 4));
         var height = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(20, 4));
-        if (width <= 0 || height <= 0
+        if (
+            width <= 0
+            || height <= 0
             || width > MaximumSignatureDimension
             || height > MaximumSignatureDimension
-            || (long)width * height > MaximumSignaturePixels)
+            || (long)width * height > MaximumSignaturePixels
+        )
         {
             throw new ArgumentException("Signature image dimensions exceed the allowed limit.", nameof(bytes));
         }

@@ -11,8 +11,7 @@ public sealed class ApplicationBrandingTests
     [Fact]
     public void Name_ComesFromEmbeddedSharedFile()
     {
-        using var stream = typeof(ApplicationBranding).Assembly
-            .GetManifestResourceStream("ContractManagement.ApplicationBranding.json");
+        using var stream = typeof(ApplicationBranding).Assembly.GetManifestResourceStream("ContractManagement.ApplicationBranding.json");
         Assert.NotNull(stream);
         using var document = JsonDocument.Parse(stream);
         Assert.Equal(document.RootElement.GetProperty("name").GetString(), ApplicationBranding.Name);
@@ -24,14 +23,16 @@ public sealed class ApplicationBrandingTests
     public void CustomerOtpAndSmtpSender_UseSharedName()
     {
         var expiry = new DateTime(2026, 10, 5, 15, 30, 0, DateTimeKind.Utc);
-        var message = new EmailMessage("recipient@example.test", CustomerOtpEmailTemplate.Subject,
+        var message = new EmailMessage(
+            "recipient@example.test",
+            CustomerOtpEmailTemplate.Subject,
             CustomerOtpEmailTemplate.BuildPlainTextBody("012345", expiry),
-            CustomerOtpEmailTemplate.BuildBody("012345", expiry));
+            CustomerOtpEmailTemplate.BuildBody("012345", expiry)
+        );
         Assert.Contains(ApplicationBranding.Name, message.TextBody);
         Assert.Contains($"alt=\"{ApplicationBranding.HtmlName}\"", message.HtmlBody);
         Assert.Contains($"<strong>{ApplicationBranding.HtmlName}</strong>", message.HtmlBody);
-        using var mail = SmtpEmailTransport.BuildMailMessage(message,
-            new SmtpEmailOptions { FromAddress = "sender@example.test" }, null);
+        using var mail = SmtpEmailTransport.BuildMailMessage(message, new SmtpEmailOptions { FromAddress = "sender@example.test" }, null);
         Assert.Equal(ApplicationBranding.Name, mail.From!.DisplayName);
     }
 }

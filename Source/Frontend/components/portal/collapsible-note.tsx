@@ -17,9 +17,29 @@ export default function CollapsibleNote({ text, children }: { text: string; chil
     return () => observer.disconnect();
   }, [open, text]);
 
-  return <div className={s.muted} style={{ fontSize: 13 }}>
-    <div ref={box} className={open ? undefined : "line-clamp-3"} style={{ overflowWrap: "anywhere" }}>{children}</div>
-    {(long || open) && <button type="button" className={s.muted} aria-expanded={open} onClick={() => setOpen(!open)}
-      style={{ border: 0, background: "none", cursor: "pointer", padding: "1px 0", fontSize: 13, textDecoration: "underline" }}>{open ? "Thu gọn" : "Xem thêm"}</button>}
-  </div>;
+  return (
+    <div className={s.muted} style={{ fontSize: 13 }}>
+      <div ref={box} className={open ? undefined : "line-clamp-3"} style={{ overflowWrap: "anywhere" }}>
+        {children}
+      </div>
+      {(long || open) && (
+        <button
+          type="button"
+          className={s.muted}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          style={{
+            border: 0,
+            background: "none",
+            cursor: "pointer",
+            padding: "1px 0",
+            fontSize: 13,
+            textDecoration: "underline",
+          }}
+        >
+          {open ? "Thu gọn" : "Xem thêm"}
+        </button>
+      )}
+    </div>
+  );
 }

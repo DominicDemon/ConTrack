@@ -10,7 +10,11 @@ import { useTicketUser } from "@/components/internal/ticket-user";
 import { ticketApi, type TicketDto } from "@/services/internal-ticket-api";
 import s from "@/components/internal/workspace.module.css";
 
-const SECTIONS: Record<string, string> = { resolve: "Báo cáo kết quả xử lý", history: "Lịch sử & Thông tin", assign: "Phân công xử lý" };
+const SECTIONS: Record<string, string> = {
+  resolve: "Báo cáo kết quả xử lý",
+  history: "Lịch sử & Thông tin",
+  assign: "Phân công xử lý",
+};
 
 /** The tickets of a department head, or those a member of staff was given. */
 function SupportTickets() {
@@ -28,23 +32,38 @@ function SupportTickets() {
   const canAccess = user.canAccess && !user.isDirector;
 
   useEffect(() => {
-    if (!canAccess) router.replace(user.isDirector ? `${CUSTOMER_TICKETS_PATH}${section ? `?tab=${encodeURIComponent(section)}` : ""}` : "/workspace");
+    if (!canAccess)
+      router.replace(
+        user.isDirector
+          ? `${CUSTOMER_TICKETS_PATH}${section ? `?tab=${encodeURIComponent(section)}` : ""}`
+          : "/workspace",
+      );
   }, [canAccess, user.isDirector, section, router]);
 
   useEffect(() => {
     const id = Number(ticketId);
-    if (Number.isFinite(id) && id > 0) router.replace(`/workspace/support-tickets/${id}${sectionLabel && section ? "?" + new URLSearchParams({ tab: section }) : ""}`);
+    if (Number.isFinite(id) && id > 0)
+      router.replace(
+        `/workspace/support-tickets/${id}${sectionLabel && section ? "?" + new URLSearchParams({ tab: section }) : ""}`,
+      );
   }, [ticketId, router, sectionLabel, section]);
 
   const load = useCallback(async () => {
     if (!canAccess) return;
     setBusy(true);
-    try { setTickets(await ticketApi.getAll()); setError(""); }
-    catch (err) { setError(err instanceof Error ? err.message : "Không tải được danh sách yêu cầu."); }
-    finally { setBusy(false); }
+    try {
+      setTickets(await ticketApi.getAll());
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không tải được danh sách yêu cầu.");
+    } finally {
+      setBusy(false);
+    }
   }, [canAccess]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the list once, like the other lists
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the list once, like the other lists
+    void load();
+  }, [load]);
 
   useEffect(() => {
     const update = () => void load();
@@ -52,17 +71,47 @@ function SupportTickets() {
     return () => window.removeEventListener("admin-support-ticket-updated", update);
   }, [load]);
 
-  if (!canAccess) return <div className={s.empty}><Headset size={42} strokeWidth={1.3}/><strong>Không có quyền truy cập</strong>
-    <p>Màn Yêu cầu hỗ trợ chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.</p></div>;
+  if (!canAccess)
+    return (
+      <div className={s.empty}>
+        <Headset size={42} strokeWidth={1.3} />
+        <strong>Không có quyền truy cập</strong>
+        <p>Màn Yêu cầu hỗ trợ chỉ dành cho nhân sự thuộc Phòng Kỹ Thuật & Hỗ Trợ và Phòng Hành Chính - Pháp Chế.</p>
+      </div>
+    );
 
-  return <div className={s.page}>
-    <div className={s.titleRow}><div><span className={s.eyebrow}>{user.supportRole === "DEPARTMENT_HEAD" ? user.departmentName || "Phòng ban phụ trách" : "Được phân công cho bạn"}</span><h1>Yêu cầu hỗ trợ</h1>
-      {sectionLabel && <p role="status" className="mt-2 text-sm font-medium text-primary">Chọn một yêu cầu để mở mục {sectionLabel}.</p>}</div></div>
-    <TicketList tickets={tickets} busy={busy} error={error} onRefresh={() => void load()}
-      onOpen={id => router.push(`/workspace/support-tickets/${id}?tab=${encodeURIComponent(section ?? "history")}`)}/>
-  </div>;
+  return (
+    <div className={s.page}>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>
+            {user.supportRole === "DEPARTMENT_HEAD"
+              ? user.departmentName || "Phòng ban phụ trách"
+              : "Được phân công cho bạn"}
+          </span>
+          <h1>Yêu cầu hỗ trợ</h1>
+          {sectionLabel && (
+            <p role="status" className="mt-2 text-sm font-medium text-primary">
+              Chọn một yêu cầu để mở mục {sectionLabel}.
+            </p>
+          )}
+        </div>
+      </div>
+      <TicketList
+        tickets={tickets}
+        busy={busy}
+        error={error}
+        onRefresh={() => void load()}
+        onOpen={(id) => router.push(`/workspace/support-tickets/${id}?tab=${encodeURIComponent(section ?? "history")}`)}
+      />
+    </div>
+  );
 }
 
 export default function SupportTicketsPage() {
-  return <Suspense fallback={<div className={s.empty}>Đang tải…</div>}><SupportTickets/></Suspense>;
+  return (
+    <Suspense fallback={<div className={s.empty}>Đang tải…</div>}>
+      <SupportTickets />
+    </Suspense>
+  );
 }

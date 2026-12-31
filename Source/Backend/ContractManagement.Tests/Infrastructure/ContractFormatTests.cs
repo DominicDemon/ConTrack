@@ -20,14 +20,23 @@ public sealed class ContractFormatTests
     [Fact]
     public void SavedFormatChangesTheSystemContractPdf()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
         var content = new DraftContent
         {
-            Name = "Hợp đồng dịch vụ", Fields = new() { ["CUSTOMER_COMPANY"] = "Công ty A", ["PROVIDER_LEGAL_NAME"] = "Công ty B" },
-            Items = [new DraftItem(null, "Dịch vụ", 1, 1000, 0, 0)], Terms = [new DraftTerm("T1", "Phạm vi", "Nội dung")],
-            EffectiveDate = new DateOnly(2026, 1, 1), ExpireDate = new DateOnly(2026, 12, 31)
+            Name = "Hợp đồng dịch vụ",
+            Fields = new() { ["CUSTOMER_COMPANY"] = "Công ty A", ["PROVIDER_LEGAL_NAME"] = "Công ty B" },
+            Items = [new DraftItem(null, "Dịch vụ", 1, 1000, 0, 0)],
+            Terms = [new DraftTerm("T1", "Phạm vi", "Nội dung")],
+            EffectiveDate = new DateOnly(2026, 1, 1),
+            ExpireDate = new DateOnly(2026, 12, 31),
         };
-        var document = new ContractDocument { ContractDocumentId = 1, ContractDocumentCode = "HD-1", ContractDocumentName = "Hợp đồng dịch vụ" };
+        var document = new ContractDocument
+        {
+            ContractDocumentId = 1,
+            ContractDocumentCode = "HD-1",
+            ContractDocumentName = "Hợp đồng dịch vụ",
+        };
         var version = new ContractVersion { ContractVersionVersionNo = 1, ContractVersionCurrencycode = "VND" };
         var customer = new Customer { CustomerDisplayName = "Công ty A" };
         var format = ContractFormat.Default with { FontFamily = "Arial", ShowNationalMotto = false, TitleUppercase = true };

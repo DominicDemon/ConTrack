@@ -2,10 +2,27 @@
 
 import axios from "axios";
 import Link from "next/link";
-import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FILE_KEY_MAX, FILE_KEY_MIN } from "@/lib/file-key-policy";
@@ -36,7 +53,12 @@ export const fileKeyErrorCode = async (error: unknown): Promise<string | null> =
 
 /** The readable message of an error, also when the body came back as a Blob. */
 export const blobErrorMessage = async (error: unknown, fallback: string): Promise<string> => {
-  if (axios.isAxiosError(error) && error.response && typeof Blob !== "undefined" && error.response.data instanceof Blob) {
+  if (
+    axios.isAxiosError(error) &&
+    error.response &&
+    typeof Blob !== "undefined" &&
+    error.response.data instanceof Blob
+  ) {
     try {
       const body = JSON.parse(await error.response.data.text()) as { message?: unknown };
       if (typeof body.message === "string" && body.message.trim()) return body.message;

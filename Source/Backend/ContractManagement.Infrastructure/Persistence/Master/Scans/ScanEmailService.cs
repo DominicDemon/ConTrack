@@ -18,14 +18,20 @@ public sealed class ScanEmailService(
     ScannedContractService scanned,
     ScanEmailQueue queue,
     IOptions<SmtpEmailOptions> smtp,
-    ICurrentEmployee currentEmployee)
+    ICurrentEmployee currentEmployee
+)
 {
     public const string EvidenceEntity = "CONTRACT_SIGNED_EVIDENCE";
     public const string JobEntity = "OCR_JOB";
 
     /// <summary>A paper-signing evidence of a contract in the system.</summary>
     public async Task<ScanEmailJobDto> SendEvidenceAsync(
-        long evidenceId, IReadOnlyList<string?>? recipients, string? note, string? fileKey, CancellationToken cancellationToken)
+        long evidenceId,
+        IReadOnlyList<string?>? recipients,
+        string? note,
+        string? fileKey,
+        CancellationToken cancellationToken
+    )
     {
         var (addresses, cleanNote) = Check(recipients, note);
         var file = await evidence.GetFileAsync(evidenceId, fileKey, cancellationToken);
@@ -38,13 +44,23 @@ public sealed class ScanEmailService(
         Add(details, "Mã số thuế", overview.CustomerTaxCode);
         Add(details, "Ngày ký", shown?.SignDate);
         var content = new ScanEmailContent(
-            overview.DocumentCode ?? overview.DocumentName, details, file.FileName, file.ContentType, file.Content);
+            overview.DocumentCode ?? overview.DocumentName,
+            details,
+            file.FileName,
+            file.ContentType,
+            file.Content
+        );
         return await SendAsync(content, addresses, cleanNote, EvidenceEntity, evidenceId, cancellationToken);
     }
 
     /// <summary>A scan of an old paper contract (Hợp đồng giấy scan).</summary>
     public async Task<ScanEmailJobDto> SendScannedJobAsync(
-        long jobId, IReadOnlyList<string?>? recipients, string? note, string? fileKey, CancellationToken cancellationToken)
+        long jobId,
+        IReadOnlyList<string?>? recipients,
+        string? note,
+        string? fileKey,
+        CancellationToken cancellationToken
+    )
     {
         var (addresses, cleanNote) = Check(recipients, note);
         var file = await scanned.GetJobFileAsync(jobId, fileKey, cancellationToken);
@@ -56,7 +72,12 @@ public sealed class ScanEmailService(
         Add(details, "Mã số thuế", First(job, "TaxCode"));
         Add(details, "Số điện thoại", First(job, "PhoneNumber"));
         var content = new ScanEmailContent(
-            job.Contract?.ContractCode ?? First(job, "ContractCode") ?? job.FileName, details, file.FileName, file.ContentType, file.Content);
+            job.Contract?.ContractCode ?? First(job, "ContractCode") ?? job.FileName,
+            details,
+            file.FileName,
+            file.ContentType,
+            file.Content
+        );
         return await SendAsync(content, addresses, cleanNote, JobEntity, jobId, cancellationToken);
     }
 
@@ -77,17 +98,25 @@ public sealed class ScanEmailService(
     }
 
     private async Task<ScanEmailJobDto> SendAsync(
-        ScanEmailContent content, IReadOnlyList<string> addresses, string? note, string entity, long entityId,
-        CancellationToken cancellationToken)
+        ScanEmailContent content,
+        IReadOnlyList<string> addresses,
+        string? note,
+        string entity,
+        long entityId,
+        CancellationToken cancellationToken
+    )
     {
         if (content.Content.Length > ScanEmail.MaxAttachmentBytes)
         {
-            throw new InternalAppException(413,
-                $"Tệp quá lớn để gửi qua email (tối đa {ScanEmail.MaxAttachmentBytes / (1024 * 1024)} MB). Hãy tải về rồi gửi bằng cách khác.");
+            throw new InternalAppException(
+                413,
+                $"Tệp quá lớn để gửi qua email (tối đa {ScanEmail.MaxAttachmentBytes / (1024 * 1024)} MB). Hãy tải về rồi gửi bằng cách khác."
+            );
         }
 
         content = content with { Title = OneLine(content.Title), FileName = OneLine(content.FileName) };
-        var sender = await db.Employees.AsNoTracking()
+        var sender = await db
+            .Employees.AsNoTracking()
             .Where(employee => employee.EmployeeId == currentEmployee.EmployeeId)
             .Select(employee => new { employee.EmployeeDisplayName, employee.EmployeeEmail })
             .FirstOrDefaultAsync(cancellationToken);

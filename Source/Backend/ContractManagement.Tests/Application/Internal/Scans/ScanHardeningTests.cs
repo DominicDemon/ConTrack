@@ -18,7 +18,8 @@ public sealed class ScanHardeningTests
     public void Email_IsReadLowerCaseOnceAndNotExpected()
     {
         var keywords = ContractScanKeywordExtractor.Extract(
-            "DTC., Ltd | Website: www.dtctech.vn | Email: Info@DTCtech.vn\nLiên hệ: info@dtctech.vn. Bảng: @ oO");
+            "DTC., Ltd | Website: www.dtctech.vn | Email: Info@DTCtech.vn\nLiên hệ: info@dtctech.vn. Bảng: @ oO"
+        );
 
         Assert.Equal(["info@dtctech.vn"], Values(keywords, ScanKeywordType.Email));
         Assert.DoesNotContain(ScanKeywordType.Email, ContractScanKeywordExtractor.ExpectedTypes);
@@ -45,7 +46,8 @@ public sealed class ScanHardeningTests
     {
         var keywords = ContractScanKeywordExtractor.Extract(
             "Tel / Điện thoại : 02743.655 200 Fax: 02743.655 192\nTax code / MST : 3700937241\n"
-            + "Tel / Điện thoại : (+84-24) 3 557-3636 Fax: (+84-24) 3 569-0588\nTax code / MST : 0105801335");
+                + "Tel / Điện thoại : (+84-24) 3 557-3636 Fax: (+84-24) 3 569-0588\nTax code / MST : 0105801335"
+        );
 
         Assert.Equal(["3700937241", "0105801335"], Values(keywords, ScanKeywordType.TaxCode));
         Assert.Equal(["02743655200", "02435573636"], Values(keywords, ScanKeywordType.PhoneNumber));
@@ -55,11 +57,20 @@ public sealed class ScanHardeningTests
     public void Compose_SetsReplyToTheSender_AndTheSmtpMessageCarriesIt()
     {
         var content = new ScanEmailContent("HD-1", [], "hd.pdf", "application/pdf", [1]);
-        var options = new SmtpEmailOptions { Username = "system@example.com", FromAddress = "system@example.com", AppPassword = "x" };
+        var options = new SmtpEmailOptions
+        {
+            Username = "system@example.com",
+            FromAddress = "system@example.com",
+            AppPassword = "x",
+        };
 
         var message = ScanEmail.Compose("to@example.com", content, "A", null, "staff@example.com");
         using var mail = SmtpEmailTransport.BuildMailMessage(message, options, null);
-        using var plain = SmtpEmailTransport.BuildMailMessage(ScanEmail.Compose("to@example.com", content, "A", null, "not an email"), options, null);
+        using var plain = SmtpEmailTransport.BuildMailMessage(
+            ScanEmail.Compose("to@example.com", content, "A", null, "not an email"),
+            options,
+            null
+        );
 
         Assert.Equal("staff@example.com", Assert.Single(mail.ReplyToList).Address);
         Assert.Empty(plain.ReplyToList);
@@ -68,8 +79,12 @@ public sealed class ScanHardeningTests
     [Fact]
     public void Queue_RefusesRecipientsOverTheHourlyLimit_WithoutCountingThem()
     {
-        var queue = new ScanEmailQueue(new NoTransport(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            Options.Create(new ScanEmailOptions { MaxRecipientsPerHour = 5 }), NullLogger<ScanEmailQueue>.Instance);
+        var queue = new ScanEmailQueue(
+            new NoTransport(),
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new ScanEmailOptions { MaxRecipientsPerHour = 5 }),
+            NullLogger<ScanEmailQueue>.Instance
+        );
 
         queue.Reserve(7, 3);
         var refused = Assert.Throws<InternalAppException>(() => queue.Reserve(7, 3));
@@ -83,8 +98,12 @@ public sealed class ScanHardeningTests
     [Fact]
     public void Queue_ShowsProgressOnlyToTheEmployeeWhoStartedIt()
     {
-        var queue = new ScanEmailQueue(new NoTransport(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            Options.Create(new ScanEmailOptions()), NullLogger<ScanEmailQueue>.Instance);
+        var queue = new ScanEmailQueue(
+            new NoTransport(),
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new ScanEmailOptions()),
+            NullLogger<ScanEmailQueue>.Instance
+        );
         var content = new ScanEmailContent("HD-1", [], "hd.pdf", "application/pdf", [1]);
 
         var job = queue.Enqueue(7, "OCR_JOB", 1, "hd.pdf", false, [ScanEmail.Compose("to@example.com", content, "A", null)]);
@@ -98,12 +117,17 @@ public sealed class ScanHardeningTests
     public void KeyLock_ReportsTheTimeLeft()
     {
         var tracker = new FileKeyAttemptTracker();
-        for (var attempt = 0; attempt < FileKeyAttemptTracker.MaxFailures - 1; attempt++) tracker.RecordFailure(3);
+        for (var attempt = 0; attempt < FileKeyAttemptTracker.MaxFailures - 1; attempt++)
+            tracker.RecordFailure(3);
 
         Assert.Null(tracker.RemainingLock(3));
         tracker.RecordFailure(3);
 
-        Assert.InRange(tracker.RemainingLock(3)!.Value, FileKeyAttemptTracker.LockDuration - TimeSpan.FromSeconds(5), FileKeyAttemptTracker.LockDuration);
+        Assert.InRange(
+            tracker.RemainingLock(3)!.Value,
+            FileKeyAttemptTracker.LockDuration - TimeSpan.FromSeconds(5),
+            FileKeyAttemptTracker.LockDuration
+        );
         Assert.Null(tracker.RemainingLock(4));
     }
 

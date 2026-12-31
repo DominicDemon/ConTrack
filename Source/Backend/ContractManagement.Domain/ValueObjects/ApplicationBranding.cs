@@ -11,8 +11,7 @@ public static class ApplicationBranding
 
     private static string ReadName()
     {
-        using var stream = typeof(ApplicationBranding).Assembly
-            .GetManifestResourceStream("ContractManagement.ApplicationBranding.json")
+        using var stream = typeof(ApplicationBranding).Assembly.GetManifestResourceStream("ContractManagement.ApplicationBranding.json")
             ?? throw new InvalidOperationException("Shared application branding resource is missing.");
         using var document = JsonDocument.Parse(stream);
         var name = document.RootElement.GetProperty("name").GetString();

@@ -15,30 +15,55 @@ public sealed class NetworkScannerTests
 
     private sealed class Printer(int sides) : HttpMessageHandler
     {
-        public int Starts, Reads, Deletes;
-        public bool Empty, Redirect;
+        public int Starts,
+            Reads,
+            Deletes;
+        public bool Empty,
+            Redirect;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal("scanner.test", request.RequestUri!.Host);
             string path = request.RequestUri.AbsolutePath;
             if (path.EndsWith("ScannerCapabilities"))
-                return new(HttpStatusCode.OK) { Content = new StringContent("""
-                    <ScannerCapabilities><UUID>example</UUID><MakeAndModel>QA</MakeAndModel>
-                    <AdfDuplexInputCaps><DocumentFormat>image/jpeg</DocumentFormat><ColorMode>RGB24</ColorMode>
-                    <XResolution>300</XResolution><YResolution>300</YResolution></AdfDuplexInputCaps></ScannerCapabilities>
-                    """) };
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """
+                        <ScannerCapabilities><UUID>example</UUID><MakeAndModel>QA</MakeAndModel>
+                        <AdfDuplexInputCaps><DocumentFormat>image/jpeg</DocumentFormat><ColorMode>RGB24</ColorMode>
+                        <XResolution>300</XResolution><YResolution>300</YResolution></AdfDuplexInputCaps></ScannerCapabilities>
+                        """
+                    ),
+                };
             if (path.EndsWith("ScannerStatus"))
-                return new(HttpStatusCode.OK) { Content = new StringContent($"<ScannerStatus><AdfState>{(Empty ? "ScannerAdfEmpty" : "ScannerAdfLoaded")}</AdfState></ScannerStatus>") };
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        $"<ScannerStatus><AdfState>{(Empty ? "ScannerAdfEmpty" : "ScannerAdfLoaded")}</AdfState></ScannerStatus>"
+                    ),
+                };
             if (request.Method == HttpMethod.Post)
             {
                 Starts++;
                 Assert.Contains("<scan:Duplex>true", await request.Content!.ReadAsStringAsync(ct));
-                return new(HttpStatusCode.Created) { Headers = { Location = new Uri(Redirect ? "http://other.test/eSCL/ScanJobs/1" : "/eSCL/ScanJobs/1", UriKind.RelativeOrAbsolute) } };
+                return new(HttpStatusCode.Created)
+                {
+                    Headers =
+                    {
+                        Location = new Uri(Redirect ? "http://other.test/eSCL/ScanJobs/1" : "/eSCL/ScanJobs/1", UriKind.RelativeOrAbsolute),
+                    },
+                };
             }
-            if (request.Method == HttpMethod.Delete) { Deletes++; return new(HttpStatusCode.OK); }
+            if (request.Method == HttpMethod.Delete)
+            {
+                Deletes++;
+                return new(HttpStatusCode.OK);
+            }
             Assert.EndsWith("/NextDocument", path);
-            if (Reads++ >= sides) return new(HttpStatusCode.NotFound);
-            using var image = new SKBitmap(240,320);
+            if (Reads++ >= sides)
+                return new(HttpStatusCode.NotFound);
+            using var image = new SKBitmap(240, 320);
             image.Erase(SKColors.White);
             using var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 90);
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(jpeg.ToArray()) };
@@ -59,17 +84,21 @@ public sealed class NetworkScannerTests
     public async Task CheckOfficeScannerWhenConfigured()
     {
         var host = Environment.GetEnvironmentVariable("CONTRACK_TEST_ESCL")!;
-        var settings = new Dictionary<string,string?>
+        var settings = new Dictionary<string, string?>
         {
-            ["NetworkScanners:Enabled"] = "true", ["NetworkScanners:Discover"] = "true",
-            ["NetworkScanners:WindowsBridge"] = Environment.GetEnvironmentVariable("CONTRACK_TEST_BRIDGE")
+            ["NetworkScanners:Enabled"] = "true",
+            ["NetworkScanners:Discover"] = "true",
+            ["NetworkScanners:WindowsBridge"] = Environment.GetEnvironmentVariable("CONTRACK_TEST_BRIDGE"),
         };
         async Task<JsonElement> Call(ScannerRequest request)
         {
             var cfg = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             var result = await NetworkScanners.Handle(request, new DefaultHttpContext(), cfg, timeout.Token);
-            return JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            return JsonSerializer.SerializeToElement(
+                ((IValueHttpResult)result).Value,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            );
         }
         var list = await Call(Request with { Action = "list" });
         var target = list.GetProperty("devices").EnumerateArray().FirstOrDefault(d => d.GetProperty("name").GetString()!.Contains(host));
@@ -80,7 +109,11 @@ public sealed class NetworkScannerTests
             target = list.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("name").GetString()!.Contains(host));
         }
         var isWindows = target.GetProperty("id").GetString()!.StartsWith("server:", StringComparison.Ordinal);
-        Console.WriteLine(isWindows ? "Found via Windows" : settings.Count == 3 ? "Found by mDNS" : "Found by configured IP");
+        Console.WriteLine(
+            isWindows ? "Found via Windows"
+            : settings.Count == 3 ? "Found by mDNS"
+            : "Found by configured IP"
+        );
         var status = await Call(Request with { Action = "check", Id = target.GetProperty("id").GetString() });
         Assert.False(status.TryGetProperty("error", out var error), error.ToString());
         Assert.True(status.TryGetProperty("feederReady", out var ready));
@@ -97,13 +130,13 @@ public sealed class NetworkScannerTests
         using var client = new HttpClient(handler);
         int received = 0;
         var result = JsonSerializer.SerializeToElement(await new EsclScanner(client, Root).Run(Request, default, page =>
-        {
-            var data = JsonSerializer.SerializeToElement(page).GetProperty("page");
-            Assert.True(data.GetProperty("blank").GetBoolean());
-            Assert.NotEmpty(data.GetProperty("cleaned").GetBytesFromBase64());
-            received++;
-            return Task.CompletedTask;
-        }));
+            {
+                var data = JsonSerializer.SerializeToElement(page).GetProperty("page");
+                Assert.True(data.GetProperty("blank").GetBoolean());
+                Assert.NotEmpty(data.GetProperty("cleaned").GetBytesFromBase64());
+                received++;
+                return Task.CompletedTask;
+            }));
         Assert.Equal(count, received);
         Assert.True(result.GetProperty("done").GetBoolean());
         Assert.Equal(warning, result.GetProperty("warning").ValueKind == JsonValueKind.String);
@@ -139,8 +172,7 @@ public sealed class NetworkScannerTests
         using var handler = new Printer(4);
         using var client = new HttpClient(handler);
         using var cancel = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new EsclScanner(client, Root).Run(Request, cancel.Token, _ =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new EsclScanner(client, Root).Run(Request, cancel.Token, _ =>
             {
                 cancel.Cancel();
                 return Task.FromCanceled(cancel.Token);

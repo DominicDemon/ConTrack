@@ -39,10 +39,12 @@ public partial class Customer
 
     /// <summary>The sale who looks after this customer (016-customer-owner.sql); null until someone is given them.</summary>
     public long? CustomerOwnerEmployeeId { get; set; }
+
     /// <summary>PERSON, BUSINESS or GROUP (tổng công ty); the account itself is the contact person.</summary>
     public string? CustomerPartyType { get; set; }
     public string? CustomerGroupName { get; set; }
     public string? CustomerContactTitle { get; set; }
+
     /// <summary>A person customer's Bên A (who the contract names); null = the account itself. The account is the contact person.</summary>
     public string? CustomerHolderName { get; set; }
     public string? CustomerHolderPhone { get; set; }

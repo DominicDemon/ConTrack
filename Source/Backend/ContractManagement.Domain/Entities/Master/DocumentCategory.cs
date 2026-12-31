@@ -17,9 +17,11 @@ public partial class DocumentCategory
     public bool ItemPrices { get; set; }
     public bool AmountRequired { get; set; }
     public bool Milestones { get; set; }
+
     /// <summary>null: a payment schedule is needed only once the document has items.</summary>
     public bool? MilestonesRequired { get; set; }
     public bool ParentMilestone { get; set; }
+
     /// <summary>Short code in the company contract number, e.g. KD in DTC-KD-20261209-1 (026-document-number-code.sql).</summary>
     public string? NumberCode { get; set; }
     public DateTime CreatedDate { get; set; }

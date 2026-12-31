@@ -59,7 +59,11 @@ export async function scannerPagesToPdf(scans: { image: Blob; turns: number }[],
     const { width, height } = bitmap;
     bitmap.close();
     let page: PageImage = { width, height, jpeg: new Uint8Array(await image.arrayBuffer()) };
-    for (let side = Math.min(3508, Math.max(width, height)); tooHeavy && page.jpeg.length > share && side > 1000; side *= 0.85)
+    for (
+      let side = Math.min(3508, Math.max(width, height));
+      tooHeavy && page.jpeg.length > share && side > 1000;
+      side *= 0.85
+    )
       page = await toPageImage(image, side, 0.75);
     pages.push({ ...page, turns });
   }
@@ -91,7 +95,8 @@ const assemblePdf = (pages: PageImage[], fileName: string): File => {
   pages.forEach((page, index) => {
     const id = pageId(index);
     const scale = PAGE_LONG_SIDE / Math.max(page.width, page.height);
-    const turns = page.turns ?? 0, sideways = turns % 2 === 1;
+    const turns = page.turns ?? 0,
+      sideways = turns % 2 === 1;
     const width = ((sideways ? page.height : page.width) * scale).toFixed(2);
     const height = ((sideways ? page.width : page.height) * scale).toFixed(2);
     object(
@@ -107,8 +112,12 @@ const assemblePdf = (pages: PageImage[], fileName: string): File => {
       page.jpeg,
       encoder.encode("\nendstream"),
     ]);
-    const matrix = [`${width} 0 0 ${height} 0 0`, `0 -${height} ${width} 0 0 ${height}`,
-      `-${width} 0 0 -${height} ${width} ${height}`, `0 ${height} -${width} 0 ${width} 0`][turns];
+    const matrix = [
+      `${width} 0 0 ${height} 0 0`,
+      `0 -${height} ${width} 0 0 ${height}`,
+      `-${width} 0 0 -${height} ${width} ${height}`,
+      `0 ${height} -${width} 0 ${width} 0`,
+    ][turns];
     const drawing = `q ${matrix} cm /Im0 Do Q`;
     object(id + 2, `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
   });

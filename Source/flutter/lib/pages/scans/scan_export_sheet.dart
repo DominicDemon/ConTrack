@@ -19,7 +19,12 @@ class _ExportSheet extends StatefulWidget {
   State<_ExportSheet> createState() => _ExportSheetState();
 }
 
-typedef _ExportChoice = ({_Export action, _Quality quality, bool ocr, int reviewAt});
+typedef _ExportChoice = ({
+  _Export action,
+  _Quality quality,
+  bool ocr,
+  int reviewAt,
+});
 
 class _ExportSheetState extends State<_ExportSheet> {
   late ScanPageSize size = widget.size;
@@ -28,7 +33,12 @@ class _ExportSheetState extends State<_ExportSheet> {
   Color get ink => Theme.of(context).colorScheme.primary;
 
   void choose(_Export action, {int reviewAt = 0}) {
-    Navigator.pop<_ExportChoice>(context, (action: action, quality: quality, ocr: ocr, reviewAt: reviewAt));
+    Navigator.pop<_ExportChoice>(context, (
+      action: action,
+      quality: quality,
+      ocr: ocr,
+      reviewAt: reviewAt,
+    ));
   }
 
   Widget _notices() {
@@ -60,10 +70,16 @@ class _ExportSheetState extends State<_ExportSheet> {
                 padding: const EdgeInsets.only(right: 8),
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: dark ? Colors.amberAccent : const Color(0xff8a4b00),
-                    backgroundColor: dark ? const Color(0xff412d19) : const Color(0xffffefd9),
+                    foregroundColor: dark
+                        ? Colors.amberAccent
+                        : const Color(0xff8a4b00),
+                    backgroundColor: dark
+                        ? const Color(0xff412d19)
+                        : const Color(0xffffefd9),
                     minimumSize: const Size(0, 44),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   onPressed: () => choose(_Export.review, reviewAt: entry.key),
                   icon: const Icon(Icons.visibility_outlined, size: 18),
@@ -71,7 +87,10 @@ class _ExportSheetState extends State<_ExportSheet> {
                     children: [
                       Text(
                         'Trang ${entry.key + 1} · ${entry.value}',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(width: 6),
                       const Icon(Icons.chevron_right, size: 18),
@@ -96,7 +115,10 @@ class _ExportSheetState extends State<_ExportSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        Text(
+          title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 7),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -116,23 +138,32 @@ class _ExportSheetState extends State<_ExportSheet> {
                       button: true,
                       child: Material(
                         borderRadius: BorderRadius.circular(11),
-                        color: current == item ? scheme.primary : Colors.transparent,
+                        color: current == item
+                            ? scheme.primary
+                            : Colors.transparent,
                         child: InkWell(
                           borderRadius: BorderRadius.circular(11),
                           onTap: () => select(item),
                           child: Container(
                             alignment: Alignment.center,
                             constraints: const BoxConstraints(minHeight: 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 label(item),
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: current == item ? scheme.onPrimary : scheme.onSurface,
+                                  color: current == item
+                                      ? scheme.onPrimary
+                                      : scheme.onSurface,
                                   fontSize: 14,
-                                  fontWeight: current == item ? FontWeight.w700 : FontWeight.w500,
+                                  fontWeight: current == item
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
                                 ),
                               ),
                             ),
@@ -184,7 +215,10 @@ class _ExportSheetState extends State<_ExportSheet> {
             Row(
               children: [
                 const Expanded(
-                  child: Text('Xuất PDF', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                  child: Text(
+                    'Xuất PDF',
+                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+                  ),
                 ),
                 IconButton(
                   tooltip: 'Đóng',
@@ -219,8 +253,15 @@ class _ExportSheetState extends State<_ExportSheet> {
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: thumb == null
-                                ? const Icon(Icons.picture_as_pdf_outlined, color: Colors.black54)
-                                : Image.memory(thumb, cacheWidth: 140, fit: BoxFit.contain),
+                                ? const Icon(
+                                    Icons.picture_as_pdf_outlined,
+                                    color: Colors.black54,
+                                  )
+                                : Image.memory(
+                                    thumb,
+                                    cacheWidth: 140,
+                                    fit: BoxFit.contain,
+                                  ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -231,10 +272,16 @@ class _ExportSheetState extends State<_ExportSheet> {
                                   widget.name(),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 const SizedBox(height: 3),
-                                Text('PDF  ·  ${widget.pages.length} trang', style: caption),
+                                Text(
+                                  'PDF  ·  ${widget.pages.length} trang',
+                                  style: caption,
+                                ),
                               ],
                             ),
                           ),
@@ -266,7 +313,9 @@ class _ExportSheetState extends State<_ExportSheet> {
             const SizedBox(height: 6),
             Text(quality.hint, style: caption),
             const SizedBox(height: 16),
-            _options('Khổ trang', ScanPageSize.values, (s) => s.label, size, (s) {
+            _options('Khổ trang', ScanPageSize.values, (s) => s.label, size, (
+              s,
+            ) {
               if (s == size) return;
               setState(() => size = s);
               widget.onSize(s);
@@ -282,7 +331,10 @@ class _ExportSheetState extends State<_ExportSheet> {
                 'PDF có thể tìm kiếm',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
-              subtitle: Text('Bật để gửi ảnh đến ConTrack nhận diện chữ (OCR).', style: caption),
+              subtitle: Text(
+                'Bật để gửi ảnh đến ConTrack nhận diện chữ (OCR).',
+                style: caption,
+              ),
               value: ocr,
               onChanged: (value) => setState(() => ocr = value),
             ),
@@ -310,7 +362,13 @@ class _ExportSheetState extends State<_ExportSheet> {
                           children: [
                             Icon(icon, size: 20),
                             const SizedBox(width: 7),
-                            Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                            Text(
+                              label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
                           ],
                         ),
                       ),

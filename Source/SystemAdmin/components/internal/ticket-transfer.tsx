@@ -4,7 +4,14 @@ import { useState } from "react";
 import { ArrowRightLeft, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
@@ -13,7 +20,15 @@ import { ticketApi, type TicketDto, type TicketTransferTargetDto } from "@/servi
 import { MAX_NOTE_LENGTH } from "../../../Shared/note-limits";
 
 /** The department head passes on a ticket the customer sent to the wrong department. */
-export default function TicketTransfer({ ticket, staysVisible, onTransferred }: { ticket: TicketDto; /** Ban Giám Đốc still sees it afterwards. */ staysVisible?: boolean; onTransferred: () => void }) {
+export default function TicketTransfer({
+  ticket,
+  staysVisible,
+  onTransferred,
+}: {
+  ticket: TicketDto;
+  /** Ban Giám Đốc still sees it afterwards. */ staysVisible?: boolean;
+  onTransferred: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [targets, setTargets] = useState<TicketTransferTargetDto[] | null>(null);
   const [departmentId, setDepartmentId] = useState("");
@@ -42,7 +57,9 @@ export default function TicketTransfer({ ticket, staysVisible, onTransferred }: 
     setBusy(true);
     try {
       await ticketApi.transfer(ticket.ticketSupportId, { departmentId: target.departmentId, reason: reason.trim() });
-      toast.success(`Đã chuyển sang ${target.departmentName}. Trưởng phòng ${target.headName} và khách hàng đã được thông báo.`);
+      toast.success(
+        `Đã chuyển sang ${target.departmentName}. Trưởng phòng ${target.headName} và khách hàng đã được thông báo.`,
+      );
       setOpen(false);
       onTransferred();
     } catch (err) {
@@ -67,12 +84,18 @@ export default function TicketTransfer({ ticket, staysVisible, onTransferred }: 
         </Button>
       </div>
 
-      <Dialog open={open} onOpenChange={(v) => { if (!busy) setOpen(v); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => {
+          if (!busy) setOpen(v);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Chuyển phòng ban</DialogTitle>
             <DialogDescription>
-              Yêu cầu {ticket.ticketCode} đang ở {ticket.department}. Sau khi chuyển, {staysVisible ? "phòng này" : "phòng bạn"} không còn xem được yêu cầu này.
+              Yêu cầu {ticket.ticketCode} đang ở {ticket.department}. Sau khi chuyển,{" "}
+              {staysVisible ? "phòng này" : "phòng bạn"} không còn xem được yêu cầu này.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -93,12 +116,21 @@ export default function TicketTransfer({ ticket, staysVisible, onTransferred }: 
             </div>
             <div className="space-y-2">
               <Label htmlFor="transfer-reason">Lý do chuyển * (khách hàng sẽ đọc được)</Label>
-              <Textarea id="transfer-reason" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={MAX_NOTE_LENGTH}
-                placeholder="Lý do chuyển yêu cầu" className="min-h-24" />
+              <Textarea
+                id="transfer-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                disabled={busy}
+                maxLength={MAX_NOTE_LENGTH}
+                placeholder="Lý do chuyển yêu cầu"
+                className="min-h-24"
+              />
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Hủy</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
+              Hủy
+            </Button>
             <Button type="button" disabled={busy || !target || reason.trim().length < 5} onClick={() => void submit()}>
               {busy && <Loader2 className="size-4 animate-spin" />}
               {busy ? "Đang chuyển…" : "Chuyển yêu cầu"}

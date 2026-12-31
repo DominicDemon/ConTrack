@@ -6,7 +6,14 @@ import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/int
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 
-const BY_EXTENSION: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+const BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
 /** Types a browser tab shows by itself: a scanned PDF or a photo of the paper. */
 const VIEWABLE = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
 
@@ -25,8 +32,10 @@ export function useScanFile({ load, fileName, contentType }: ScanFileSource) {
   const [opening, setOpening] = useState(false);
   // The opened file is kept for this page, so viewing after a download needs neither the key nor the server again.
   const opened = useRef<Blob | null>(null);
-  const type = (contentType && contentType !== "application/octet-stream" ? contentType : null)
-    ?? BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
+  const type =
+    (contentType && contentType !== "application/octet-stream" ? contentType : null) ??
+    BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() ?? ""] ??
+    "application/octet-stream";
   const viewable = VIEWABLE.test(type);
 
   const open = async (download: boolean) => {
@@ -38,12 +47,14 @@ export function useScanFile({ load, fileName, contentType }: ScanFileSource) {
         if (!opened.current) await ensureKey();
         preview = window.open("about:blank", "_blank");
       }
-      const blob = opened.current ?? await withFileKey(load, {
-        beforeAsk: () => preview?.close(),
-        afterAsk: () => {
-          if (viewable && !download) preview = window.open("about:blank", "_blank");
-        },
-      });
+      const blob =
+        opened.current ??
+        (await withFileKey(load, {
+          beforeAsk: () => preview?.close(),
+          afterAsk: () => {
+            if (viewable && !download) preview = window.open("about:blank", "_blank");
+          },
+        }));
       opened.current = blob;
       const url = URL.createObjectURL(new Blob([blob], { type }));
       if (preview) {
@@ -58,7 +69,8 @@ export function useScanFile({ load, fileName, contentType }: ScanFileSource) {
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (openError) {
       preview?.close();
-      if (!(openError instanceof FileKeyCancelled)) toast.error(await blobErrorMessage(openError, "Không mở được tệp."));
+      if (!(openError instanceof FileKeyCancelled))
+        toast.error(await blobErrorMessage(openError, "Không mở được tệp."));
     } finally {
       setOpening(false);
     }

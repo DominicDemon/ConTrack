@@ -10,8 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace ContractManagement.Infrastructure.Persistence.Master.Scans;
 
 /// <summary>Reads the keywords of uploaded scans in the background, one job at a time.</summary>
-public sealed class ScanKeywordJobWorker(IServiceScopeFactory scopes, ILogger<ScanKeywordJobWorker> logger)
-    : BackgroundService
+public sealed class ScanKeywordJobWorker(IServiceScopeFactory scopes, ILogger<ScanKeywordJobWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan IdleDelay = TimeSpan.FromSeconds(2);
 
@@ -71,7 +70,8 @@ public sealed class ScanKeywordJobWorker(IServiceScopeFactory scopes, ILogger<Sc
                 {
                     tablesMissing = true;
                     logger.LogWarning(
-                        "The database has no OCR_JOB table, so scans are not read. Run Artifacts/Database/Master/006-009 to use the scan features");
+                        "The database has no OCR_JOB table, so scans are not read. Run Artifacts/Database/Master/006-009 to use the scan features"
+                    );
                 }
 
                 delay = MissingTablesDelay;

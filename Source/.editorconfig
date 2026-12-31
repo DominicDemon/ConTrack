@@ -1,0 +1,23 @@
+# Quy tắc định dạng chung cho cả nhóm. IDE tự đọc file này; Prettier và CSharpier cũng lấy độ rộng dòng, thụt lề ở đây.
+# Cách chạy lệnh định dạng: xem DINH-DANG-CODE.md
+root = true
+
+[*]
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{ts,tsx,js,mjs,css}]
+max_line_length = 120
+
+[*.cs]
+indent_size = 4
+max_line_length = 140
+
+[*.dart]
+max_line_length = 80
+
+[*.{md,sql}]
+trim_trailing_whitespace = false
+insert_final_newline = false

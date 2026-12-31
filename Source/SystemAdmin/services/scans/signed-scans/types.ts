@@ -15,14 +15,7 @@ export type ScanKeywordSource = "Ocr" | "Manual";
 export type ScanKeywordJobStatus = "Pending" | "Processing" | "Done" | "Failed";
 
 export type ContractStatusKey =
-  | "Draft"
-  | "Negotiating"
-  | "PendingApproval"
-  | "PendingSignature"
-  | "Signed"
-  | "Completed"
-  | "Cancelled"
-  | "Failed";
+  "Draft" | "Negotiating" | "PendingApproval" | "PendingSignature" | "Signed" | "Completed" | "Cancelled" | "Failed";
 
 export type SignedEvidenceStatus = "PendingReview" | "Accepted" | "Rejected" | "Superseded";
 
@@ -151,12 +144,7 @@ export interface SignedEvidence {
 }
 
 export type SignedEvidenceEventKind =
-  | "Uploaded"
-  | "Accepted"
-  | "Rejected"
-  | "Superseded"
-  | "KeywordAdded"
-  | "KeywordRemoved";
+  "Uploaded" | "Accepted" | "Rejected" | "Superseded" | "KeywordAdded" | "KeywordRemoved";
 
 export interface SignedEvidenceEvent {
   at: string;

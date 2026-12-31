@@ -34,7 +34,10 @@ public class WordSectionTests
     [Fact]
     public void TextBeforeFirstHeadingIsTheOpening()
     {
-        var terms = InternalWordTemplates.Sections([new WordBlock("0", "Nội dung", "Căn cứ Bộ luật Dân sự"), new("1", "Nội dung", "Điều 1. Phạm vi", Heading: true)]);
+        var terms = InternalWordTemplates.Sections([
+            new WordBlock("0", "Nội dung", "Căn cứ Bộ luật Dân sự"),
+            new("1", "Nội dung", "Điều 1. Phạm vi", Heading: true),
+        ]);
         Assert.Equal(["Phần mở đầu", "Điều 1. Phạm vi"], terms.Select(t => t.Title));
     }
 }

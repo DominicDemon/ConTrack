@@ -4,7 +4,14 @@ import { useState } from "react";
 import { Check, Loader2, Pencil, Plus, Settings2, Tag, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,14 +38,46 @@ const MAX_NAME = 60;
 
 /** Background, text and border of each colour, readable in light and dark themes. */
 const COLOR_CLASSES: Record<ScanLabelColor, { chip: string; dot: string; name: string }> = {
-  slate: { chip: "border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100", dot: "bg-slate-500", name: "Xám" },
-  blue: { chip: "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-200", dot: "bg-blue-500", name: "Xanh dương" },
-  green: { chip: "border-green-300 bg-green-50 text-green-800 dark:border-green-700 dark:bg-green-950 dark:text-green-200", dot: "bg-green-500", name: "Xanh lá" },
-  amber: { chip: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200", dot: "bg-amber-500", name: "Vàng" },
-  red: { chip: "border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-200", dot: "bg-red-500", name: "Đỏ" },
-  violet: { chip: "border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-200", dot: "bg-violet-500", name: "Tím" },
-  teal: { chip: "border-teal-300 bg-teal-50 text-teal-800 dark:border-teal-700 dark:bg-teal-950 dark:text-teal-200", dot: "bg-teal-500", name: "Xanh ngọc" },
-  pink: { chip: "border-pink-300 bg-pink-50 text-pink-800 dark:border-pink-700 dark:bg-pink-950 dark:text-pink-200", dot: "bg-pink-500", name: "Hồng" },
+  slate: {
+    chip: "border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100",
+    dot: "bg-slate-500",
+    name: "Xám",
+  },
+  blue: {
+    chip: "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-200",
+    dot: "bg-blue-500",
+    name: "Xanh dương",
+  },
+  green: {
+    chip: "border-green-300 bg-green-50 text-green-800 dark:border-green-700 dark:bg-green-950 dark:text-green-200",
+    dot: "bg-green-500",
+    name: "Xanh lá",
+  },
+  amber: {
+    chip: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200",
+    dot: "bg-amber-500",
+    name: "Vàng",
+  },
+  red: {
+    chip: "border-red-300 bg-red-50 text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-200",
+    dot: "bg-red-500",
+    name: "Đỏ",
+  },
+  violet: {
+    chip: "border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-200",
+    dot: "bg-violet-500",
+    name: "Tím",
+  },
+  teal: {
+    chip: "border-teal-300 bg-teal-50 text-teal-800 dark:border-teal-700 dark:bg-teal-950 dark:text-teal-200",
+    dot: "bg-teal-500",
+    name: "Xanh ngọc",
+  },
+  pink: {
+    chip: "border-pink-300 bg-pink-50 text-pink-800 dark:border-pink-700 dark:bg-pink-950 dark:text-pink-200",
+    dot: "bg-pink-500",
+    name: "Hồng",
+  },
 };
 
 export function LabelChip({ label, onClick }: { label: ScanLabelTag; onClick?: () => void }) {
@@ -134,7 +173,16 @@ function NewLabelForm({ onCreated }: { onCreated: (label: ScanLabel) => void }) 
 }
 
 /** Ticks the labels of one scan; new labels can be made on the spot. */
-export function JobLabelsDialog({ jobId, fileName, current, labels, open, onOpenChange, onSaved, onLabelsChanged }: {
+export function JobLabelsDialog({
+  jobId,
+  fileName,
+  current,
+  labels,
+  open,
+  onOpenChange,
+  onSaved,
+  onLabelsChanged,
+}: {
   jobId: string;
   fileName: string;
   current: ScanLabelTag[];
@@ -191,8 +239,15 @@ export function JobLabelsDialog({ jobId, fileName, current, labels, open, onOpen
               const id = `label-${jobId}-${label.labelId}`;
               return (
                 <li key={label.labelId}>
-                  <label htmlFor={id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted">
-                    <Checkbox id={id} checked={chosen.has(label.labelId)} onCheckedChange={(on) => toggle(label.labelId, on === true)} />
+                  <label
+                    htmlFor={id}
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={chosen.has(label.labelId)}
+                      onCheckedChange={(on) => toggle(label.labelId, on === true)}
+                    />
                     <LabelChip label={label} />
                     <span className="ml-auto text-xs text-muted-foreground tabular-nums">{label.fileCount}</span>
                   </label>
@@ -248,11 +303,22 @@ function ManagedLabel({ label, onChanged }: { label: ScanLabel; onChanged: () =>
     return (
       <li className="space-y-2 rounded-md border p-2">
         <div className="flex gap-2">
-          <Input value={name} maxLength={MAX_NAME} aria-label="Tên nhãn" onChange={(event) => setName(event.target.value)} />
+          <Input
+            value={name}
+            maxLength={MAX_NAME}
+            aria-label="Tên nhãn"
+            onChange={(event) => setName(event.target.value)}
+          />
           <Button
             size="sm"
             disabled={busy || !name.trim()}
-            onClick={() => void run(() => scannedContractsApi.updateLabel(label.labelId, name.trim(), color), "Đã sửa nhãn.", "Không sửa được nhãn.")}
+            onClick={() =>
+              void run(
+                () => scannedContractsApi.updateLabel(label.labelId, name.trim(), color),
+                "Đã sửa nhãn.",
+                "Không sửa được nhãn.",
+              )
+            }
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
             Lưu
@@ -277,7 +343,13 @@ function ManagedLabel({ label, onChanged }: { label: ScanLabel; onChanged: () =>
               size="sm"
               variant="destructive"
               disabled={busy}
-              onClick={() => void run(() => scannedContractsApi.deleteLabel(label.labelId), `Đã xóa nhãn ${label.name}.`, "Không xóa được nhãn.")}
+              onClick={() =>
+                void run(
+                  () => scannedContractsApi.deleteLabel(label.labelId),
+                  `Đã xóa nhãn ${label.name}.`,
+                  "Không xóa được nhãn.",
+                )
+              }
             >
               {busy && <Loader2 className="size-4 animate-spin" />}
               Xóa nhãn
@@ -308,7 +380,12 @@ function ManagedLabel({ label, onChanged }: { label: ScanLabel; onChanged: () =>
 }
 
 /** Rename, recolour and delete labels: checkers only, since it changes every scan carrying them. */
-export function ManageLabelsDialog({ labels, open, onOpenChange, onChanged }: {
+export function ManageLabelsDialog({
+  labels,
+  open,
+  onOpenChange,
+  onChanged,
+}: {
   labels: ScanLabel[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -320,7 +397,8 @@ export function ManageLabelsDialog({ labels, open, onOpenChange, onChanged }: {
         <DialogHeader>
           <DialogTitle>Quản lý nhãn</DialogTitle>
           <DialogDescription>
-            Sửa tên hoặc màu sẽ đổi trên mọi bản scan mang nhãn đó. Xóa nhãn chỉ gỡ nhãn khỏi các bản scan, bản scan vẫn còn.
+            Sửa tên hoặc màu sẽ đổi trên mọi bản scan mang nhãn đó. Xóa nhãn chỉ gỡ nhãn khỏi các bản scan, bản scan vẫn
+            còn.
           </DialogDescription>
         </DialogHeader>
         {labels.length === 0 ? (
@@ -339,7 +417,12 @@ export function ManageLabelsDialog({ labels, open, onOpenChange, onChanged }: {
 }
 
 /** "Nhãn: …" next to the other filters; the manage entry is for checkers. */
-export function LabelFilter({ labels, value, onChange, onManage }: {
+export function LabelFilter({
+  labels,
+  value,
+  onChange,
+  onManage,
+}: {
   labels: ScanLabel[];
   value: string | null;
   onChange: (labelId: string | null) => void;
@@ -360,7 +443,10 @@ export function LabelFilter({ labels, value, onChange, onManage }: {
           <DropdownMenuRadioItem value="">Mọi nhãn</DropdownMenuRadioItem>
           {labels.map((label) => (
             <DropdownMenuRadioItem key={label.labelId} value={label.labelId}>
-              <span className={cn("size-2.5 shrink-0 rounded-full", COLOR_CLASSES[label.color].dot)} aria-hidden="true" />
+              <span
+                className={cn("size-2.5 shrink-0 rounded-full", COLOR_CLASSES[label.color].dot)}
+                aria-hidden="true"
+              />
               <span className="truncate">{label.name}</span>
               <span className="ml-auto text-xs text-muted-foreground tabular-nums">{label.fileCount}</span>
             </DropdownMenuRadioItem>

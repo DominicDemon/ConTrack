@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const branding = JSON.parse(readFileSync(new URL("../Shared/application-branding.json", import.meta.url), "utf8"));
-if (typeof branding.name !== "string" || !branding.name.trim() || branding.name !== branding.name.trim() || /[\r\n]/.test(branding.name)) {
+if (
+  typeof branding.name !== "string" ||
+  !branding.name.trim() ||
+  branding.name !== branding.name.trim() ||
+  /[\r\n]/.test(branding.name)
+) {
   throw new Error("Shared application name must be nonblank, trimmed and single-line.");
 }
 
@@ -40,17 +45,20 @@ const nextConfig = {
   async headers() {
     return [
       // Other sites may not frame these screens, guess file types, or see our addresses (review links carry a token).
-      { source: "/:path*", headers: [
-        { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'self' blob:" },
-        { key: "X-Frame-Options", value: "SAMEORIGIN" },
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "Referrer-Policy", value: "same-origin" },
-      ] },
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'self' blob:" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
     ];
   },
   images: {
     unoptimized: true,
   },
-}
+};
 
-export default nextConfig
+export default nextConfig;

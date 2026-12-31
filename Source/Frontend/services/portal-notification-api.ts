@@ -34,9 +34,6 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 export const customerNotificationApi = {
   list: (status: "all" | "unread" | "read" = "all", limit = 20) =>
     call<CustomerNotificationResponse>(`/notifications?status=${status}&limit=${limit}`),
-  markRead: (id: number) =>
-    call<void>(`/notifications/${id}/read`, "PATCH"),
-  markAllRead: () =>
-    call<{ changed: number }>("/notifications/mark-all-read", "POST"),
+  markRead: (id: number) => call<void>(`/notifications/${id}/read`, "PATCH"),
+  markAllRead: () => call<{ changed: number }>("/notifications/mark-all-read", "POST"),
 };
-

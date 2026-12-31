@@ -11,7 +11,11 @@ const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 export const isEmail = (value: string) => EMAIL.test(value);
 
 /** Pasted or typed text split into addresses: commas, semicolons, spaces and new lines all separate. */
-const split = (text: string) => text.split(/[\s,;]+/).map((part) => part.trim()).filter(Boolean);
+const split = (text: string) =>
+  text
+    .split(/[\s,;]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 
 /**
  * Several email addresses in one box: each address becomes a chip once Enter, a comma, a semicolon or a space is

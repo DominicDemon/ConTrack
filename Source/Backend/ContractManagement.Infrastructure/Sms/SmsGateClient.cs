@@ -33,9 +33,14 @@ public sealed class SmsGateClient(HttpClient http, IOptions<SmsGateOptions> opti
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl.TrimEnd('/')}/3rdparty/v1/messages");
         var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{config.Username}:{config.Password}"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
-        request.Content = JsonContent.Create(new SmsGateMessage(
-            new SmsGateTextMessage(content), [ToInternationalPhone(phoneNumber)],
-            string.IsNullOrWhiteSpace(config.DeviceId) ? null : config.DeviceId, config.SimNumber));
+        request.Content = JsonContent.Create(
+            new SmsGateMessage(
+                new SmsGateTextMessage(content),
+                [ToInternationalPhone(phoneNumber)],
+                string.IsNullOrWhiteSpace(config.DeviceId) ? null : config.DeviceId,
+                config.SimNumber
+            )
+        );
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
         {
@@ -48,17 +53,22 @@ public sealed class SmsGateClient(HttpClient http, IOptions<SmsGateOptions> opti
     private static string ToInternationalPhone(string phone)
     {
         var trimmed = phone.Trim();
-        if (trimmed.StartsWith('+')) return "+" + new string(trimmed[1..].Where(char.IsAsciiDigit).ToArray());
+        if (trimmed.StartsWith('+'))
+            return "+" + new string(trimmed[1..].Where(char.IsAsciiDigit).ToArray());
         var digits = new string(trimmed.Where(char.IsAsciiDigit).ToArray());
-        if (digits.StartsWith("00", StringComparison.Ordinal)) return "+" + digits[2..];
-        if (digits.StartsWith('0')) return "+84" + digits[1..];
+        if (digits.StartsWith("00", StringComparison.Ordinal))
+            return "+" + digits[2..];
+        if (digits.StartsWith('0'))
+            return "+84" + digits[1..];
         return "+" + digits;
     }
 
     private sealed record SmsGateTextMessage([property: JsonPropertyName("text")] string Text);
+
     private sealed record SmsGateMessage(
         [property: JsonPropertyName("textMessage")] SmsGateTextMessage TextMessage,
         [property: JsonPropertyName("phoneNumbers")] string[] PhoneNumbers,
         [property: JsonPropertyName("deviceId")] string? DeviceId,
-        [property: JsonPropertyName("simNumber")] int SimNumber);
+        [property: JsonPropertyName("simNumber")] int SimNumber
+    );
 }

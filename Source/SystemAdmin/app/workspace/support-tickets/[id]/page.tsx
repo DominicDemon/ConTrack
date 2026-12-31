@@ -3,20 +3,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onNotificationRefresh } from "../../../../../Shared/notification-navigation";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Headset, Loader2, Lock, Send, Trash2, UserPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  Headset,
+  Loader2,
+  Lock,
+  Send,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/signed-scans/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TicketHeader, TicketInfo } from "@/components/internal/ticket-info";
 import { DeleteTicketDialog, TicketNextStep, ticketTime } from "@/components/internal/customer-ticket";
@@ -64,21 +68,15 @@ export default function AdminSupportTicketDetailPage() {
 
   const [deleting, setDeleting] = useState(false);
 
-  const [departmentStaff, setDepartmentStaff] = useState<DepartmentStaffDto[]>(
-    [],
-  );
+  const [departmentStaff, setDepartmentStaff] = useState<DepartmentStaffDto[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
   const [selectedStaffIds, setSelectedStaffIds] = useState<number[]>([]);
-  const [selectedPriority, setSelectedPriority] = useState<TicketPriority>(
-    TicketPriority.Medium,
-  );
+  const [selectedPriority, setSelectedPriority] = useState<TicketPriority>(TicketPriority.Medium);
   const [assignNote, setAssignNote] = useState("");
   const [assigning, setAssigning] = useState(false);
 
   const [staffResolution, setStaffResolution] = useState("");
-  const [staffReportType, setStaffReportType] = useState<
-    "COMPLETED" | "UNRESOLVED"
-  >("COMPLETED");
+  const [staffReportType, setStaffReportType] = useState<"COMPLETED" | "UNRESOLVED">("COMPLETED");
   const [staffCompleting, setStaffCompleting] = useState(false);
 
   const [headResolution, setHeadResolution] = useState("");
@@ -110,17 +108,13 @@ export default function AdminSupportTicketDetailPage() {
       }
     };
     window.addEventListener("support-ticket-select-tab", onSelectTab);
-    return () =>
-      window.removeEventListener("support-ticket-select-tab", onSelectTab);
+    return () => window.removeEventListener("support-ticket-select-tab", onSelectTab);
   }, []);
 
   // Sync URL ?tab=... parameter
   useEffect(() => {
     const tabParam = searchParams?.get("tab") as AdminTabType | null;
-    if (
-      tabParam &&
-      ["assign", "resolve", "history"].includes(tabParam)
-    ) {
+    if (tabParam && ["assign", "resolve", "history"].includes(tabParam)) {
       setActiveTab(tabParam);
     }
   }, [searchParams]);
@@ -159,10 +153,7 @@ export default function AdminSupportTicketDetailPage() {
         if (data) {
           setTicket(data);
           if (!silent) {
-            if (
-              data.assignedEmployeeIds &&
-              data.assignedEmployeeIds.length > 0
-            ) {
+            if (data.assignedEmployeeIds && data.assignedEmployeeIds.length > 0) {
               setSelectedStaffIds(data.assignedEmployeeIds);
             } else if (data.assignedEmployeeId) {
               setSelectedStaffIds([data.assignedEmployeeId]);
@@ -174,15 +165,13 @@ export default function AdminSupportTicketDetailPage() {
           if (!initializedResolutionRef.current && data.ticketResolution) {
             initializedResolutionRef.current = true;
             const resolution = data.ticketResolution;
-            setHeadResolution(current => current || resolution);
-            setStaffResolution(current => current || resolution);
+            setHeadResolution((current) => current || resolution);
+            setStaffResolution((current) => current || resolution);
           }
         }
       } catch {
         if (!silent) {
-          toast.error(
-            "Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền xem yêu cầu này",
-          );
+          toast.error("Không tìm thấy yêu cầu hỗ trợ hoặc bạn không có quyền xem yêu cầu này");
           setTicket(null);
         }
       } finally {
@@ -233,19 +222,12 @@ export default function AdminSupportTicketDetailPage() {
   );
 
   const staffOnlyReports = (ticket?.messages ?? []).filter(
-    (m) =>
-      m.ticketMessageType === "STAFF_REPORT" ||
-      m.ticketMessageType === "STAFF_COMPLETION",
+    (m) => m.ticketMessageType === "STAFF_REPORT" || m.ticketMessageType === "STAFF_COMPLETION",
   );
-
 
   const toggleStaffSelection = (empId: number) => {
     if (isTicketResolved) return;
-    setSelectedStaffIds((prev) =>
-      prev.includes(empId)
-        ? prev.filter((id) => id !== empId)
-        : [...prev, empId],
-    );
+    setSelectedStaffIds((prev) => (prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]));
   };
 
   const handleAssignToStaff = async () => {
@@ -269,16 +251,11 @@ export default function AdminSupportTicketDetailPage() {
         priority: selectedPriority,
         note: assignNote.trim(),
       });
-      const chosenMembers = departmentStaff.filter((s) =>
-        selectedStaffIds.includes(s.employeeId),
-      );
-      const isOnlyMe =
-        selectedStaffIds.length === 1 && selectedStaffIds[0] === updated.viewerEmployeeId;
+      const chosenMembers = departmentStaff.filter((s) => selectedStaffIds.includes(s.employeeId));
+      const isOnlyMe = selectedStaffIds.length === 1 && selectedStaffIds[0] === updated.viewerEmployeeId;
 
       if (isOnlyMe) {
-        toast.success(
-          "Bạn đã nhận xử lý yêu cầu này!",
-        );
+        toast.success("Bạn đã nhận xử lý yêu cầu này!");
         setTicket(updated);
         setAssignNote("");
       } else {
@@ -292,11 +269,7 @@ export default function AdminSupportTicketDetailPage() {
       // Assigning is done: the next step is the result.
       openTab("resolve");
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Không thể thực hiện phân công xử lý.",
-      );
+      toast.error(err instanceof Error ? err.message : "Không thể thực hiện phân công xử lý.");
     } finally {
       setAssigning(false);
     }
@@ -327,20 +300,14 @@ export default function AdminSupportTicketDetailPage() {
         reportType: staffReportType,
       });
       if (staffReportType === "UNRESOLVED") {
-        toast.success(
-          "Đã gửi báo cáo đề xuất chuyển người xử lý lên Trưởng phòng!",
-        );
+        toast.success("Đã gửi báo cáo đề xuất chuyển người xử lý lên Trưởng phòng!");
       } else {
         toast.success("Đã gửi báo cáo kết quả xử lý lên Trưởng phòng!");
       }
       setTicket(updated);
       setHeadResolution(staffResolution.trim());
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Lỗi khi gửi báo cáo lên Trưởng phòng.",
-      );
+      toast.error(err instanceof Error ? err.message : "Lỗi khi gửi báo cáo lên Trưởng phòng.");
     } finally {
       setStaffCompleting(false);
     }
@@ -352,9 +319,7 @@ export default function AdminSupportTicketDetailPage() {
       return;
     }
     if (!contentText.trim()) {
-      toast.error(
-        "Vui lòng nhập nội dung kết quả xử lý để gửi cho khách hàng.",
-      );
+      toast.error("Vui lòng nhập nội dung kết quả xử lý để gửi cho khách hàng.");
       return;
     }
     setResolving(true);
@@ -363,16 +328,10 @@ export default function AdminSupportTicketDetailPage() {
         resolution: contentText.trim(),
         closeTicket: true,
       });
-      toast.success(
-        "Đã gửi kết quả xử lý cho khách hàng và đóng yêu cầu!",
-      );
+      toast.success("Đã gửi kết quả xử lý cho khách hàng và đóng yêu cầu!");
       setTicket(updated);
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Lỗi khi gửi kết quả xử lý cho khách hàng.",
-      );
+      toast.error(err instanceof Error ? err.message : "Lỗi khi gửi kết quả xử lý cho khách hàng.");
     } finally {
       setResolving(false);
     }
@@ -382,7 +341,7 @@ export default function AdminSupportTicketDetailPage() {
   const activeAssigneeRecords = (ticket?.assignments ?? []).filter(
     (a) => a.assignmentRole === "ASSIGNEE" && !a.unassignedAt,
   );
-  const requiresTransferReason = activeAssigneeRecords.some(a => !selectedStaffIds.includes(a.employeeId));
+  const requiresTransferReason = activeAssigneeRecords.some((a) => !selectedStaffIds.includes(a.employeeId));
   const pastAssigneeRecords = (ticket?.assignments ?? []).filter(
     (a) => a.assignmentRole === "ASSIGNEE" && Boolean(a.unassignedAt),
   );
@@ -393,9 +352,7 @@ export default function AdminSupportTicketDetailPage() {
     activeAssigneeRecords.some((a) => a.employeeId === viewerEmpId);
 
   const wasPreviouslyAssignedAndHandedOver =
-    isStaff &&
-    !isCurrentlyAssignedStaff &&
-    pastAssigneeRecords.some((a) => a.employeeId === viewerEmpId);
+    isStaff && !isCurrentlyAssignedStaff && pastAssigneeRecords.some((a) => a.employeeId === viewerEmpId);
 
   if (!canAccess) {
     return (
@@ -410,34 +367,49 @@ export default function AdminSupportTicketDetailPage() {
   }
 
   /** Internal messages between the department head and the staff, oldest first. */
-  const reports = (title: string, messages: TicketMessageDto[], reuse = false) => messages.length > 0 && (
-    <div className="space-y-2">
-      <p className="text-sm font-semibold text-foreground">{title}</p>
-      {messages.map((rep) => {
-        const unresolved = rep.ticketMessageType === "STAFF_REPORT";
-        return (
-          <div key={rep.ticketMessageId} className="space-y-2 rounded-lg border p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-foreground">{rep.senderName}</span>
-                {unresolved ? <StatusBadge tone="danger">Chưa xử lý được, cần chuyển người</StatusBadge>
-                  : rep.ticketMessageType === "STAFF_COMPLETION" ? <StatusBadge tone="success">Đã báo cáo kết quả</StatusBadge>
-                  : <StatusBadge tone="info">Phân công</StatusBadge>}
+  const reports = (title: string, messages: TicketMessageDto[], reuse = false) =>
+    messages.length > 0 && (
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-foreground">{title}</p>
+        {messages.map((rep) => {
+          const unresolved = rep.ticketMessageType === "STAFF_REPORT";
+          return (
+            <div key={rep.ticketMessageId} className="space-y-2 rounded-lg border p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-foreground">{rep.senderName}</span>
+                  {unresolved ? (
+                    <StatusBadge tone="danger">Chưa xử lý được, cần chuyển người</StatusBadge>
+                  ) : rep.ticketMessageType === "STAFF_COMPLETION" ? (
+                    <StatusBadge tone="success">Đã báo cáo kết quả</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="info">Phân công</StatusBadge>
+                  )}
+                </div>
+                <span className="text-xs text-muted-foreground">{ticketTime(rep.createdAt)}</span>
               </div>
-              <span className="text-xs text-muted-foreground">{ticketTime(rep.createdAt)}</span>
+              <p className="text-sm leading-relaxed whitespace-pre-line break-words text-foreground">
+                {rep.ticketMessageContent}
+              </p>
+              {reuse && !isTicketResolved && !unresolved && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setHeadResolution(
+                      rep.ticketMessageContent.replace(/^\[BÁO CÁO KẾT QUẢ XỬ LÝ TỪ NHÂN VIÊN\]\s*/i, ""),
+                    )
+                  }
+                >
+                  Dùng nội dung này báo khách hàng
+                </Button>
+              )}
             </div>
-            <p className="text-sm leading-relaxed whitespace-pre-line break-words text-foreground">{rep.ticketMessageContent}</p>
-            {reuse && !isTicketResolved && !unresolved && (
-              <Button type="button" variant="outline" size="sm"
-                onClick={() => setHeadResolution(rep.ticketMessageContent.replace(/^\[BÁO CÁO KẾT QUẢ XỬ LÝ TỪ NHÂN VIÊN\]\s*/i, ""))}>
-                Dùng nội dung này báo khách hàng
-              </Button>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+          );
+        })}
+      </div>
+    );
 
   return (
     <div className={`${s.page} space-y-6`}>
@@ -451,12 +423,18 @@ export default function AdminSupportTicketDetailPage() {
           <p role="alert" className="text-sm text-muted-foreground">
             Không tìm thấy yêu cầu này hoặc yêu cầu không thuộc phạm vi phụ trách của bạn.
           </p>
-          <div className="flex justify-center"><Button variant="outline" onClick={() => router.push(listHref)}>Quay lại danh sách</Button></div>
+          <div className="flex justify-center">
+            <Button variant="outline" onClick={() => router.push(listHref)}>
+              Quay lại danh sách
+            </Button>
+          </div>
         </Card>
       ) : (
         <>
           <TicketHeader ticket={ticket} listHref={listHref}>
-            {activeTab === "history" && <TicketNextStep status={ticket.ticketStatus} staff={isStaff} onOpen={openTab} />}
+            {activeTab === "history" && (
+              <TicketNextStep status={ticket.ticketStatus} staff={isStaff} onOpen={openTab} />
+            )}
             {activeTab === "resolve" && isDepartmentHead && !isTicketResolved && !needsAssignment && (
               <Button type="button" variant="outline" className="gap-1.5" onClick={() => openTab("assign")}>
                 <UserPlus className="size-4" />
@@ -464,7 +442,12 @@ export default function AdminSupportTicketDetailPage() {
               </Button>
             )}
             {activeTab === "resolve" && isDirector && (
-              <Button type="button" variant="outline" className="gap-1.5 text-destructive hover:text-destructive" onClick={() => setDeleting(true)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-1.5 text-destructive hover:text-destructive"
+                onClick={() => setDeleting(true)}
+              >
                 <Trash2 className="size-4" />
                 Xóa yêu cầu
               </Button>
@@ -472,9 +455,15 @@ export default function AdminSupportTicketDetailPage() {
           </TicketHeader>
 
           {isTicketResolved && activeTab !== "history" && (
-            <div role="status" className="flex items-start gap-3 rounded-lg bg-[var(--success-soft)] p-4 text-sm text-foreground">
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-lg bg-[var(--success-soft)] p-4 text-sm text-foreground"
+            >
               <Lock className="mt-0.5 size-4 shrink-0 text-[var(--success-ink)]" />
-              <p>Yêu cầu đã hoàn thành lúc {ticketTime(ticket.ticketResolvedAt || ticket.updatedAt)} và đã đóng. Bạn chỉ xem lại được, không cập nhật thêm.</p>
+              <p>
+                Yêu cầu đã hoàn thành lúc {ticketTime(ticket.ticketResolvedAt || ticket.updatedAt)} và đã đóng. Bạn chỉ
+                xem lại được, không cập nhật thêm.
+              </p>
             </div>
           )}
 
@@ -482,12 +471,21 @@ export default function AdminSupportTicketDetailPage() {
           {activeTab === "assign" && isDepartmentHead && (
             <>
               {staffOnlyReports.length > 0 && (
-                <Card><CardContent className="pt-1">{reports("Báo cáo từ nhân viên phụ trách", staffOnlyReports)}</CardContent></Card>
+                <Card>
+                  <CardContent className="pt-1">
+                    {reports("Báo cáo từ nhân viên phụ trách", staffOnlyReports)}
+                  </CardContent>
+                </Card>
               )}
               <Card>
                 <CardHeader className="border-b pb-3">
-                  <CardTitle className="flex items-center gap-2 text-base"><UserPlus className="size-5 text-primary" />Phân công xử lý</CardTitle>
-                  <p className="text-sm text-muted-foreground">{ticket.department} · Đang phụ trách: {ticket.assignedEmployeeName || "chưa có ai"}</p>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <UserPlus className="size-5 text-primary" />
+                    Phân công xử lý
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    {ticket.department} · Đang phụ trách: {ticket.assignedEmployeeName || "chưa có ai"}
+                  </p>
                 </CardHeader>
                 <CardContent className="space-y-5 pt-5 text-sm">
                   <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -498,20 +496,35 @@ export default function AdminSupportTicketDetailPage() {
                         <span className="text-xs text-muted-foreground">Đã chọn {selectedStaffIds.length} người</span>
                       </div>
                       {loadingStaff ? (
-                        <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin text-primary" />Đang tải danh sách nhân sự…</p>
+                        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <Loader2 className="size-4 animate-spin text-primary" />
+                          Đang tải danh sách nhân sự…
+                        </p>
                       ) : departmentStaff.length === 0 ? (
                         <p className="text-sm text-muted-foreground">Phòng ban chưa có nhân sự nào nhận việc được.</p>
                       ) : (
-                        <StaffPicker staff={departmentStaff} selected={selectedStaffIds} onToggle={toggleStaffSelection} disabled={isTicketResolved}
-                          activeIds={activeAssigneeRecords.map(a => a.employeeId)} pastIds={pastAssigneeRecords.map(a => a.employeeId)}/>
+                        <StaffPicker
+                          staff={departmentStaff}
+                          selected={selectedStaffIds}
+                          onToggle={toggleStaffSelection}
+                          disabled={isTicketResolved}
+                          activeIds={activeAssigneeRecords.map((a) => a.employeeId)}
+                          pastIds={pastAssigneeRecords.map((a) => a.employeeId)}
+                        />
                       )}
-                      <p className="text-xs text-muted-foreground">Chọn được nhiều người{isDirector ? ", kể cả chính bạn và Trưởng phòng" : ", kể cả chính bạn"}.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Chọn được nhiều người{isDirector ? ", kể cả chính bạn và Trưởng phòng" : ", kể cả chính bạn"}.
+                      </p>
                     </div>
 
                     <div className="space-y-4 lg:col-span-5">
                       <div className="space-y-2">
                         <Label htmlFor="ticket-priority">Độ ưu tiên</Label>
-                        <Select disabled={isTicketResolved} value={selectedPriority} onValueChange={(val) => setSelectedPriority(val as TicketPriority)}>
+                        <Select
+                          disabled={isTicketResolved}
+                          value={selectedPriority}
+                          onValueChange={(val) => setSelectedPriority(val as TicketPriority)}
+                        >
                           <SelectTrigger id="ticket-priority" className="h-10 w-full bg-card text-sm">
                             <SelectValue placeholder="Chọn độ ưu tiên" />
                           </SelectTrigger>
@@ -524,17 +537,31 @@ export default function AdminSupportTicketDetailPage() {
                         </Select>
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="ticket-assign-note">{requiresTransferReason ? "Lý do chuyển người xử lý *" : "Ghi chú bàn giao"}</Label>
-                        <Textarea id="ticket-assign-note" disabled={isTicketResolved} value={assignNote} onChange={(e) => setAssignNote(e.target.value)}
-                          className="min-h-[110px] resize-y bg-card text-sm" maxLength={MAX_NOTE_LENGTH} />
+                        <Label htmlFor="ticket-assign-note">
+                          {requiresTransferReason ? "Lý do chuyển người xử lý *" : "Ghi chú bàn giao"}
+                        </Label>
+                        <Textarea
+                          id="ticket-assign-note"
+                          disabled={isTicketResolved}
+                          value={assignNote}
+                          onChange={(e) => setAssignNote(e.target.value)}
+                          className="min-h-[110px] resize-y bg-card text-sm"
+                          maxLength={MAX_NOTE_LENGTH}
+                        />
                       </div>
                     </div>
                   </div>
 
                   {!isTicketResolved && (
                     <div className="flex justify-end border-t pt-4">
-                      <Button type="button" className="gap-2" onClick={() => void handleAssignToStaff()}
-                        disabled={assigning || selectedStaffIds.length === 0 || (requiresTransferReason && !assignNote.trim())}>
+                      <Button
+                        type="button"
+                        className="gap-2"
+                        onClick={() => void handleAssignToStaff()}
+                        disabled={
+                          assigning || selectedStaffIds.length === 0 || (requiresTransferReason && !assignNote.trim())
+                        }
+                      >
                         {assigning ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
                         {activeAssigneeRecords.length > 0 ? "Cập nhật phân công" : "Phân công"}
                       </Button>
@@ -543,7 +570,9 @@ export default function AdminSupportTicketDetailPage() {
                 </CardContent>
               </Card>
 
-              {!isTicketResolved && <TicketTransfer ticket={ticket} staysVisible={isDirector} onTransferred={() => router.push(listHref)} />}
+              {!isTicketResolved && (
+                <TicketTransfer ticket={ticket} staysVisible={isDirector} onTransferred={() => router.push(listHref)} />
+              )}
             </>
           )}
 
@@ -552,16 +581,26 @@ export default function AdminSupportTicketDetailPage() {
             <Card className="p-8 text-center">
               <div>
                 <p className="text-sm font-semibold text-foreground">Yêu cầu này chưa được phân công</p>
-                <p className="mt-1 mb-4 text-sm text-muted-foreground">Phân công người xử lý trước (có thể chọn chính bạn), rồi mới báo kết quả cho khách hàng.</p>
-                <Button type="button" className="gap-1.5" onClick={() => openTab("assign")}><UserPlus className="size-4" />Phân công xử lý</Button>
+                <p className="mt-1 mb-4 text-sm text-muted-foreground">
+                  Phân công người xử lý trước (có thể chọn chính bạn), rồi mới báo kết quả cho khách hàng.
+                </p>
+                <Button type="button" className="gap-1.5" onClick={() => openTab("assign")}>
+                  <UserPlus className="size-4" />
+                  Phân công xử lý
+                </Button>
               </div>
             </Card>
           )}
           {activeTab === "resolve" && isDepartmentHead && !needsAssignment && (
             <Card>
               <CardHeader className="border-b pb-3">
-                <CardTitle className="flex items-center gap-2 text-base"><CheckCircle2 className="size-5 text-primary" />Báo kết quả cho khách hàng</CardTitle>
-                <p className="text-sm text-muted-foreground">Người phụ trách: {ticket.assignedEmployeeName || "chưa có ai"}</p>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CheckCircle2 className="size-5 text-primary" />
+                  Báo kết quả cho khách hàng
+                </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Người phụ trách: {ticket.assignedEmployeeName || "chưa có ai"}
+                </p>
               </CardHeader>
               <CardContent className="space-y-5 pt-4 text-sm">
                 {reports("Báo cáo từ nhân viên", staffOnlyReports, true)}
@@ -570,8 +609,13 @@ export default function AdminSupportTicketDetailPage() {
                     <Label>Mẫu trả lời nhanh</Label>
                     <div className="flex flex-wrap gap-2">
                       {QUICK_RESOLUTION_TEMPLATES.map((tpl, idx) => (
-                        <button key={idx} type="button" title={tpl} onClick={() => setHeadResolution(tpl)}
-                          className="max-w-full truncate rounded-lg border bg-card px-3 py-2 text-left text-xs text-foreground transition-colors hover:bg-accent">
+                        <button
+                          key={idx}
+                          type="button"
+                          title={tpl}
+                          onClick={() => setHeadResolution(tpl)}
+                          className="max-w-full truncate rounded-lg border bg-card px-3 py-2 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                        >
                           {tpl.slice(0, 62)}…
                         </button>
                       ))}
@@ -580,12 +624,23 @@ export default function AdminSupportTicketDetailPage() {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="ticket-head-result">Nội dung gửi khách hàng</Label>
-                  <Textarea id="ticket-head-result" disabled={isTicketResolved} value={headResolution} onChange={(e) => setHeadResolution(e.target.value)}
-                    className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={MAX_NOTE_LENGTH} />
+                  <Textarea
+                    id="ticket-head-result"
+                    disabled={isTicketResolved}
+                    value={headResolution}
+                    onChange={(e) => setHeadResolution(e.target.value)}
+                    className="min-h-[150px] resize-y bg-card text-sm leading-relaxed"
+                    maxLength={MAX_NOTE_LENGTH}
+                  />
                 </div>
                 {!isTicketResolved && (
                   <div className="flex justify-end">
-                    <Button type="button" className="gap-2" onClick={() => void handleSendResultToCustomer(headResolution)} disabled={resolving || !headResolution.trim()}>
+                    <Button
+                      type="button"
+                      className="gap-2"
+                      onClick={() => void handleSendResultToCustomer(headResolution)}
+                      disabled={resolving || !headResolution.trim()}
+                    >
                       {resolving ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                       Gửi kết quả và đóng yêu cầu
                     </Button>
@@ -599,43 +654,89 @@ export default function AdminSupportTicketDetailPage() {
           {activeTab === "resolve" && isStaff && (
             <Card>
               <CardHeader className="border-b pb-3">
-                <CardTitle className="flex flex-wrap items-center gap-2 text-base"><ClipboardCheck className="size-5 text-primary" />Báo cáo kết quả cho Trưởng phòng
-                  {wasPreviouslyAssignedAndHandedOver && <StatusBadge tone="neutral">Đã bàn giao, chỉ xem</StatusBadge>}</CardTitle>
+                <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                  <ClipboardCheck className="size-5 text-primary" />
+                  Báo cáo kết quả cho Trưởng phòng
+                  {wasPreviouslyAssignedAndHandedOver && <StatusBadge tone="neutral">Đã bàn giao, chỉ xem</StatusBadge>}
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-5 pt-4 text-sm">
                 {reports("Trao đổi nội bộ", internalReports)}
                 {isTicketResolved ? (
                   <div className="space-y-2">
                     <p className="text-sm font-semibold text-foreground">Kết quả đã gửi khách hàng</p>
-                    <p className="rounded-lg bg-[var(--success-soft)] p-4 leading-relaxed whitespace-pre-wrap break-words text-foreground">{ticket.ticketResolution || "Yêu cầu hỗ trợ đã hoàn thành."}</p>
+                    <p className="rounded-lg bg-[var(--success-soft)] p-4 leading-relaxed whitespace-pre-wrap break-words text-foreground">
+                      {ticket.ticketResolution || "Yêu cầu hỗ trợ đã hoàn thành."}
+                    </p>
                   </div>
                 ) : !isCurrentlyAssignedStaff ? (
                   <p className="rounded-lg bg-[var(--warning-soft)] p-4 text-foreground">
-                    Yêu cầu này đã được chuyển cho <strong>{ticket.assignedEmployeeName || "nhân sự khác"}</strong> xử lý tiếp. Bạn chỉ theo dõi được tiến độ và lịch sử.
+                    Yêu cầu này đã được chuyển cho <strong>{ticket.assignedEmployeeName || "nhân sự khác"}</strong> xử
+                    lý tiếp. Bạn chỉ theo dõi được tiến độ và lịch sử.
                   </p>
                 ) : (
                   <>
                     <div className="space-y-2">
                       <Label>Tình trạng công việc</Label>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {([["COMPLETED", CheckCircle2, "Đã xử lý xong", "Trưởng phòng duyệt rồi báo khách hàng."],
-                          ["UNRESOLVED", AlertTriangle, "Chưa xử lý được", "Trưởng phòng chuyển người khác hoặc tự xử lý."]] as const).map(([type, Icon, title, hint]) => (
-                          <button key={type} type="button" aria-pressed={staffReportType === type} onClick={() => setStaffReportType(type)}
-                            className={cn("flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors",
-                              staffReportType === type ? "border-primary bg-secondary ring-1 ring-primary" : "border-border bg-card hover:bg-accent")}>
-                            <Icon className={cn("mt-0.5 size-4 shrink-0", staffReportType === type ? "text-primary" : "text-muted-foreground")} />
-                            <span><span className="block text-sm font-semibold text-foreground">{title}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+                        {(
+                          [
+                            ["COMPLETED", CheckCircle2, "Đã xử lý xong", "Trưởng phòng duyệt rồi báo khách hàng."],
+                            [
+                              "UNRESOLVED",
+                              AlertTriangle,
+                              "Chưa xử lý được",
+                              "Trưởng phòng chuyển người khác hoặc tự xử lý.",
+                            ],
+                          ] as const
+                        ).map(([type, Icon, title, hint]) => (
+                          <button
+                            key={type}
+                            type="button"
+                            aria-pressed={staffReportType === type}
+                            onClick={() => setStaffReportType(type)}
+                            className={cn(
+                              "flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors",
+                              staffReportType === type
+                                ? "border-primary bg-secondary ring-1 ring-primary"
+                                : "border-border bg-card hover:bg-accent",
+                            )}
+                          >
+                            <Icon
+                              className={cn(
+                                "mt-0.5 size-4 shrink-0",
+                                staffReportType === type ? "text-primary" : "text-muted-foreground",
+                              )}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-foreground">{title}</span>
+                              <span className="block text-xs text-muted-foreground">{hint}</span>
+                            </span>
                           </button>
                         ))}
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="ticket-staff-result">{staffReportType === "UNRESOLVED" ? "Lý do chưa xử lý được và nội dung bàn giao *" : "Kết quả xử lý *"}</Label>
-                      <Textarea id="ticket-staff-result" value={staffResolution} onChange={(e) => setStaffResolution(e.target.value)}
-                        className="min-h-[150px] resize-y bg-card text-sm leading-relaxed" maxLength={MAX_NOTE_LENGTH} />
+                      <Label htmlFor="ticket-staff-result">
+                        {staffReportType === "UNRESOLVED"
+                          ? "Lý do chưa xử lý được và nội dung bàn giao *"
+                          : "Kết quả xử lý *"}
+                      </Label>
+                      <Textarea
+                        id="ticket-staff-result"
+                        value={staffResolution}
+                        onChange={(e) => setStaffResolution(e.target.value)}
+                        className="min-h-[150px] resize-y bg-card text-sm leading-relaxed"
+                        maxLength={MAX_NOTE_LENGTH}
+                      />
                     </div>
                     <div className="flex justify-end">
-                      <Button type="button" className="gap-2" onClick={() => void handleStaffSendToHead()} disabled={staffCompleting || !staffResolution.trim()}>
+                      <Button
+                        type="button"
+                        className="gap-2"
+                        onClick={() => void handleStaffSendToHead()}
+                        disabled={staffCompleting || !staffResolution.trim()}
+                      >
                         {staffCompleting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                         Gửi Trưởng phòng
                       </Button>
@@ -650,7 +751,11 @@ export default function AdminSupportTicketDetailPage() {
         </>
       )}
 
-      <DeleteTicketDialog ticket={deleting ? ticket : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace(listHref)} />
+      <DeleteTicketDialog
+        ticket={deleting ? ticket : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => router.replace(listHref)}
+      />
     </div>
   );
 }

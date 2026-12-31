@@ -21,32 +21,17 @@ import {
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { internalStyles as ui } from "@/components/internal/internal-theme";
 import ImageViewer from "@/components/portal/image-viewer";
 import PortalHeader from "@/components/portal/portal-header";
 import s from "@/components/internal/workspace.module.css";
 import { cn } from "@/lib/utils";
-import {
-  customerTicketApi,
-  SupportServiceItemDto,
-  TicketPriority,
-} from "@/services/portal-ticket-api";
+import { customerTicketApi, SupportServiceItemDto, TicketPriority } from "@/services/portal-ticket-api";
 
 const DEPARTMENTS = [
   {
@@ -117,9 +102,7 @@ export default function CreateSupportTicketPage() {
 
   const [services, setServices] = useState<SupportServiceItemDto[]>([]);
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
-  const [selectedDepartment, setSelectedDepartment] = useState(
-    DEPARTMENTS[0].code,
-  );
+  const [selectedDepartment, setSelectedDepartment] = useState(DEPARTMENTS[0].code);
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [images, setImages] = useState<AttachedImageItem[]>([]);
@@ -143,9 +126,7 @@ export default function CreateSupportTicketPage() {
   const processImageFiles = async (fileList: File[]) => {
     const validImages = fileList.filter((f) => f.type.startsWith("image/"));
     if (validImages.length < fileList.length) {
-      toast.warning(
-        "Chỉ hỗ trợ gửi hình ảnh (PNG, JPG, JPEG, WEBP, GIF), không hỗ trợ gửi tệp tài liệu khác.",
-      );
+      toast.warning("Chỉ hỗ trợ gửi hình ảnh (PNG, JPG, JPEG, WEBP, GIF), không hỗ trợ gửi tệp tài liệu khác.");
     }
     if (validImages.length === 0) return;
 
@@ -176,9 +157,7 @@ export default function CreateSupportTicketPage() {
     e.target.value = "";
   };
 
-  const handlePasteImages = async (
-    e: React.ClipboardEvent<HTMLTextAreaElement>,
-  ) => {
+  const handlePasteImages = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
     const pastedFiles: File[] = [];
@@ -209,11 +188,8 @@ export default function CreateSupportTicketPage() {
       return;
     }
 
-    const deptObj =
-      DEPARTMENTS.find((d) => d.code === selectedDepartment) ?? DEPARTMENTS[0];
-    const svcObj = services.find(
-      (s) => String(s.serviceId) === selectedServiceId,
-    );
+    const deptObj = DEPARTMENTS.find((d) => d.code === selectedDepartment) ?? DEPARTMENTS[0];
+    const svcObj = services.find((s) => String(s.serviceId) === selectedServiceId);
 
     setSubmitting(true);
     try {
@@ -230,9 +206,7 @@ export default function CreateSupportTicketPage() {
         attachmentUrls: images.map((img) => img.dataUrl),
       });
 
-      toast.success(
-        `Đã gửi yêu cầu hỗ trợ ${created.ticketCode} thành công.`,
-      );
+      toast.success(`Đã gửi yêu cầu hỗ trợ ${created.ticketCode} thành công.`);
       router.push(`/portal/support/${created.ticketSupportId}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Không thể gửi yêu cầu hỗ trợ. Vui lòng thử lại.");
@@ -247,14 +221,18 @@ export default function CreateSupportTicketPage() {
 
       <div className={`${s.page} space-y-6`}>
         <div>
-          <Link href="/portal/support" className={s.signingBack}><ArrowLeft size={16}/> Yêu cầu hỗ trợ</Link>
-          <div className={s.titleRow} style={{ marginBottom: 0 }}><div><span className={s.eyebrow}>Cổng khách hàng</span><h1>Gửi yêu cầu hỗ trợ</h1></div></div>
+          <Link href="/portal/support" className={s.signingBack}>
+            <ArrowLeft size={16} /> Yêu cầu hỗ trợ
+          </Link>
+          <div className={s.titleRow} style={{ marginBottom: 0 }}>
+            <div>
+              <span className={s.eyebrow}>Cổng khách hàng</span>
+              <h1>Gửi yêu cầu hỗ trợ</h1>
+            </div>
+          </div>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
-        >
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-7 xl:col-span-8">
             <Card className="border-border shadow-sm">
               <CardHeader className="border-b pb-4">
@@ -264,9 +242,7 @@ export default function CreateSupportTicketPage() {
                       <Headset className="size-5" />
                     </div>
                     <div>
-                      <CardTitle className="text-base font-semibold">
-                        Dịch vụ & Phòng ban tiếp nhận
-                      </CardTitle>
+                      <CardTitle className="text-base font-semibold">Dịch vụ & Phòng ban tiếp nhận</CardTitle>
                     </div>
                   </div>
                 </div>
@@ -274,22 +250,15 @@ export default function CreateSupportTicketPage() {
               <CardContent className="space-y-5 pt-5">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium">
-                    Chọn dịch vụ cần hỗ trợ{" "}
-                    <span className="text-destructive">*</span>
+                    Chọn dịch vụ cần hỗ trợ <span className="text-destructive">*</span>
                   </Label>
-                  <Select
-                    value={selectedServiceId}
-                    onValueChange={setSelectedServiceId}
-                  >
+                  <Select value={selectedServiceId} onValueChange={setSelectedServiceId}>
                     <SelectTrigger className="h-10 w-full bg-card">
                       <SelectValue placeholder="Chọn dịch vụ cần hỗ trợ" />
                     </SelectTrigger>
                     <SelectContent>
                       {services.map((svc) => (
-                        <SelectItem
-                          key={svc.serviceId}
-                          value={String(svc.serviceId)}
-                        >
+                        <SelectItem key={svc.serviceId} value={String(svc.serviceId)}>
                           {svc.serviceName}
                           {svc.serviceCode ? ` (${svc.serviceCode})` : ""}
                         </SelectItem>
@@ -300,8 +269,7 @@ export default function CreateSupportTicketPage() {
 
                 <div className="space-y-2">
                   <Label className="text-xs font-medium">
-                    Phòng ban tiếp nhận xử lý{" "}
-                    <span className="text-destructive">*</span>
+                    Phòng ban tiếp nhận xử lý <span className="text-destructive">*</span>
                   </Label>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {DEPARTMENTS.map((dept) => {
@@ -322,20 +290,14 @@ export default function CreateSupportTicketPage() {
                           <div
                             className={cn(
                               "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg",
-                              active
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-secondary text-muted-foreground",
+                              active ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
                             )}
                           >
                             <Icon className="size-4" />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-foreground">
-                              {dept.title}
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
-                              {dept.desc}
-                            </p>
+                            <p className="text-sm font-semibold text-foreground">{dept.title}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{dept.desc}</p>
                           </div>
                         </button>
                       );
@@ -353,19 +315,14 @@ export default function CreateSupportTicketPage() {
                       <FileText className="size-5" />
                     </div>
                     <div>
-                      <CardTitle className="text-base font-semibold">
-                        Nội dung yêu cầu
-                      </CardTitle>
+                      <CardTitle className="text-base font-semibold">Nội dung yêu cầu</CardTitle>
                     </div>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4 pt-5">
                 <div className="space-y-1.5">
-                  <Label
-                    htmlFor="ticket-subject"
-                    className="text-xs font-medium"
-                  >
+                  <Label htmlFor="ticket-subject" className="text-xs font-medium">
                     Tiêu đề yêu cầu <span className="text-destructive">*</span>
                   </Label>
                   <Input
@@ -380,16 +337,10 @@ export default function CreateSupportTicketPage() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label
-                      htmlFor="ticket-description"
-                      className="text-xs font-medium"
-                    >
-                      Nội dung{" "}
-                      <span className="text-destructive">*</span>
+                    <Label htmlFor="ticket-description" className="text-xs font-medium">
+                      Nội dung <span className="text-destructive">*</span>
                     </Label>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {description.length}/4000
-                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{description.length}/4000</span>
                   </div>
                   <Textarea
                     id="ticket-description"
@@ -404,9 +355,7 @@ export default function CreateSupportTicketPage() {
                 </div>
 
                 <div className="space-y-3 pt-1">
-                  <Label className="text-xs font-medium">
-                    Hình ảnh minh họa (tối đa 3 ảnh)
-                  </Label>
+                  <Label className="text-xs font-medium">Hình ảnh minh họa (tối đa 3 ảnh)</Label>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -423,9 +372,7 @@ export default function CreateSupportTicketPage() {
                     <p className="mt-1.5 text-xs font-medium text-foreground">
                       Nhấn để chọn ảnh minh họa ({images.length}/3)
                     </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      PNG, JPG, WEBP hoặc GIF
-                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">PNG, JPG, WEBP hoặc GIF</p>
                   </div>
 
                   {images.length > 0 && (
@@ -458,11 +405,7 @@ export default function CreateSupportTicketPage() {
 
                           <button
                             type="button"
-                            onClick={() =>
-                              setImages((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
+                            onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
                             className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/70 text-white transition-colors hover:bg-rose-600"
                             title="Xóa ảnh này"
                             aria-label={`Xóa ảnh ${img.name}`}
@@ -477,9 +420,12 @@ export default function CreateSupportTicketPage() {
               </CardContent>
             </Card>
             <div className="flex flex-wrap justify-end gap-3">
-              <Link href="/portal/support" className={ui.secondaryButton}>Hủy</Link>
+              <Link href="/portal/support" className={ui.secondaryButton}>
+                Hủy
+              </Link>
               <button type="submit" className={ui.primaryButton} disabled={submitting}>
-                {submitting ? <Loader2 className="size-4 animate-spin"/> : <Send size={16}/>}{submitting ? "Đang gửi…" : "Gửi yêu cầu"}
+                {submitting ? <Loader2 className="size-4 animate-spin" /> : <Send size={16} />}
+                {submitting ? "Đang gửi…" : "Gửi yêu cầu"}
               </button>
             </div>
           </div>
@@ -492,9 +438,7 @@ export default function CreateSupportTicketPage() {
                     <BellRing className="size-5" />
                   </div>
                   <div>
-                    <CardTitle className="text-base font-semibold">
-                      Quy trình tiếp nhận & xử lý
-                    </CardTitle>
+                    <CardTitle className="text-base font-semibold">Quy trình tiếp nhận & xử lý</CardTitle>
                   </div>
                 </div>
               </CardHeader>
@@ -502,31 +446,22 @@ export default function CreateSupportTicketPage() {
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
-                    <span className="font-semibold text-foreground">
-                      1. Gửi đúng Trưởng bộ phận:
-                    </span>{" "}
-                    Phiếu yêu cầu được chuyển thẳng tới Trưởng phòng của bộ phận
-                    bạn đã chọn.
+                    <span className="font-semibold text-foreground">1. Gửi đúng Trưởng bộ phận:</span> Phiếu yêu cầu
+                    được chuyển thẳng tới Trưởng phòng của bộ phận bạn đã chọn.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
-                    <span className="font-semibold text-foreground">
-                      2. Xử lý trực tiếp hoặc Phân công:
-                    </span>{" "}
-                    Trưởng phòng có thể trực tiếp xử lý ngay hoặc phân công kèm
-                    độ ưu tiên cho chuyên viên trong phòng.
+                    <span className="font-semibold text-foreground">2. Xử lý trực tiếp hoặc Phân công:</span> Trưởng
+                    phòng có thể trực tiếp xử lý ngay hoặc phân công kèm độ ưu tiên cho chuyên viên trong phòng.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                   <p>
-                    <span className="font-semibold text-foreground">
-                      3. Nhận kết quả:
-                    </span>{" "}
-                    Kết quả được gửi qua thông báo và email. Nếu vấn đề chưa được
-                    giải quyết, bạn có thể mở lại yêu cầu trong trang chi tiết.
+                    <span className="font-semibold text-foreground">3. Nhận kết quả:</span> Kết quả được gửi qua thông
+                    báo và email. Nếu vấn đề chưa được giải quyết, bạn có thể mở lại yêu cầu trong trang chi tiết.
                   </p>
                 </div>
               </CardContent>
@@ -534,18 +469,26 @@ export default function CreateSupportTicketPage() {
 
             <Card className="border-border shadow-sm">
               <CardHeader className="border-b pb-3">
-                <CardTitle className="text-sm font-semibold">
-                  Kênh liên hệ trực tiếp
-                </CardTitle>
+                <CardTitle className="text-sm font-semibold">Kênh liên hệ trực tiếp</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 pt-4 text-xs">
                 <div className="flex items-center gap-2.5 text-muted-foreground">
                   <PhoneCall className="size-4 text-primary" />
-                  <span>Hotline hỗ trợ: <a href="tel:+842435573636" className="font-medium text-foreground hover:underline">024 3557.3636</a></span>
+                  <span>
+                    Hotline hỗ trợ:{" "}
+                    <a href="tel:+842435573636" className="font-medium text-foreground hover:underline">
+                      024 3557.3636
+                    </a>
+                  </span>
                 </div>
                 <div className="flex items-center gap-2.5 text-muted-foreground">
                   <Mail className="size-4 text-primary" />
-                  <span>Email: <a href="mailto:support@dtctech.vn" className="font-medium text-foreground hover:underline">support@dtctech.vn</a></span>
+                  <span>
+                    Email:{" "}
+                    <a href="mailto:support@dtctech.vn" className="font-medium text-foreground hover:underline">
+                      support@dtctech.vn
+                    </a>
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -553,7 +496,7 @@ export default function CreateSupportTicketPage() {
         </form>
       </div>
 
-      <ImageViewer url={previewImage} onClose={() => setPreviewImage(null)}/>
+      <ImageViewer url={previewImage} onClose={() => setPreviewImage(null)} />
     </>
   );
 }

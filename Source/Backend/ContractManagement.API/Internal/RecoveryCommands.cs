@@ -1,8 +1,8 @@
+using System.Security.Cryptography;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Infrastructure.Persistence.Master;
 using ContractManagement.Infrastructure.Persistence.Master.Scans;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.API.Internal;
@@ -82,15 +82,20 @@ public static class RecoveryCommands
 
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
-        var employeeKey = await db.EmployeeEncryptionKeys.AsNoTracking()
-            .SingleOrDefaultAsync(key => key.EmployeeId == employeeId && key.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus)
+        var employeeKey = await db
+            .EmployeeEncryptionKeys.AsNoTracking()
+            .SingleOrDefaultAsync(key =>
+                key.EmployeeId == employeeId && key.EmployeeEncryptionKeyStatus == FileProtectionService.ActiveStatus
+            )
             ?? throw new InvalidOperationException($"Employee {employeeId} has no active key: issue one first.");
 
-        var held = await db.FileEncryptionKeys.AsNoTracking()
+        var held = await db
+            .FileEncryptionKeys.AsNoTracking()
             .Where(row => row.EmployeeEncryptionKeyId == employeeKey.EmployeeEncryptionKeyId)
             .Select(row => row.FileStorageFileid)
             .ToListAsync();
-        var recoveryRows = await db.FileEncryptionKeys.AsNoTracking()
+        var recoveryRows = await db
+            .FileEncryptionKeys.AsNoTracking()
             .Where(row => row.EmployeeEncryptionKeyId == null && row.FileEncryptionKeyRecoverykeyid == keyId)
             .Where(row => onlyFile == null || row.FileStorageFileid == onlyFile)
             .ToListAsync();
@@ -104,23 +109,27 @@ public static class RecoveryCommands
         foreach (var row in recoveryRows.Where(row => !held.Contains(row.FileStorageFileid)))
         {
             var fileKey = FileCrypto.Unwrap(row.FileEncryptionKeyWrappedkey, recoveryKey);
-            db.FileEncryptionKeys.Add(new FileEncryptionKey
-            {
-                FileStorageFileid = row.FileStorageFileid,
-                EmployeeEncryptionKeyId = employeeKey.EmployeeEncryptionKeyId,
-                FileEncryptionKeyWrappedkey = FileCrypto.Wrap(fileKey, employeeKey.EmployeeEncryptionKeyPublickey),
-                GrantedAt = now,
-            });
+            db.FileEncryptionKeys.Add(
+                new FileEncryptionKey
+                {
+                    FileStorageFileid = row.FileStorageFileid,
+                    EmployeeEncryptionKeyId = employeeKey.EmployeeEncryptionKeyId,
+                    FileEncryptionKeyWrappedkey = FileCrypto.Wrap(fileKey, employeeKey.EmployeeEncryptionKeyPublickey),
+                    GrantedAt = now,
+                }
+            );
             CryptographicOperations.ZeroMemory(fileKey);
-            db.AuditLogs.Add(new AuditLog
-            {
-                ActionType = "EncryptedFileGrantedWithRecoveryKey",
-                EntityName = FileProtectionService.FileEntity,
-                EntityId = row.FileStorageFileid.ToString(),
-                ActorType = "Administrator",
-                NewData = $"{{\"employeeId\":{employeeId}}}",
-                CreatedAt = now,
-            });
+            db.AuditLogs.Add(
+                new AuditLog
+                {
+                    ActionType = "EncryptedFileGrantedWithRecoveryKey",
+                    EntityName = FileProtectionService.FileEntity,
+                    EntityId = row.FileStorageFileid.ToString(),
+                    ActorType = "Administrator",
+                    NewData = $"{{\"employeeId\":{employeeId}}}",
+                    CreatedAt = now,
+                }
+            );
             granted++;
         }
 
@@ -138,16 +147,23 @@ public static class RecoveryCommands
     {
         var storage = services.GetRequiredService<InternalTemplateStorage>();
         var cipher = services.GetRequiredService<ContractFileCipher>();
-        if (!cipher.Enabled) throw new InvalidOperationException("FileEncryption:Enabled is false: nothing to do.");
-        int done = 0, skipped = 0;
+        if (!cipher.Enabled)
+            throw new InvalidOperationException("FileEncryption:Enabled is false: nothing to do.");
+        int done = 0,
+            skipped = 0;
         foreach (var folder in new[] { storage.Root, storage.SigningRoot }.Where(Directory.Exists))
         {
             foreach (var path in Directory.EnumerateFiles(folder))
             {
                 var bytes = await File.ReadAllBytesAsync(path);
-                if (ContractFileCipher.IsEncrypted(bytes)) { skipped++; continue; }
+                if (ContractFileCipher.IsEncrypted(bytes))
+                {
+                    skipped++;
+                    continue;
+                }
                 var sealedBytes = cipher.Protect(bytes);
-                if (!cipher.Unprotect(sealedBytes).AsSpan().SequenceEqual(bytes)) throw new CryptographicException($"Round trip failed for {path}; nothing replaced.");
+                if (!cipher.Unprotect(sealedBytes).AsSpan().SequenceEqual(bytes))
+                    throw new CryptographicException($"Round trip failed for {path}; nothing replaced.");
                 var temp = path + ".enc-tmp";
                 await File.WriteAllBytesAsync(temp, sealedBytes);
                 File.Move(temp, path, overwrite: true);

@@ -24,7 +24,7 @@ public enum ContractDocumentStatus
     Cancelled = 6,
 
     /// <summary>The customer did not agree or did not pay in full.</summary>
-    Failed = 7
+    Failed = 7,
 }
 
 /// <summary>
@@ -36,7 +36,7 @@ public enum SignedEvidenceStatus
     PendingReview = 1,
     Accepted = 2,
     Rejected = 3,
-    Superseded = 4
+    Superseded = 4,
 }
 
 /// <summary><c>CONTRACT_ELECTRONIC_SIGNATURE.contract_electronic_status</c>, as the table comment gives it.</summary>
@@ -44,7 +44,7 @@ public enum ElectronicSignatureStatus
 {
     Pending = 0,
     Signed = 1,
-    Declined = 2
+    Declined = 2,
 }
 
 public static class ContractDocumentFileRoles
@@ -60,7 +60,7 @@ public static class ContractDocumentFileRoles
 public enum ScanKeywordSource
 {
     Ocr = 1,
-    Manual = 2
+    Manual = 2,
 }
 
 /// <summary>The state of reading a scan as the API reports it, from <see cref="OcrJobStatuses"/>.</summary>
@@ -69,7 +69,7 @@ public enum ScanKeywordJobStatus
     Pending = 0,
     Processing = 1,
     Done = 2,
-    Failed = 3
+    Failed = 3,
 }
 
 /// <summary><c>OCR_JOB.ocr_job_processing_status</c>, the values listed in MasterDB-Optimize_v1.sql.</summary>
@@ -83,13 +83,14 @@ public static class OcrJobStatuses
     /// <summary>Read, but not every kind of keyword was found: the checker compares by eye.</summary>
     public const string NeedReview = "NEED_REVIEW";
 
-    public static ScanKeywordJobStatus ToApiStatus(string? status) => status switch
-    {
-        Processing => ScanKeywordJobStatus.Processing,
-        Success or NeedReview => ScanKeywordJobStatus.Done,
-        Failed => ScanKeywordJobStatus.Failed,
-        _ => ScanKeywordJobStatus.Pending,
-    };
+    public static ScanKeywordJobStatus ToApiStatus(string? status) =>
+        status switch
+        {
+            Processing => ScanKeywordJobStatus.Processing,
+            Success or NeedReview => ScanKeywordJobStatus.Done,
+            Failed => ScanKeywordJobStatus.Failed,
+            _ => ScanKeywordJobStatus.Pending,
+        };
 }
 
 /// <summary><c>OCR_BATCH.batch_status</c>, the values listed in MasterDB-Optimize_v1.sql.</summary>

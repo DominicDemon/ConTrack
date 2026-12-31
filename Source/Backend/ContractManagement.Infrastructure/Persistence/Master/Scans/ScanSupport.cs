@@ -16,7 +16,8 @@ internal static class ScanTransactionSupport
         this MasterDbContext db,
         Func<Task> action,
         CancellationToken cancellationToken = default,
-        IsolationLevel? isolationLevel = null) =>
+        IsolationLevel? isolationLevel = null
+    ) =>
         db.ExecuteInTransactionAsync<object?>(
             async () =>
             {
@@ -24,23 +25,27 @@ internal static class ScanTransactionSupport
                 return null;
             },
             cancellationToken,
-            isolationLevel);
+            isolationLevel
+        );
 
     internal static async Task<T> ExecuteInTransactionAsync<T>(
         this MasterDbContext db,
         Func<Task<T>> action,
         CancellationToken cancellationToken = default,
-        IsolationLevel? isolationLevel = null) =>
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            await using var transaction = isolationLevel.HasValue
-                ? await db.Database.BeginTransactionAsync(isolationLevel.Value, cancellationToken)
-                : await db.Database.BeginTransactionAsync(cancellationToken);
-            var result = await action();
-            await transaction.CommitAsync(cancellationToken);
-            return result;
-        });
+        IsolationLevel? isolationLevel = null
+    ) =>
+        await db
+            .Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = isolationLevel.HasValue
+                    ? await db.Database.BeginTransactionAsync(isolationLevel.Value, cancellationToken)
+                    : await db.Database.BeginTransactionAsync(cancellationToken);
+                var result = await action();
+                await transaction.CommitAsync(cancellationToken);
+                return result;
+            });
 }
 
 public static class FileKeyCodes
@@ -78,17 +83,24 @@ public sealed class PemRecoveryPublicKey : IRecoveryPublicKey
         }
 
         // PublicationOnly: a missing file is not remembered, so the key is found once an administrator puts it in place.
-        _key = new Lazy<(byte[], string)>(() =>
-        {
-            if (UsesDevelopmentKey) EnsureDevelopmentPair(publicPath, privatePath);
-            return Load(publicPath, environment.ContentRootPath);
-        }, LazyThreadSafetyMode.PublicationOnly);
+        _key = new Lazy<(byte[], string)>(
+            () =>
+            {
+                if (UsesDevelopmentKey)
+                    EnsureDevelopmentPair(publicPath, privatePath);
+                return Load(publicPath, environment.ContentRootPath);
+            },
+            LazyThreadSafetyMode.PublicationOnly
+        );
         // The public key first: it makes the developer pair, and the private key is checked against it.
-        _privateKeyPem = new Lazy<string?>(() =>
-        {
-            _ = _key.Value;
-            return LoadPrivate(privatePath, environment.ContentRootPath);
-        }, LazyThreadSafetyMode.PublicationOnly);
+        _privateKeyPem = new Lazy<string?>(
+            () =>
+            {
+                _ = _key.Value;
+                return LoadPrivate(privatePath, environment.ContentRootPath);
+            },
+            LazyThreadSafetyMode.PublicationOnly
+        );
     }
 
     /// <summary>The pair was generated for this developer machine (no FileEncryption:RecoveryPublicKeyPath, Development).</summary>
@@ -185,15 +197,42 @@ internal static class ScanDuplicates
 {
     public static string Hash(byte[] content) => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
-    public static async Task EnsureNewAsync(MasterDbContext db, string fileName, string sha256, long employeeId, bool seesAll, long? documentId, CancellationToken cancellationToken)
+    public static async Task EnsureNewAsync(
+        MasterDbContext db,
+        string fileName,
+        string sha256,
+        long employeeId,
+        bool seesAll,
+        long? documentId,
+        CancellationToken cancellationToken
+    )
     {
-        var copies = await db.FileStorages.AsNoTracking()
-            .Where(file => file.FileStorageSha256 == sha256
-                && ((file.FileStorageStoragekey.StartsWith("scanned-contracts/") && (seesAll || file.FileStorageUploadedbyemployeeid == employeeId))
-                    || (documentId != null && file.FileStorageStoragekey.StartsWith("signed-evidence/")
-                        && db.ContractDocumentFiles.Any(link => link.ContractDocumentId == documentId && link.FileStorageFileid == file.FileStorageFileid))))
+        var copies = await db
+            .FileStorages.AsNoTracking()
+            .Where(file =>
+                file.FileStorageSha256 == sha256
+                && (
+                    (
+                        file.FileStorageStoragekey.StartsWith("scanned-contracts/")
+                        && (seesAll || file.FileStorageUploadedbyemployeeid == employeeId)
+                    )
+                    || (
+                        documentId != null
+                        && file.FileStorageStoragekey.StartsWith("signed-evidence/")
+                        && db.ContractDocumentFiles.Any(link =>
+                            link.ContractDocumentId == documentId && link.FileStorageFileid == file.FileStorageFileid
+                        )
+                    )
+                )
+            )
             .OrderBy(file => file.FileStorageFileid)
-            .Select(file => new { file.FileStorageFileid, file.FileStorageFilename, file.FileStorageUploadeddate, file.FileStorageUploadedbyemployeeid })
+            .Select(file => new
+            {
+                file.FileStorageFileid,
+                file.FileStorageFilename,
+                file.FileStorageUploadeddate,
+                file.FileStorageUploadedbyemployeeid,
+            })
             .ToListAsync(cancellationToken);
         if (copies.Count == 0)
         {
@@ -202,27 +241,32 @@ internal static class ScanDuplicates
 
         var ids = copies.Select(copy => copy.FileStorageFileid).ToList();
         var rejected = await (
-                from documentFile in db.ContractDocumentFiles.AsNoTracking()
-                join evidence in db.ContractSignedEvidences.AsNoTracking() on documentFile.ContractDocumentFileId equals evidence.ContractDocumentFileId
-                where ids.Contains(documentFile.FileStorageFileid)
-                    && evidence.ContractSignedEvidenceStatus == (int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.Rejected
-                select documentFile.FileStorageFileid)
-            .ToListAsync(cancellationToken);
+            from documentFile in db.ContractDocumentFiles.AsNoTracking()
+            join evidence in db.ContractSignedEvidences.AsNoTracking()
+                on documentFile.ContractDocumentFileId equals evidence.ContractDocumentFileId
+            where
+                ids.Contains(documentFile.FileStorageFileid)
+                && evidence.ContractSignedEvidenceStatus == (int)ContractManagement.Domain.Internal.Scans.SignedEvidenceStatus.Rejected
+            select documentFile.FileStorageFileid
+        ).ToListAsync(cancellationToken);
         var first = copies.FirstOrDefault(copy => !rejected.Contains(copy.FileStorageFileid));
         if (first is null)
         {
             return;
         }
 
-        var uploader = await db.Employees.AsNoTracking()
+        var uploader = await db
+            .Employees.AsNoTracking()
             .Where(employee => employee.EmployeeId == first.FileStorageUploadedbyemployeeid)
             .Select(employee => employee.EmployeeDisplayName)
             .FirstOrDefaultAsync(cancellationToken);
         // Dates are shown in Vietnam time, like the emails of the system.
-        throw new InternalAppException(409,
+        throw new InternalAppException(
+            409,
             $"Tệp \"{fileName}\" đã có trong hệ thống: tải lên ngày {first.FileStorageUploadeddate.AddHours(7):dd/MM/yyyy}"
-            + (uploader is null ? "" : $" bởi {uploader}")
-            + $" (tên tệp \"{first.FileStorageFilename}\"). Không lưu thêm bản trùng; hãy tìm bản đã có trong Tìm kiếm.");
+                + (uploader is null ? "" : $" bởi {uploader}")
+                + $" (tên tệp \"{first.FileStorageFilename}\"). Không lưu thêm bản trùng; hãy tìm bản đã có trong Tìm kiếm."
+        );
     }
 }
 

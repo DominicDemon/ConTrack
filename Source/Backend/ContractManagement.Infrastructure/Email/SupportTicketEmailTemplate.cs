@@ -15,10 +15,12 @@ public static class SupportTicketEmailTemplate
         SupportTicketDto ticket,
         string senderDisplayName,
         string? attachmentSummary,
-        string systemAdminTicketUrl)
+        string systemAdminTicketUrl
+    )
     {
         var priorityLabel = GetPriorityLabel(ticket.TicketPriority);
-        var subject = $"[{ApplicationBranding.Name} Support] Yêu cầu hỗ trợ mới #{ticket.TicketCode} ({priorityLabel}) - {ticket.TenantName}";
+        var subject =
+            $"[{ApplicationBranding.Name} Support] Yêu cầu hỗ trợ mới #{ticket.TicketCode} ({priorityLabel}) - {ticket.TenantName}";
         var (vnTime, utcTime) = FormatTimestamps(ticket.CreatedAt);
 
         var textBody = $"""
@@ -63,7 +65,8 @@ public static class SupportTicketEmailTemplate
             utcTime: utcTime,
             ctaText: "Mở Bàn Làm Việc Xử Lý Ticket",
             ctaUrl: systemAdminTicketUrl,
-            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi khách hàng gửi yêu cầu hỗ trợ.");
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi khách hàng gửi yêu cầu hỗ trợ."
+        );
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
@@ -74,13 +77,16 @@ public static class SupportTicketEmailTemplate
         string staffDisplayName,
         string headName,
         string? note,
-        string systemAdminTicketUrl)
+        string systemAdminTicketUrl
+    )
     {
         var priorityLabel = GetPriorityLabel(ticket.TicketPriority);
         var subject = $"[{ApplicationBranding.Name} Support] Bạn được phân công xử lý Ticket {ticket.TicketCode} ({priorityLabel})";
         var (vnTime, utcTime) = FormatTimestamps(DateTime.UtcNow);
         var safeNote = string.IsNullOrWhiteSpace(note) ? "Vui lòng tiếp nhận và xử lý yêu cầu hỗ trợ của khách hàng." : note.Trim();
-        var customerLabel = string.IsNullOrWhiteSpace(ticket.TenantName) ? (ticket.CreatedByName ?? "Khách hàng") : $"{ticket.CreatedByName} ({ticket.TenantName})";
+        var customerLabel = string.IsNullOrWhiteSpace(ticket.TenantName)
+            ? (ticket.CreatedByName ?? "Khách hàng")
+            : $"{ticket.CreatedByName} ({ticket.TenantName})";
 
         var textBody = $"""
             THÔNG BÁO PHÂN CÔNG XỬ LÝ YÊU CẦU HỖ TRỢ
@@ -122,7 +128,8 @@ public static class SupportTicketEmailTemplate
             utcTime: utcTime,
             ctaText: "Mở Ticket Được Phân Công",
             ctaUrl: systemAdminTicketUrl,
-            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi bạn được phân công xử lý ticket.");
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi bạn được phân công xử lý ticket."
+        );
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
@@ -133,7 +140,8 @@ public static class SupportTicketEmailTemplate
         string resolutionNotice,
         string senderName,
         string customerPortalTicketUrl,
-        bool isClosed)
+        bool isClosed
+    )
     {
         var subject = isClosed
             ? $"[{ApplicationBranding.Name} Support] Yêu cầu hỗ trợ {ticket.TicketCode} đã có kết quả xử lý"
@@ -147,7 +155,11 @@ public static class SupportTicketEmailTemplate
 
             Xin chào {customerName},
 
-            {(isClosed ? "Yêu cầu hỗ trợ của bạn đã được xử lý và gửi kết quả:" : "Bộ phận phụ trách vừa cập nhật phản hồi/kết quả cho yêu cầu hỗ trợ của bạn:")}
+            {(
+                isClosed
+                    ? "Yêu cầu hỗ trợ của bạn đã được xử lý và gửi kết quả:"
+                    : "Bộ phận phụ trách vừa cập nhật phản hồi/kết quả cho yêu cầu hỗ trợ của bạn:"
+            )}
 
             - Mã Ticket: {ticket.TicketCode}
             - Tiêu đề: {ticket.TicketSubject}
@@ -185,7 +197,8 @@ public static class SupportTicketEmailTemplate
             footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi bộ phận phụ trách phản hồi yêu cầu hỗ trợ của bạn.",
             accentBg: "#ecfdf5",
             accentBorder: "#10b981",
-            accentTitle: "#065f46");
+            accentTitle: "#065f46"
+        );
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
@@ -197,7 +210,8 @@ public static class SupportTicketEmailTemplate
         string fromDepartment,
         string fromHeadName,
         string reason,
-        string systemAdminTicketUrl)
+        string systemAdminTicketUrl
+    )
     {
         var subject = $"[{ApplicationBranding.Name} Support] Ticket {ticket.TicketCode} được chuyển tới {ticket.Department}";
         var (vnTime, utcTime) = FormatTimestamps(DateTime.UtcNow);
@@ -242,7 +256,8 @@ public static class SupportTicketEmailTemplate
             utcTime: utcTime,
             ctaText: "Mở Ticket Để Phân Công",
             ctaUrl: systemAdminTicketUrl,
-            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi một yêu cầu hỗ trợ được chuyển phòng ban.");
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi một yêu cầu hỗ trợ được chuyển phòng ban."
+        );
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
@@ -253,13 +268,17 @@ public static class SupportTicketEmailTemplate
         SupportTicketDto ticket,
         string fromDepartment,
         string reason,
-        string customerPortalTicketUrl)
+        string customerPortalTicketUrl
+    )
     {
         var subject = $"[{ApplicationBranding.Name} Support] Yêu cầu hỗ trợ {ticket.TicketCode} đã được chuyển sang {ticket.Department}";
         var (vnTime, utcTime) = FormatTimestamps(DateTime.UtcNow);
         var customerName = string.IsNullOrWhiteSpace(ticket.CreatedByName) ? "Quý khách" : ticket.CreatedByName!;
-        var receiver = string.IsNullOrWhiteSpace(ticket.DepartmentHeadName) ? ticket.Department : $"Trưởng phòng {ticket.DepartmentHeadName} ({ticket.Department})";
-        var message = $"Phòng ban bạn đã chọn: {fromDepartment}\nPhòng ban phụ trách: {ticket.Department}\nNgười tiếp nhận: {receiver}\nLý do chuyển: {reason}"
+        var receiver = string.IsNullOrWhiteSpace(ticket.DepartmentHeadName)
+            ? ticket.Department
+            : $"Trưởng phòng {ticket.DepartmentHeadName} ({ticket.Department})";
+        var message =
+            $"Phòng ban bạn đã chọn: {fromDepartment}\nPhòng ban phụ trách: {ticket.Department}\nNgười tiếp nhận: {receiver}\nLý do chuyển: {reason}"
             + $"\n\nBạn không cần gửi lại yêu cầu. Lần sau với nội dung tương tự, vui lòng chọn {ticket.Department} để được xử lý nhanh hơn.";
 
         var textBody = $"""
@@ -293,7 +312,8 @@ public static class SupportTicketEmailTemplate
             utcTime: utcTime,
             ctaText: "Xem Chi Tiết Trên Cổng Khách Hàng",
             ctaUrl: customerPortalTicketUrl,
-            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi yêu cầu hỗ trợ của bạn được chuyển phòng ban.");
+            footerNote: $"Email này được gửi tự động từ hệ thống <strong>{ApplicationBranding.HtmlName}</strong> khi yêu cầu hỗ trợ của bạn được chuyển phòng ban."
+        );
 
         return new EmailMessage(recipient, subject, textBody, htmlBody, LogoContentId);
     }
@@ -316,7 +336,8 @@ public static class SupportTicketEmailTemplate
         string footerNote,
         string accentBg = "#fffbeb",
         string accentBorder = "#f59e0b",
-        string accentTitle = "#92400e")
+        string accentTitle = "#92400e"
+    )
     {
         var year = DateTime.UtcNow.Year;
         var priorityLabel = GetPriorityLabel(ticket.TicketPriority);
@@ -334,9 +355,7 @@ public static class SupportTicketEmailTemplate
         var safeModule = WebUtility.HtmlEncode(ticket.Module ?? "Hỗ trợ chung");
         var safeMessageTitle = WebUtility.HtmlEncode(messageTitle);
         var safeMessageContent = WebUtility.HtmlEncode(messageContent).Replace("\n", "<br>");
-        var safeAttachment = string.IsNullOrWhiteSpace(attachmentSummary)
-            ? null
-            : WebUtility.HtmlEncode(attachmentSummary);
+        var safeAttachment = string.IsNullOrWhiteSpace(attachmentSummary) ? null : WebUtility.HtmlEncode(attachmentSummary);
         var safeUrl = WebUtility.HtmlEncode(ctaUrl);
         var safeCtaText = WebUtility.HtmlEncode(ctaText);
         var tenantCodeHtml = string.IsNullOrWhiteSpace(safeTenantCode)
@@ -346,11 +365,11 @@ public static class SupportTicketEmailTemplate
         var attachmentHtml = safeAttachment is null
             ? string.Empty
             : $$"""
-              <tr>
-                <td style="padding: 8px 0; font-size: 13px; color: #64748b; width: 150px;">Tệp đính kèm:</td>
-                <td style="padding: 8px 0; font-size: 13px; color: #2563eb; font-weight: 600;">📎 {{safeAttachment}}</td>
-              </tr>
-              """;
+                <tr>
+                  <td style="padding: 8px 0; font-size: 13px; color: #64748b; width: 150px;">Tệp đính kèm:</td>
+                  <td style="padding: 8px 0; font-size: 13px; color: #2563eb; font-weight: 600;">📎 {{safeAttachment}}</td>
+                </tr>
+                """;
 
         return $$"""
             <!DOCTYPE html>
@@ -476,13 +495,14 @@ public static class SupportTicketEmailTemplate
             """;
     }
 
-    public static string GetPriorityLabel(string? priority) => (priority ?? "Medium").ToLowerInvariant() switch
-    {
-        "urgent" => "Khẩn cấp",
-        "high" => "Cao",
-        "low" => "Thấp",
-        _ => "Bình thường"
-    };
+    public static string GetPriorityLabel(string? priority) =>
+        (priority ?? "Medium").ToLowerInvariant() switch
+        {
+            "urgent" => "Khẩn cấp",
+            "high" => "Cao",
+            "low" => "Thấp",
+            _ => "Bình thường",
+        };
 
     private static (string bg, string text, string border) GetPriorityColors(string? priority) =>
         (priority ?? "Medium").ToLowerInvariant() switch
@@ -490,17 +510,14 @@ public static class SupportTicketEmailTemplate
             "urgent" => ("#fef2f2", "#be123c", "#fecdd3"),
             "high" => ("#fffbeb", "#b45309", "#fde68a"),
             "low" => ("#f1f5f9", "#475569", "#cbd5e1"),
-            _ => ("#eff6ff", "#1d4ed8", "#bfdbfe")
+            _ => ("#eff6ff", "#1d4ed8", "#bfdbfe"),
         };
 
     private static (string vnTime, string utcTime) FormatTimestamps(DateTime time)
     {
-        var utcTime = time.Kind == DateTimeKind.Utc
-            ? time
-            : time.ToUniversalTime();
+        var utcTime = time.Kind == DateTimeKind.Utc ? time : time.ToUniversalTime();
         var vnTime = utcTime.AddHours(7).ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
         var utcTimeStr = utcTime.ToString("HH:mm:ss dd/MM/yyyy", CultureInfo.InvariantCulture);
         return (vnTime, utcTimeStr);
     }
 }
-

@@ -1,5 +1,5 @@
-using ContractManagement.Domain.Internal.Scans;
 using System.Security.Cryptography;
+using ContractManagement.Domain.Internal.Scans;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
 
@@ -151,7 +151,8 @@ public static class FileCrypto
             sealedBytes.AsSpan(0, NonceSize),
             sealedBytes.AsSpan(NonceSize + TagSize),
             sealedBytes.AsSpan(NonceSize, TagSize),
-            plain);
+            plain
+        );
         return plain;
     }
 }

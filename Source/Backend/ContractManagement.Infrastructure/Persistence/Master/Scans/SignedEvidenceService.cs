@@ -1,10 +1,10 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text.Json;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal.Scans;
-using System.Data;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace ContractManagement.Infrastructure.Persistence.Master.Scans;
@@ -25,7 +25,8 @@ public sealed class SignedEvidenceService(
     FileProtectionService protection,
     IOcrStagingStore staging,
     ScanSimilarity? similarity = null,
-    InternalWordTemplates? words = null)
+    InternalWordTemplates? words = null
+)
 {
     public const string EvidenceEntity = "CONTRACT_SIGNED_EVIDENCE";
     private const string DocumentEntity = "CONTRACT_DOCUMENTS";
@@ -39,8 +40,10 @@ public sealed class SignedEvidenceService(
     public const string KeywordAddedAction = "SignedEvidenceKeywordAdded";
     public const string KeywordRemovedAction = "SignedEvidenceKeywordRemoved";
     private const string ContractSignedAction = "ContractSignedOnPaper";
+
     /// <summary>The printed copy with the red seal of a contract already signed by OTP was filed.</summary>
     public const string StampedCopyAction = "StampedCopyFiled";
+
     /// <summary>A paper-signing step ticked or unticked for a version (AUDIT_LOG, entity CONTRACT_VERSION).</summary>
     public const string PaperStepAction = "PaperSigningStep";
     private const string VersionEntity = "CONTRACT_VERSION";
@@ -79,7 +82,8 @@ public sealed class SignedEvidenceService(
         string ContentType,
         long FileSize,
         string Sha256,
-        string StorageKey);
+        string StorageKey
+    );
 
     // ---------------------------------------------------------------------------------------------
     // Reading
@@ -95,93 +99,158 @@ public sealed class SignedEvidenceService(
         // A business signs on paper (the party type is read from the content snapshot, as the other contract screens
         // filter it). A person signs by OTP, then files the printed copy with the red seal: once both parties signed,
         // the contract waits here too until Hành chính accepts that copy.
-        var business = ContractManagement.Domain.Internal.InternalDraftPolicy.PartyTypeMarker(ContractManagement.Domain.Internal.InternalDraftPolicy.Business)!;
+        var business = ContractManagement.Domain.Internal.InternalDraftPolicy.PartyTypeMarker(
+            ContractManagement.Domain.Internal.InternalDraftPolicy.Business
+        )!;
         var contracts = await Contracts()
-            .Where(row => (row.Status == (int)ContractDocumentStatus.PendingSignature
-                    && db.ContractDynamicValues.Any(value => value.ContractDocumentId == row.DocumentId && value.ContractVersionId == row.CurrentVersionId
-                        && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business)))
-                || (row.Status == (int)ContractDocumentStatus.Signed
+            .Where(row =>
+                (
+                    row.Status == (int)ContractDocumentStatus.PendingSignature
+                    && db.ContractDynamicValues.Any(value =>
+                        value.ContractDocumentId == row.DocumentId
+                        && value.ContractVersionId == row.CurrentVersionId
+                        && value.FieldKey == InternalRepository.SnapshotKey
+                        && value.FieldValue != null
+                        && value.FieldValue.Contains(business)
+                    )
+                )
+                || (
+                    row.Status == (int)ContractDocumentStatus.Signed
                     && db.ContractElectronicSignatures.Any(signature => signature.ContractVersionId == row.CurrentVersionId)
-                    && !db.ContractElectronicSignatures.Any(signature => signature.ContractVersionId == row.CurrentVersionId
-                        && signature.ContractElectronicStatus != (int)ElectronicSignatureStatus.Signed))
-                || (from evidence in db.ContractSignedEvidences
-                    join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
-                    where documentFile.ContractDocumentId == row.DocumentId
+                    && !db.ContractElectronicSignatures.Any(signature =>
+                        signature.ContractVersionId == row.CurrentVersionId
+                        && signature.ContractElectronicStatus != (int)ElectronicSignatureStatus.Signed
+                    )
+                )
+                || (
+                    from evidence in db.ContractSignedEvidences
+                    join documentFile in db.ContractDocumentFiles
+                        on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
+                    where
+                        documentFile.ContractDocumentId == row.DocumentId
                         && documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
-                    select evidence.ContractSignedEvidenceId).Any())
-            .OrderByDescending(row => row.DocumentId).Take(200).ToListAsync(cancellationToken);
+                    select evidence.ContractSignedEvidenceId
+                ).Any()
+            )
+            .OrderByDescending(row => row.DocumentId)
+            .Take(200)
+            .ToListAsync(cancellationToken);
         var ids = contracts.Select(row => row.DocumentId).ToList();
         var versionIds = contracts.Select(row => row.CurrentVersionId).OfType<long>().ToList();
-        var versions = await db.ContractVersions.AsNoTracking()
+        var versions = await db
+            .ContractVersions.AsNoTracking()
             .Where(version => versionIds.Contains(version.ContractVersionId))
             .ToDictionaryAsync(version => version.ContractVersionId, cancellationToken);
         var online = await SignedOnlineVersionsAsync(versionIds, cancellationToken);
         var fullyOnline = new HashSet<long>();
         foreach (var versionId in online)
         {
-            if (await SignedFullyOnlineAsync(versionId, cancellationToken)) fullyOnline.Add(versionId);
+            if (await SignedFullyOnlineAsync(versionId, cancellationToken))
+                fullyOnline.Add(versionId);
         }
         var latest = (await EvidenceRows(documentIds: ids).ToListAsync(cancellationToken))
             .Where(row => row.Evidence.ContractSignedEvidenceStatus != (int)SignedEvidenceStatus.Superseded)
             .GroupBy(row => row.DocumentId)
             .ToDictionary(
                 group => group.Key,
-                group => ((SignedEvidenceStatus)group.MaxBy(row => row.Evidence.ContractSignedEvidenceId)!
-                    .Evidence.ContractSignedEvidenceStatus).ToString());
+                group =>
+                    (
+                        (SignedEvidenceStatus)
+                            group.MaxBy(row => row.Evidence.ContractSignedEvidenceId)!.Evidence.ContractSignedEvidenceStatus
+                    ).ToString()
+            );
 
-        var businessIds = (await db.ContractDynamicValues.AsNoTracking()
-                .Where(value => ids.Contains(value.ContractDocumentId) && versionIds.Contains(value.ContractVersionId)
-                    && value.FieldKey == InternalRepository.SnapshotKey && value.FieldValue != null && value.FieldValue.Contains(business))
-                .Select(value => new { value.ContractDocumentId, value.ContractVersionId }).ToListAsync(cancellationToken))
-            .Where(value => contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId))
-            .Select(value => value.ContractDocumentId).ToHashSet();
+        var businessIds = (
+            await db
+                .ContractDynamicValues.AsNoTracking()
+                .Where(value =>
+                    ids.Contains(value.ContractDocumentId)
+                    && versionIds.Contains(value.ContractVersionId)
+                    && value.FieldKey == InternalRepository.SnapshotKey
+                    && value.FieldValue != null
+                    && value.FieldValue.Contains(business)
+                )
+                .Select(value => new { value.ContractDocumentId, value.ContractVersionId })
+                .ToListAsync(cancellationToken)
+        )
+            .Where(value =>
+                contracts.Any(row => row.DocumentId == value.ContractDocumentId && row.CurrentVersionId == value.ContractVersionId)
+            )
+            .Select(value => value.ContractDocumentId)
+            .ToHashSet();
 
         // A contract still being signed by OTP takes no copy yet; once both parties signed, its stamped copy is due.
-        return contracts.Where(row => row.CurrentVersionId is not { } versionId || !online.Contains(versionId)
-                || (fullyOnline.Contains(versionId) && row.Status == (int)ContractDocumentStatus.Signed)).Select(row =>
-        {
-            var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
-            return new ContractListItemDto(
-                row.DocumentId,
-                row.Code,
-                row.Name,
-                row.CustomerName,
-                StatusKey(row.Status),
-                version?.ContractVersionTotalamount ?? 0,
-                version?.ContractVersionVersionNo,
-                version is not null && online.Contains(version.ContractVersionId),
-                latest.GetValueOrDefault(row.DocumentId),
-                row.PaperCopies)
+        return contracts
+            .Where(row =>
+                row.CurrentVersionId is not { } versionId
+                || !online.Contains(versionId)
+                || (fullyOnline.Contains(versionId) && row.Status == (int)ContractDocumentStatus.Signed)
+            )
+            .Select(row =>
             {
-                PartyType = businessIds.Contains(row.DocumentId)
-                    ? ContractManagement.Domain.Internal.InternalDraftPolicy.Business
-                    : ContractManagement.Domain.Internal.InternalDraftPolicy.Person,
-            };
-        }).ToList();
+                var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
+                return new ContractListItemDto(
+                    row.DocumentId,
+                    row.Code,
+                    row.Name,
+                    row.CustomerName,
+                    StatusKey(row.Status),
+                    version?.ContractVersionTotalamount ?? 0,
+                    version?.ContractVersionVersionNo,
+                    version is not null && online.Contains(version.ContractVersionId),
+                    latest.GetValueOrDefault(row.DocumentId),
+                    row.PaperCopies
+                )
+                {
+                    PartyType = businessIds.Contains(row.DocumentId)
+                        ? ContractManagement.Domain.Internal.InternalDraftPolicy.Business
+                        : ContractManagement.Domain.Internal.InternalDraftPolicy.Person,
+                };
+            })
+            .ToList();
     }
 
-    public async Task<IReadOnlyList<ContractListItemDto>> ListContractsForCustomerAsync(long customerId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ContractListItemDto>> ListContractsForCustomerAsync(
+        long customerId,
+        CancellationToken cancellationToken
+    )
     {
-        var contracts = await CustomerContracts(customerId).OrderByDescending(row => row.DocumentId).Take(200).ToListAsync(cancellationToken);
+        var contracts = await CustomerContracts(customerId)
+            .OrderByDescending(row => row.DocumentId)
+            .Take(200)
+            .ToListAsync(cancellationToken);
         var ids = contracts.Select(row => row.DocumentId).ToList();
         var versionIds = contracts.Select(row => row.CurrentVersionId).OfType<long>().ToList();
-        var versions = await db.ContractVersions.AsNoTracking().Where(version => versionIds.Contains(version.ContractVersionId))
+        var versions = await db
+            .ContractVersions.AsNoTracking()
+            .Where(version => versionIds.Contains(version.ContractVersionId))
             .ToDictionaryAsync(version => version.ContractVersionId, cancellationToken);
         var online = await SignedOnlineVersionsAsync(versionIds, cancellationToken);
         var withCustomerScan = await (
-                from documentFile in db.ContractDocumentFiles.AsNoTracking()
-                join file in db.FileStorages.AsNoTracking() on documentFile.FileStorageFileid equals file.FileStorageFileid
-                where ids.Contains(documentFile.ContractDocumentId) && file.FileStorageUploadedbycustomerid == customerId
-                select documentFile.ContractDocumentId)
-            .Distinct().ToListAsync(cancellationToken);
-        return contracts.Select(row =>
-        {
-            var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
-            return new ContractListItemDto(row.DocumentId, row.Code, row.Name, row.CustomerName, StatusKey(row.Status),
-                version?.ContractVersionTotalamount ?? 0, version?.ContractVersionVersionNo,
-                version is not null && online.Contains(version.ContractVersionId),
-                withCustomerScan.Contains(row.DocumentId) ? "Ready" : null);
-        }).ToList();
+            from documentFile in db.ContractDocumentFiles.AsNoTracking()
+            join file in db.FileStorages.AsNoTracking() on documentFile.FileStorageFileid equals file.FileStorageFileid
+            where ids.Contains(documentFile.ContractDocumentId) && file.FileStorageUploadedbycustomerid == customerId
+            select documentFile.ContractDocumentId
+        )
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return contracts
+            .Select(row =>
+            {
+                var version = row.CurrentVersionId is { } id ? versions.GetValueOrDefault(id) : null;
+                return new ContractListItemDto(
+                    row.DocumentId,
+                    row.Code,
+                    row.Name,
+                    row.CustomerName,
+                    StatusKey(row.Status),
+                    version?.ContractVersionTotalamount ?? 0,
+                    version?.ContractVersionVersionNo,
+                    version is not null && online.Contains(version.ContractVersionId),
+                    withCustomerScan.Contains(row.DocumentId) ? "Ready" : null
+                );
+            })
+            .ToList();
     }
 
     private IQueryable<ContractRow> CustomerContracts(long customerId) =>
@@ -190,25 +259,34 @@ public sealed class SignedEvidenceService(
         from customer in customers.DefaultIfEmpty()
         select new ContractRow
         {
-            DocumentId = document.ContractDocumentId, Code = document.ContractDocumentCode, Name = document.ContractDocumentName,
-            Status = document.ContractDocumentStatus, CurrentVersionId = document.ContractDocumentCurrentVersionId,
+            DocumentId = document.ContractDocumentId,
+            Code = document.ContractDocumentCode,
+            Name = document.ContractDocumentName,
+            Status = document.ContractDocumentStatus,
+            CurrentVersionId = document.ContractDocumentCurrentVersionId,
             OwnerId = document.EmployeeId,
             CustomerName = db.CustomerBusinesses.Where(business => business.CustomerId == document.CustomerId)
-                .OrderBy(business => business.CustomerBusinessId).Select(business => business.CustomerBusinessLegalName).FirstOrDefault()
+                .OrderBy(business => business.CustomerBusinessId)
+                .Select(business => business.CustomerBusinessLegalName)
+                .FirstOrDefault()
                 ?? (customer != null ? customer.CustomerDisplayName : ""),
-            TaxCode = null, Phone = customer != null ? customer.CustomerPersonalPhone : null,
+            TaxCode = null,
+            Phone = customer != null ? customer.CustomerPersonalPhone : null,
         };
 
     public async Task<SignedEvidenceOverviewDto> GetOverviewAsync(long documentId, CancellationToken cancellationToken)
     {
         var contract = await GetContractAsync(documentId, cancellationToken);
         var version = contract.CurrentVersionId is { } versionId
-            ? await db.ContractVersions.AsNoTracking().SingleOrDefaultAsync(
-                candidate => candidate.ContractVersionId == versionId && candidate.ContractDocumentId == documentId,
-                cancellationToken)
+            ? await db
+                .ContractVersions.AsNoTracking()
+                .SingleOrDefaultAsync(
+                    candidate => candidate.ContractVersionId == versionId && candidate.ContractDocumentId == documentId,
+                    cancellationToken
+                )
             : null;
-        var signedOnline = version is not null
-            && (await SignedOnlineVersionsAsync([version.ContractVersionId], cancellationToken)).Count > 0;
+        var signedOnline =
+            version is not null && (await SignedOnlineVersionsAsync([version.ContractVersionId], cancellationToken)).Count > 0;
 
         var rows = await EvidenceRows(documentIds: [documentId]).ToListAsync(cancellationToken);
         var evidences = await ToDtosAsync(contract, rows, cancellationToken);
@@ -230,7 +308,8 @@ public sealed class SignedEvidenceService(
                     version.ContractVersionId,
                     version.ContractVersionVersionNo,
                     version.ContractVersionIslocked,
-                    version.ContractVersionSigndate is { } signDate ? DateOnly.FromDateTime(signDate).ToString("yyyy-MM-dd") : null),
+                    version.ContractVersionSigndate is { } signDate ? DateOnly.FromDateTime(signDate).ToString("yyyy-MM-dd") : null
+                ),
             signedOnline,
             blocked is null,
             blocked,
@@ -238,33 +317,45 @@ public sealed class SignedEvidenceService(
             await HistoryAsync(rows, cancellationToken),
             version is null ? [] : await PaperStepsAsync(version.ContractVersionId, cancellationToken),
             contract.PaperCopies,
-            await AttachmentsAsync(documentId, cancellationToken));
+            await AttachmentsAsync(documentId, cancellationToken)
+        );
     }
 
     /// <summary>The documents attached to a contract (handover record, appendix…), each with its paper copies.</summary>
     private async Task<IReadOnlyList<AttachedPaperDto>> AttachmentsAsync(long documentId, CancellationToken cancellationToken)
     {
-        var childIds = db.ContractDocumentRelations.AsNoTracking()
-            .Where(relation => relation.ParentDocumentId == documentId && relation.ContractDocumentRelationType == InternalRepository.ChildRelation)
+        var childIds = db
+            .ContractDocumentRelations.AsNoTracking()
+            .Where(relation =>
+                relation.ParentDocumentId == documentId && relation.ContractDocumentRelationType == InternalRepository.ChildRelation
+            )
             .Select(relation => relation.ChildDocumentId);
-        return (await Contracts().Where(row => childIds.Contains(row.DocumentId)).OrderBy(row => row.DocumentId).ToListAsync(cancellationToken))
-            .Select(row => new AttachedPaperDto(row.DocumentId, row.Code, row.Name, StatusKey(row.Status), row.PaperCopies)).ToList();
+        return (
+            await Contracts().Where(row => childIds.Contains(row.DocumentId)).OrderBy(row => row.DocumentId).ToListAsync(cancellationToken)
+        )
+            .Select(row => new AttachedPaperDto(row.DocumentId, row.Code, row.Name, StatusKey(row.Status), row.PaperCopies))
+            .ToList();
     }
 
     /// <summary>The steps whose last record for this version says done.</summary>
     private async Task<IReadOnlyList<string>> PaperStepsAsync(long versionId, CancellationToken cancellationToken)
     {
-        var records = await db.AuditLogs.AsNoTracking()
+        var records = await db
+            .AuditLogs.AsNoTracking()
             .Where(a => a.ActionType == PaperStepAction && a.EntityName == VersionEntity && a.EntityId == versionId.ToString())
-            .OrderBy(a => a.AuditLogId).Select(a => a.NewData).ToListAsync(cancellationToken);
+            .OrderBy(a => a.AuditLogId)
+            .Select(a => a.NewData)
+            .ToListAsync(cancellationToken);
         var done = new Dictionary<string, bool>();
         foreach (var json in records)
         {
-            if (json is null) continue;
+            if (json is null)
+                continue;
             try
             {
                 var step = JsonSerializer.Deserialize<PaperStepRequest>(json, Json);
-                if (step is not null && PaperSteps.Contains(step.Step)) done[step.Step] = step.Done;
+                if (step is not null && PaperSteps.Contains(step.Step))
+                    done[step.Step] = step.Done;
             }
             catch (JsonException) { }
         }
@@ -272,9 +363,14 @@ public sealed class SignedEvidenceService(
     }
 
     /// <summary>Records a paper-signing step for the contract's current version, so it survives a reload and shows who did it.</summary>
-    public async Task<SignedEvidenceOverviewDto> SetPaperStepAsync(long documentId, PaperStepRequest request, CancellationToken cancellationToken)
+    public async Task<SignedEvidenceOverviewDto> SetPaperStepAsync(
+        long documentId,
+        PaperStepRequest request,
+        CancellationToken cancellationToken
+    )
     {
-        if (request is null || !PaperSteps.Contains(request.Step)) throw new ArgumentException("Bước ký giấy không hợp lệ.");
+        if (request is null || !PaperSteps.Contains(request.Step))
+            throw new ArgumentException("Bước ký giấy không hợp lệ.");
         var contract = await GetContractAsync(documentId, cancellationToken);
         var versionId = contract.CurrentVersionId ?? throw new InvalidOperationException("Hợp đồng chưa có phiên bản.");
         db.AuditLogs.Add(Audit(PaperStepAction, VersionEntity, versionId, null, new { step = request.Step, done = request.Done }));
@@ -283,18 +379,42 @@ public sealed class SignedEvidenceService(
     }
 
     /// <summary>Saves the paper copies printed, sent to and returned by the customer (totals so far).</summary>
-    public async Task<SignedEvidenceOverviewDto> SetPaperCopiesAsync(long documentId, PaperCopiesDto request, CancellationToken cancellationToken)
+    public async Task<SignedEvidenceOverviewDto> SetPaperCopiesAsync(
+        long documentId,
+        PaperCopiesDto request,
+        CancellationToken cancellationToken
+    )
     {
-        if (request is null) throw new ArgumentException("Thiếu số bản giấy.");
+        if (request is null)
+            throw new ArgumentException("Thiếu số bản giấy.");
         var sentDate = request.Sent > 0 ? request.SentDate : null;
         var returnedDate = request.Returned > 0 ? request.ReturnedDate : null;
         var items = request.Items?.Select(item => item with { Name = item.Name?.Trim() ?? "" }).ToList();
-        if (ContractManagement.Domain.Internal.PaperCopyPolicy.Problem(request.Printed, request.ExpectedReturn, request.Sent, sentDate,
-                request.Returned, returnedDate, DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), request.ReturnDays, items) is { } problem)
+        if (
+            ContractManagement.Domain.Internal.PaperCopyPolicy.Problem(
+                request.Printed,
+                request.ExpectedReturn,
+                request.Sent,
+                sentDate,
+                request.Returned,
+                returnedDate,
+                DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)),
+                request.ReturnDays,
+                items
+            ) is
+            { } problem
+        )
             throw new ArgumentException(problem);
 
         var contract = await GetContractAsync(documentId, cancellationToken);
-        if (contract.Status is not ((int)ContractDocumentStatus.PendingSignature or (int)ContractDocumentStatus.Signed or (int)ContractDocumentStatus.Completed))
+        if (
+            contract.Status
+            is not (
+                (int)ContractDocumentStatus.PendingSignature
+                or (int)ContractDocumentStatus.Signed
+                or (int)ContractDocumentStatus.Completed
+            )
+        )
             throw new InternalAppException(409, "Chỉ ghi nhận gửi, nhận bản giấy khi hợp đồng đang chờ ký hoặc đã ký.");
         if (contract.CurrentVersionId is { } versionId && (await SignedOnlineVersionsAsync([versionId], cancellationToken)).Count > 0)
             throw new InternalAppException(409, "Hợp đồng đang hoặc đã ký online nên không theo dõi bản giấy.");
@@ -308,8 +428,14 @@ public sealed class SignedEvidenceService(
         document.ReturnedDate = returnedDate;
         document.ReturnDays = request.ReturnDays;
         document.PaperItems = items is { Count: > 0 } ? items : null;
-        try { await db.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateConcurrencyException) { throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang."); }
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang.");
+        }
         return await GetOverviewAsync(documentId, cancellationToken);
     }
 
@@ -325,11 +451,13 @@ public sealed class SignedEvidenceService(
 
     public async Task<ScanKeywordStateDto> GetKeywordStateAsync(long fileId, CancellationToken cancellationToken)
     {
-        var job = await db.OcrJobs.AsNoTracking()
+        var job = await db
+            .OcrJobs.AsNoTracking()
             .Where(candidate => candidate.FileStorageFileid == fileId)
             .OrderByDescending(candidate => candidate.OcrJobId)
             .FirstOrDefaultAsync(cancellationToken);
-        var keywords = await db.ContractScanKeywords.AsNoTracking()
+        var keywords = await db
+            .ContractScanKeywords.AsNoTracking()
             .Where(keyword => keyword.FileStorageFileid == fileId)
             .ToListAsync(cancellationToken);
         return KeywordState(job, keywords, ocrOptions.Value.KeywordMaxPages);
@@ -345,7 +473,8 @@ public sealed class SignedEvidenceService(
         DateOnly signDate,
         string fileName,
         byte[] content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var contract = await GetContractAsync(documentId, cancellationToken);
         if (contract.CurrentVersionId != versionId)
@@ -353,7 +482,8 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, "Phiên bản đã chọn không còn là phiên bản đã thống nhất của hợp đồng. Hãy tải lại trang.");
         }
 
-        var version = await db.ContractVersions.AsNoTracking()
+        var version = await db
+            .ContractVersions.AsNoTracking()
             .SingleAsync(candidate => candidate.ContractVersionId == versionId, cancellationToken);
         var signedOnline = (await SignedOnlineVersionsAsync([versionId], cancellationToken)).Count > 0;
         var fullyOnline = signedOnline && await SignedFullyOnlineAsync(versionId, cancellationToken);
@@ -363,8 +493,16 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, reason);
         }
 
-        return await FileEvidenceAsync(contract, versionId, signDate, fileName, content, replaced: null, replaceReason: null,
-            cancellationToken);
+        return await FileEvidenceAsync(
+            contract,
+            versionId,
+            signDate,
+            fileName,
+            content,
+            replaced: null,
+            replaceReason: null,
+            cancellationToken
+        );
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -376,7 +514,8 @@ public sealed class SignedEvidenceService(
         string fileName,
         byte[] content,
         string reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var old = await GetEvidenceRowAsync(evidenceId, cancellationToken);
         var contract = await GetContractAsync(old.DocumentId, cancellationToken);
@@ -391,15 +530,26 @@ public sealed class SignedEvidenceService(
         }
 
         var rows = await EvidenceRows(documentIds: [old.DocumentId]).ToListAsync(cancellationToken);
-        if (rows.Any(row => row.VersionId == old.VersionId
-                && row.Evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview))
+        if (
+            rows.Any(row =>
+                row.VersionId == old.VersionId && row.Evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
+            )
+        )
         {
             throw new InternalAppException(409, "Đang có một bản ký chờ kiểm tra. Hãy xử lý bản đó trước.");
         }
 
         // The same paper was signed once: the replacement keeps its version and signing date.
-        return await FileEvidenceAsync(contract, old.VersionId, old.Evidence.ContractSignedEvidenceSigndate, fileName, content,
-            old.Evidence, reason.Trim(), cancellationToken);
+        return await FileEvidenceAsync(
+            contract,
+            old.VersionId,
+            old.Evidence.ContractSignedEvidenceSigndate,
+            fileName,
+            content,
+            old.Evidence,
+            reason.Trim(),
+            cancellationToken
+        );
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -418,7 +568,9 @@ public sealed class SignedEvidenceService(
         var replacing = row.Evidence.SupersedesEvidenceId;
         // A contract both parties signed by OTP may later file its printed copy with the red seal: filed only, the
         // signing date, the payment due dates and the status stay those of the OTP signing.
-        var stampedCopy = replacing is null && contract.Status == (int)ContractDocumentStatus.Signed
+        var stampedCopy =
+            replacing is null
+            && contract.Status == (int)ContractDocumentStatus.Signed
             && await SignedFullyOnlineAsync(row.VersionId, cancellationToken);
         if (replacing is null && !stampedCopy && contract.Status != (int)ContractDocumentStatus.PendingSignature)
         {
@@ -435,85 +587,126 @@ public sealed class SignedEvidenceService(
         // A different customer tax code means another legal entity signed: no note makes that paper valid.
         if (checks.Any(check => check.Field == nameof(ScanKeywordType.TaxCode) && check.Result == "Mismatch"))
         {
-            throw new InternalAppException(409, "Mã số thuế khách hàng trên bản ký không khớp hồ sơ. Không thể xác nhận hợp lệ; hãy từ chối bản ký này.");
+            throw new InternalAppException(
+                409,
+                "Mã số thuế khách hàng trên bản ký không khớp hồ sơ. Không thể xác nhận hợp lệ; hãy từ chối bản ký này."
+            );
         }
         if (NeedsNote(state, checks) && string.IsNullOrWhiteSpace(note))
         {
             throw Invalid(
                 "Note",
-                "Nội dung đọc được chưa khớp hồ sơ hoặc chưa đọc được. Hãy ghi rõ đã đối chiếu thế nào trước khi xác nhận.");
+                "Nội dung đọc được chưa khớp hồ sơ hoặc chưa đọc được. Hãy ghi rõ đã đối chiếu thế nào trước khi xác nhận."
+            );
         }
 
         var employeeId = currentEmployee.EmployeeId;
         var now = DateTime.UtcNow;
-        await db.ExecuteInTransactionAsync(async () =>
-        {
-            var evidence = await db.ContractSignedEvidences.SingleAsync(
-                candidate => candidate.ContractSignedEvidenceId == evidenceId, cancellationToken);
-            db.Entry(evidence).Property(candidate => candidate.Rowversion).OriginalValue = row.Evidence.Rowversion;
-            evidence.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Accepted;
-            db.AuditLogs.Add(Audit(AcceptedAction, EvidenceEntity, evidenceId, null, new { note = note?.Trim() }));
-
-            if (replacing is { } oldId)
+        await db.ExecuteInTransactionAsync(
+            async () =>
             {
-                // F19 step 4: the old evidence is marked replaced only now that the new one is valid.
-                var old = await db.ContractSignedEvidences.SingleAsync(
-                    candidate => candidate.ContractSignedEvidenceId == oldId, cancellationToken);
-                if (old.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.Accepted)
+                var evidence = await db.ContractSignedEvidences.SingleAsync(
+                    candidate => candidate.ContractSignedEvidenceId == evidenceId,
+                    cancellationToken
+                );
+                db.Entry(evidence).Property(candidate => candidate.Rowversion).OriginalValue = row.Evidence.Rowversion;
+                evidence.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Accepted;
+                db.AuditLogs.Add(Audit(AcceptedAction, EvidenceEntity, evidenceId, null, new { note = note?.Trim() }));
+
+                if (replacing is { } oldId)
                 {
-                    old.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Superseded;
-                    old.SupersededByEmployeeId = employeeId;
-                    old.SupersededAt = now;
-                    db.AuditLogs.Add(Audit(SupersededAction, EvidenceEntity, oldId, null, new { by = evidenceId }));
+                    // F19 step 4: the old evidence is marked replaced only now that the new one is valid.
+                    var old = await db.ContractSignedEvidences.SingleAsync(
+                        candidate => candidate.ContractSignedEvidenceId == oldId,
+                        cancellationToken
+                    );
+                    if (old.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.Accepted)
+                    {
+                        old.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Superseded;
+                        old.SupersededByEmployeeId = employeeId;
+                        old.SupersededAt = now;
+                        db.AuditLogs.Add(Audit(SupersededAction, EvidenceEntity, oldId, null, new { by = evidenceId }));
+                    }
                 }
-            }
-            else if (stampedCopy)
-            {
-                db.AuditLogs.Add(Audit(StampedCopyAction, DocumentEntity, row.DocumentId, null, new { evidenceId }));
-            }
-            else
-            {
-                // F18 step 5: signing date, version lock and overall status.
-                var version = await db.ContractVersions.SingleAsync(
-                    candidate => candidate.ContractVersionId == row.VersionId, cancellationToken);
-                version.ContractVersionSigndate = row.Evidence.ContractSignedEvidenceSigndate.ToDateTime(TimeOnly.MinValue);
-                await PaymentDueDates.OnSigned(db, row.DocumentId, row.VersionId, version.ContractVersionSigndate.Value, now, cancellationToken);
-                if (!version.ContractVersionIslocked)
+                else if (stampedCopy)
                 {
-                    version.ContractVersionIslocked = true;
-                    version.ContractVersionLockeddate = now;
-                    version.ContractVersionLockedbyemployeeid = (int)employeeId;
+                    db.AuditLogs.Add(Audit(StampedCopyAction, DocumentEntity, row.DocumentId, null, new { evidenceId }));
+                }
+                else
+                {
+                    // F18 step 5: signing date, version lock and overall status.
+                    var version = await db.ContractVersions.SingleAsync(
+                        candidate => candidate.ContractVersionId == row.VersionId,
+                        cancellationToken
+                    );
+                    version.ContractVersionSigndate = row.Evidence.ContractSignedEvidenceSigndate.ToDateTime(TimeOnly.MinValue);
+                    await PaymentDueDates.OnSigned(
+                        db,
+                        row.DocumentId,
+                        row.VersionId,
+                        version.ContractVersionSigndate.Value,
+                        now,
+                        cancellationToken
+                    );
+                    if (!version.ContractVersionIslocked)
+                    {
+                        version.ContractVersionIslocked = true;
+                        version.ContractVersionLockeddate = now;
+                        version.ContractVersionLockedbyemployeeid = (int)employeeId;
+                    }
+
+                    var signed = await db
+                        .ContractDocuments.Where(document =>
+                            document.ContractDocumentId == row.DocumentId
+                            && document.ContractDocumentStatus == (int)ContractDocumentStatus.PendingSignature
+                        )
+                        .ExecuteUpdateAsync(
+                            setters =>
+                                setters
+                                    .SetProperty(document => document.ContractDocumentStatus, (int)ContractDocumentStatus.Signed)
+                                    .SetProperty(document => document.UpdatedDate, now),
+                            cancellationToken
+                        );
+                    if (signed == 0)
+                    {
+                        throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang.");
+                    }
+
+                    db.AuditLogs.Add(
+                        Audit(
+                            ContractSignedAction,
+                            DocumentEntity,
+                            row.DocumentId,
+                            new { status = StatusKey((int)ContractDocumentStatus.PendingSignature) },
+                            new
+                            {
+                                status = StatusKey((int)ContractDocumentStatus.Signed),
+                                evidenceId,
+                                signDate = row.Evidence.ContractSignedEvidenceSigndate,
+                            }
+                        )
+                    );
                 }
 
-                var signed = await db.ContractDocuments
-                    .Where(document => document.ContractDocumentId == row.DocumentId
-                        && document.ContractDocumentStatus == (int)ContractDocumentStatus.PendingSignature)
-                    .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(document => document.ContractDocumentStatus, (int)ContractDocumentStatus.Signed)
-                            .SetProperty(document => document.UpdatedDate, now),
-                        cancellationToken);
-                if (signed == 0)
-                {
-                    throw new InternalAppException(409, "Hợp đồng vừa được người khác cập nhật. Hãy tải lại trang.");
-                }
-
-                db.AuditLogs.Add(Audit(ContractSignedAction, DocumentEntity, row.DocumentId,
-                    new { status = StatusKey((int)ContractDocumentStatus.PendingSignature) },
-                    new { status = StatusKey((int)ContractDocumentStatus.Signed), evidenceId, signDate = row.Evidence.ContractSignedEvidenceSigndate }));
-            }
-
-            // The OTP-signed PDF stays the version's primary file: the stamped copy is kept beside it.
-            if (!stampedCopy && !(replacing is not null && await SignedFullyOnlineAsync(row.VersionId, cancellationToken)))
-                await MakePrimaryAsync(row, cancellationToken);
-            await NotifyAsync(contract, evidenceId, "SIGNED_EVIDENCE_ACCEPTED",
-                $"Bản ký giấy hợp lệ: {contract.Code ?? contract.Name}",
-                stampedCopy ? "Đã lưu bản đóng dấu đỏ của hợp đồng. Ngày ký và trạng thái hợp đồng không đổi."
-                : replacing is null
-                    ? $"Bản ký giấy đã được xác nhận. Hợp đồng chuyển sang Đã ký, ngày ký {row.Evidence.ContractSignedEvidenceSigndate:dd/MM/yyyy}."
-                    : "Bản ký thay thế đã được xác nhận; bản cũ được giữ trong lịch sử.",
-                row.Evidence.UploadedByEmployeeid, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
-        }, cancellationToken);
+                // The OTP-signed PDF stays the version's primary file: the stamped copy is kept beside it.
+                if (!stampedCopy && !(replacing is not null && await SignedFullyOnlineAsync(row.VersionId, cancellationToken)))
+                    await MakePrimaryAsync(row, cancellationToken);
+                await NotifyAsync(
+                    contract,
+                    evidenceId,
+                    "SIGNED_EVIDENCE_ACCEPTED",
+                    $"Bản ký giấy hợp lệ: {contract.Code ?? contract.Name}",
+                    stampedCopy ? "Đã lưu bản đóng dấu đỏ của hợp đồng. Ngày ký và trạng thái hợp đồng không đổi."
+                        : replacing is null
+                            ? $"Bản ký giấy đã được xác nhận. Hợp đồng chuyển sang Đã ký, ngày ký {row.Evidence.ContractSignedEvidenceSigndate:dd/MM/yyyy}."
+                        : "Bản ký thay thế đã được xác nhận; bản cũ được giữ trong lịch sử.",
+                    row.Evidence.UploadedByEmployeeid,
+                    cancellationToken
+                );
+                await db.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken
+        );
     }
 
     public async Task RejectAsync(long evidenceId, string reason, CancellationToken cancellationToken)
@@ -525,19 +718,29 @@ public sealed class SignedEvidenceService(
             throw new InternalAppException(409, "Bản ký này không còn chờ kiểm tra. Hãy tải lại trang.");
         }
 
-        await db.ExecuteInTransactionAsync(async () =>
-        {
-            var evidence = await db.ContractSignedEvidences.SingleAsync(
-                candidate => candidate.ContractSignedEvidenceId == evidenceId, cancellationToken);
-            db.Entry(evidence).Property(candidate => candidate.Rowversion).OriginalValue = row.Evidence.Rowversion;
-            evidence.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Rejected;
-            db.AuditLogs.Add(Audit(RejectedAction, EvidenceEntity, evidenceId, null, new { reason = reason.Trim() }));
-            await NotifyAsync(contract, evidenceId, "SIGNED_EVIDENCE_REJECTED",
-                $"Bản ký giấy không hợp lệ: {contract.Code ?? contract.Name}",
-                $"Lý do: {reason.Trim()}",
-                row.Evidence.UploadedByEmployeeid, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
-        }, cancellationToken);
+        await db.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var evidence = await db.ContractSignedEvidences.SingleAsync(
+                    candidate => candidate.ContractSignedEvidenceId == evidenceId,
+                    cancellationToken
+                );
+                db.Entry(evidence).Property(candidate => candidate.Rowversion).OriginalValue = row.Evidence.Rowversion;
+                evidence.ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.Rejected;
+                db.AuditLogs.Add(Audit(RejectedAction, EvidenceEntity, evidenceId, null, new { reason = reason.Trim() }));
+                await NotifyAsync(
+                    contract,
+                    evidenceId,
+                    "SIGNED_EVIDENCE_REJECTED",
+                    $"Bản ký giấy không hợp lệ: {contract.Code ?? contract.Name}",
+                    $"Lý do: {reason.Trim()}",
+                    row.Evidence.UploadedByEmployeeid,
+                    cancellationToken
+                );
+                await db.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken
+        );
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -548,8 +751,8 @@ public sealed class SignedEvidenceService(
     public async Task<ScanKeywordStateDto> RetryKeywordsAsync(long evidenceId, string? fileKey, CancellationToken cancellationToken)
     {
         var row = await GetEvidenceRowAsync(evidenceId, cancellationToken);
-        var job = await db.OcrJobs
-            .Where(candidate => candidate.FileStorageFileid == row.FileId)
+        var job = await db
+            .OcrJobs.Where(candidate => candidate.FileStorageFileid == row.FileId)
             .OrderByDescending(candidate => candidate.OcrJobId)
             .FirstOrDefaultAsync(cancellationToken);
         if (job is null || job.OcrJobProcessingStatus is OcrJobStatuses.Queued or OcrJobStatuses.Processing)
@@ -565,13 +768,16 @@ public sealed class SignedEvidenceService(
         job.OcrJobProcessingStatus = OcrJobStatuses.Queued;
         job.ErrorMessage = null;
         job.CompletedAt = null;
-        await db.OcrBatches
-            .Where(batch => batch.OcrPatchId == job.OcrBatchId)
-            .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(batch => batch.BatchStatus, OcrBatchStatuses.Pending)
-                    .SetProperty(batch => batch.UpdatedByEmployeeId, currentEmployee.EmployeeId)
-                    .SetProperty(batch => batch.UpdatedAt, DateTime.UtcNow),
-                cancellationToken);
+        await db
+            .OcrBatches.Where(batch => batch.OcrPatchId == job.OcrBatchId)
+            .ExecuteUpdateAsync(
+                setters =>
+                    setters
+                        .SetProperty(batch => batch.BatchStatus, OcrBatchStatuses.Pending)
+                        .SetProperty(batch => batch.UpdatedByEmployeeId, currentEmployee.EmployeeId)
+                        .SetProperty(batch => batch.UpdatedAt, DateTime.UtcNow),
+                cancellationToken
+            );
         await db.SaveChangesAsync(cancellationToken);
         return await GetKeywordStateAsync(row.FileId, cancellationToken);
     }
@@ -581,11 +787,15 @@ public sealed class SignedEvidenceService(
         var row = await GetEvidenceRowAsync(evidenceId, cancellationToken);
         var (keywordType, normalised) = ParseTypedKeyword(type, value);
 
-        if (await db.ContractScanKeywords.AnyAsync(
-                keyword => keyword.FileStorageFileid == row.FileId
+        if (
+            await db.ContractScanKeywords.AnyAsync(
+                keyword =>
+                    keyword.FileStorageFileid == row.FileId
                     && keyword.ContractScanKeywordType == (int)keywordType
                     && keyword.ContractScanKeywordValue == normalised,
-                cancellationToken))
+                cancellationToken
+            )
+        )
         {
             throw new InternalAppException(409, "Từ khóa này đã có.");
         }
@@ -600,7 +810,9 @@ public sealed class SignedEvidenceService(
             CreatedAt = DateTime.UtcNow,
         };
         db.ContractScanKeywords.Add(keyword);
-        db.AuditLogs.Add(Audit(KeywordAddedAction, EvidenceEntity, evidenceId, null, new { type = keywordType.ToString(), value = normalised }));
+        db.AuditLogs.Add(
+            Audit(KeywordAddedAction, EvidenceEntity, evidenceId, null, new { type = keywordType.ToString(), value = normalised })
+        );
         await db.SaveChangesAsync(cancellationToken);
         return ToDto(keyword);
     }
@@ -614,38 +826,50 @@ public sealed class SignedEvidenceService(
         }
 
         var normalised = ContractScanKeywordExtractor.NormaliseTyped(keywordType, value)
-            ?? throw Invalid("Value", keywordType switch
-            {
-                ScanKeywordType.ContractCode => "Số hợp đồng phải có từ 4 đến 64 ký tự.",
-                ScanKeywordType.TaxCode => "Mã số thuế phải có 10 hoặc 13 chữ số.",
-                ScanKeywordType.CustomerName => "Tên khách hàng phải có từ 3 đến 200 ký tự.",
-                ScanKeywordType.Email => "Email không hợp lệ (ví dụ: ten@congty.vn, tối đa 64 ký tự).",
-                _ => "Số điện thoại phải có 10 hoặc 11 chữ số và bắt đầu bằng 0.",
-            });
+            ?? throw Invalid(
+                "Value",
+                keywordType switch
+                {
+                    ScanKeywordType.ContractCode => "Số hợp đồng phải có từ 4 đến 64 ký tự.",
+                    ScanKeywordType.TaxCode => "Mã số thuế phải có 10 hoặc 13 chữ số.",
+                    ScanKeywordType.CustomerName => "Tên khách hàng phải có từ 3 đến 200 ký tự.",
+                    ScanKeywordType.Email => "Email không hợp lệ (ví dụ: ten@congty.vn, tối đa 64 ký tự).",
+                    _ => "Số điện thoại phải có 10 hoặc 11 chữ số và bắt đầu bằng 0.",
+                }
+            );
         return (keywordType, normalised);
     }
 
-    internal static ScanSearchMatchDto ToMatchDto(ContractScanKeyword keyword) => new(
-        ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(),
-        keyword.ContractScanKeywordValue,
-        keyword.ContractScanKeywordPagenumber,
-        ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString());
+    internal static ScanSearchMatchDto ToMatchDto(ContractScanKeyword keyword) =>
+        new(
+            ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(),
+            keyword.ContractScanKeywordValue,
+            keyword.ContractScanKeywordPagenumber,
+            ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString()
+        );
 
     public async Task RemoveKeywordAsync(long evidenceId, long keywordId, CancellationToken cancellationToken)
     {
         var row = await GetEvidenceRowAsync(evidenceId, cancellationToken);
         var keyword = await db.ContractScanKeywords.SingleOrDefaultAsync(
-                candidate => candidate.ContractScanKeywordId == keywordId && candidate.FileStorageFileid == row.FileId,
-                cancellationToken)
-            ?? throw new InternalAppException(404, "Không tìm thấy từ khóa.");
+            candidate => candidate.ContractScanKeywordId == keywordId && candidate.FileStorageFileid == row.FileId,
+            cancellationToken
+        ) ?? throw new InternalAppException(404, "Không tìm thấy từ khóa.");
         if (keyword.ContractScanKeywordSource != (int)ScanKeywordSource.Manual)
         {
             throw new InternalAppException(409, "Chỉ xóa được từ khóa thêm bằng tay.");
         }
 
         db.ContractScanKeywords.Remove(keyword);
-        db.AuditLogs.Add(Audit(KeywordRemovedAction, EvidenceEntity, evidenceId,
-            new { type = ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(), value = keyword.ContractScanKeywordValue }, null));
+        db.AuditLogs.Add(
+            Audit(
+                KeywordRemovedAction,
+                EvidenceEntity,
+                evidenceId,
+                new { type = ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(), value = keyword.ContractScanKeywordValue },
+                null
+            )
+        );
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -656,21 +880,24 @@ public sealed class SignedEvidenceService(
     public async Task<IReadOnlyList<ScanSearchResultDto>> SearchResultsAsync(
         IReadOnlyCollection<ContractScanKeyword> found,
         int maxResults,
-        CancellationToken cancellationToken, List<long>? pageFiles = null)
+        CancellationToken cancellationToken,
+        List<long>? pageFiles = null
+    )
     {
         var fileIds = pageFiles ?? found.Select(keyword => keyword.FileStorageFileid).Distinct().ToList();
         var rows = (await EvidenceRows(fileIds: fileIds).ToListAsync(cancellationToken))
-            .Where(row => row.Evidence.ContractSignedEvidenceStatus is (int)SignedEvidenceStatus.PendingReview
-                or (int)SignedEvidenceStatus.Accepted)
+            .Where(row =>
+                row.Evidence.ContractSignedEvidenceStatus is (int)SignedEvidenceStatus.PendingReview or (int)SignedEvidenceStatus.Accepted
+            )
             .ToList();
         var documentIds = rows.Select(row => row.DocumentId).Distinct().ToList();
-        var contracts = await Contracts().Where(row => documentIds.Contains(row.DocumentId))
+        var contracts = await Contracts()
+            .Where(row => documentIds.Contains(row.DocumentId))
             .ToDictionaryAsync(row => row.DocumentId, cancellationToken);
         var byFile = found.ToLookup(keyword => keyword.FileStorageFileid);
         var emails = await EmailsAsync(db, rows.Select(row => row.FileId).ToList(), cancellationToken);
 
-        return rows
-            .Where(row => contracts.ContainsKey(row.DocumentId))
+        return rows.Where(row => contracts.ContainsKey(row.DocumentId))
             .OrderByDescending(row => row.Evidence.UploadedAt)
             .Take(maxResults)
             .Select(row =>
@@ -691,21 +918,31 @@ public sealed class SignedEvidenceService(
                             ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(),
                             keyword.ContractScanKeywordValue,
                             keyword.ContractScanKeywordPagenumber,
-                            ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString()))
+                            ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString()
+                        ))
                         .ToList(),
-                    emails[row.FileId].ToList());
+                    emails[row.FileId].ToList()
+                );
             })
             .ToList();
     }
 
     /// <summary>The email addresses on each scan (read by OCR or typed), to offer as recipients when sending it.</summary>
-    internal static async Task<ILookup<long, string>> EmailsAsync(MasterDbContext db, IReadOnlyCollection<long> fileIds, CancellationToken cancellationToken) =>
-        (await db.ContractScanKeywords.AsNoTracking()
-            .Where(keyword => keyword.ContractScanKeywordType == (int)ScanKeywordType.Email && fileIds.Contains(keyword.FileStorageFileid))
-            .OrderBy(keyword => keyword.ContractScanKeywordId)
-            .Select(keyword => new { keyword.FileStorageFileid, keyword.ContractScanKeywordValue })
-            .ToListAsync(cancellationToken))
-        .ToLookup(keyword => keyword.FileStorageFileid, keyword => keyword.ContractScanKeywordValue);
+    internal static async Task<ILookup<long, string>> EmailsAsync(
+        MasterDbContext db,
+        IReadOnlyCollection<long> fileIds,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await db
+                .ContractScanKeywords.AsNoTracking()
+                .Where(keyword =>
+                    keyword.ContractScanKeywordType == (int)ScanKeywordType.Email && fileIds.Contains(keyword.FileStorageFileid)
+                )
+                .OrderBy(keyword => keyword.ContractScanKeywordId)
+                .Select(keyword => new { keyword.FileStorageFileid, keyword.ContractScanKeywordValue })
+                .ToListAsync(cancellationToken)
+        ).ToLookup(keyword => keyword.FileStorageFileid, keyword => keyword.ContractScanKeywordValue);
 
     // ---------------------------------------------------------------------------------------------
     // Helpers
@@ -725,7 +962,8 @@ public sealed class SignedEvidenceService(
         ContractVersion? version,
         bool signedOnline,
         bool fullyOnline,
-        IReadOnlyList<EvidenceRow> rows)
+        IReadOnlyList<EvidenceRow> rows
+    )
     {
         if (version is null)
         {
@@ -740,8 +978,12 @@ public sealed class SignedEvidenceService(
                 return "Hợp đồng đang ký OTP. Chờ hai bên ký xong rồi mới tải bản đóng dấu.";
             }
 
-            return rows.Any(row => row.VersionId == version.ContractVersionId
-                    && row.Evidence.ContractSignedEvidenceStatus is (int)SignedEvidenceStatus.PendingReview or (int)SignedEvidenceStatus.Accepted)
+            return rows.Any(row =>
+                row.VersionId == version.ContractVersionId
+                && row.Evidence.ContractSignedEvidenceStatus
+                    is (int)SignedEvidenceStatus.PendingReview
+                        or (int)SignedEvidenceStatus.Accepted
+            )
                 ? "Hợp đồng đã có bản đóng dấu đang chờ kiểm tra hoặc đã hợp lệ. Nếu cần, dùng \"Thay bản ký\" ở bản đang hợp lệ."
                 : null;
         }
@@ -756,8 +998,10 @@ public sealed class SignedEvidenceService(
             return "Chỉ tải bản ký giấy khi hợp đồng đang chờ ký.";
         }
 
-        return rows.Any(row => row.VersionId == version.ContractVersionId
-            && row.Evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview)
+        return rows.Any(row =>
+            row.VersionId == version.ContractVersionId
+            && row.Evidence.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
+        )
             ? "Đang có một bản ký chờ kiểm tra. Hãy xác nhận hoặc từ chối bản đó trước."
             : null;
     }
@@ -775,7 +1019,8 @@ public sealed class SignedEvidenceService(
         byte[] content,
         ContractSignedEvidence? replaced,
         string? replaceReason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         // Any file is stored. A PDF or picture is served back with its own type; anything else as it came.
         var (extension, contentType) = ScanFileKinds.Detect(content) is { } kind
@@ -785,130 +1030,158 @@ public sealed class SignedEvidenceService(
         var now = DateTime.UtcNow;
         var sha256 = ScanDuplicates.Hash(content);
         await ScanDuplicates.EnsureNewAsync(db, fileName, sha256, employeeId, false, contract.DocumentId, cancellationToken);
-        var candidates = from link in db.ContractDocumentFiles.AsNoTracking()
-                         join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
-                         where link.ContractDocumentId == contract.DocumentId && file.FileStorageStoragekey.StartsWith("signed-evidence/")
-                         orderby file.FileStorageUploadeddate descending
-                         select new ScanSimilarity.Candidate(file.FileStorageStoragekey, file.FileStorageFilename);
+        var candidates =
+            from link in db.ContractDocumentFiles.AsNoTracking()
+            join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
+            where link.ContractDocumentId == contract.DocumentId && file.FileStorageStoragekey.StartsWith("signed-evidence/")
+            orderby file.FileStorageUploadeddate descending
+            select new ScanSimilarity.Candidate(file.FileStorageStoragekey, file.FileStorageFilename);
         var profile = similarity == null ? null : await similarity.CheckAsync(content, fileName, candidates, cancellationToken);
         similarity?.RequireConfirmation();
         // A new key every time: the bytes of a stored evidence are never overwritten.
         // The stored copy is encrypted; OCR reads a plain copy that is deleted once it is read.
         var (storedBytes, fileKey) = protection.Protect(content);
-        var storageKey = $"signed-evidence/{contract.DocumentId}/{versionId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
+        var storageKey =
+            $"signed-evidence/{contract.DocumentId}/{versionId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, storedBytes, cancellationToken);
-        if (similarity != null) await similarity.IndexAsync(storageKey, profile);
+        if (similarity != null)
+            await similarity.IndexAsync(storageKey, profile);
         long? stagedFileId = null;
         try
         {
             // Serializable: two uploads at the same time cannot both pass the "nothing pending" check.
-            return await db.ExecuteInTransactionAsync(async () =>
-            {
-                if (stagedFileId is { } previousStaged)
+            return await db.ExecuteInTransactionAsync(
+                async () =>
                 {
-                    await staging.DeleteAsync(previousStaged, CancellationToken.None);
-                    stagedFileId = null;
-                }
+                    if (stagedFileId is { } previousStaged)
+                    {
+                        await staging.DeleteAsync(previousStaged, CancellationToken.None);
+                        stagedFileId = null;
+                    }
 
-                var pending = await (
+                    var pending = await (
                         from waiting in db.ContractSignedEvidences
-                        join waitingFile in db.ContractDocumentFiles on waiting.ContractDocumentFileId equals waitingFile.ContractDocumentFileId
-                        where waitingFile.ContractDocumentId == contract.DocumentId
+                        join waitingFile in db.ContractDocumentFiles
+                            on waiting.ContractDocumentFileId equals waitingFile.ContractDocumentFileId
+                        where
+                            waitingFile.ContractDocumentId == contract.DocumentId
                             && waitingFile.ContractVersionId == versionId
                             && waitingFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                             && waiting.ContractSignedEvidenceStatus == (int)SignedEvidenceStatus.PendingReview
-                        select waiting.ContractSignedEvidenceId)
-                    .AnyAsync(cancellationToken);
-                if (pending)
-                {
-                    throw new InternalAppException(409, "Đang có một bản ký chờ kiểm tra. Hãy tải lại trang.");
-                }
+                        select waiting.ContractSignedEvidenceId
+                    ).AnyAsync(cancellationToken);
+                    if (pending)
+                    {
+                        throw new InternalAppException(409, "Đang có một bản ký chờ kiểm tra. Hãy tải lại trang.");
+                    }
 
-                var file = new FileStorage
-                {
-                    FileStorageObjectid = contract.DocumentId,
-                    FileStorageObjecttype = FileObjectType,
-                    FileStorageFiletype = extension.TrimStart('.').ToUpperInvariant(),
-                    FileStorageFilename = Path.GetFileName(fileName),
-                    FileStorageFilepath = storageKey,
-                    FileStorageStoragekey = storageKey,
-                    FileStorageContenttype = contentType,
-                    FileStorageFilesize = content.LongLength,
-                    FileStorageSha256 = sha256,
-                    FileStorageUploadedbyemployeeid = employeeId,
-                    FileStorageUploadeddate = now,
-                };
-                db.FileStorages.Add(file);
-                await db.SaveChangesAsync(cancellationToken);
-                await protection.GrantAsync(file.FileStorageFileid, fileKey, await FileReadersAsync(contract, employeeId, cancellationToken),
-                    cancellationToken);
-                await staging.SaveAsync(file.FileStorageFileid, content, cancellationToken);
-                stagedFileId = file.FileStorageFileid;
+                    var file = new FileStorage
+                    {
+                        FileStorageObjectid = contract.DocumentId,
+                        FileStorageObjecttype = FileObjectType,
+                        FileStorageFiletype = extension.TrimStart('.').ToUpperInvariant(),
+                        FileStorageFilename = Path.GetFileName(fileName),
+                        FileStorageFilepath = storageKey,
+                        FileStorageStoragekey = storageKey,
+                        FileStorageContenttype = contentType,
+                        FileStorageFilesize = content.LongLength,
+                        FileStorageSha256 = sha256,
+                        FileStorageUploadedbyemployeeid = employeeId,
+                        FileStorageUploadeddate = now,
+                    };
+                    db.FileStorages.Add(file);
+                    await db.SaveChangesAsync(cancellationToken);
+                    await protection.GrantAsync(
+                        file.FileStorageFileid,
+                        fileKey,
+                        await FileReadersAsync(contract, employeeId, cancellationToken),
+                        cancellationToken
+                    );
+                    await staging.SaveAsync(file.FileStorageFileid, content, cancellationToken);
+                    stagedFileId = file.FileStorageFileid;
 
-                var documentFile = new ContractDocumentFile
-                {
-                    ContractDocumentId = contract.DocumentId,
-                    ContractVersionId = versionId,
-                    FileStorageFileid = file.FileStorageFileid,
-                    ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper,
-                    // Becomes the primary file of its role once the evidence is accepted.
-                    IsPrimary = false,
-                    CreatedDate = now,
-                    CreatedEmployeeId = employeeId,
-                };
-                db.ContractDocumentFiles.Add(documentFile);
-                await db.SaveChangesAsync(cancellationToken);
+                    var documentFile = new ContractDocumentFile
+                    {
+                        ContractDocumentId = contract.DocumentId,
+                        ContractVersionId = versionId,
+                        FileStorageFileid = file.FileStorageFileid,
+                        ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper,
+                        // Becomes the primary file of its role once the evidence is accepted.
+                        IsPrimary = false,
+                        CreatedDate = now,
+                        CreatedEmployeeId = employeeId,
+                    };
+                    db.ContractDocumentFiles.Add(documentFile);
+                    await db.SaveChangesAsync(cancellationToken);
 
-                var evidence = new ContractSignedEvidence
-                {
-                    ContractDocumentFileId = documentFile.ContractDocumentFileId,
-                    ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.PendingReview,
-                    ContractSignedEvidenceSigndate = signDate,
-                    UploadedByEmployeeid = employeeId,
-                    UploadedAt = now,
-                    SupersedesEvidenceId = replaced?.ContractSignedEvidenceId,
-                    ContractSignedEvidenceSupersedereason = replaceReason,
-                };
-                db.ContractSignedEvidences.Add(evidence);
-                await db.SaveChangesAsync(cancellationToken);
+                    var evidence = new ContractSignedEvidence
+                    {
+                        ContractDocumentFileId = documentFile.ContractDocumentFileId,
+                        ContractSignedEvidenceStatus = (int)SignedEvidenceStatus.PendingReview,
+                        ContractSignedEvidenceSigndate = signDate,
+                        UploadedByEmployeeid = employeeId,
+                        UploadedAt = now,
+                        SupersedesEvidenceId = replaced?.ContractSignedEvidenceId,
+                        ContractSignedEvidenceSupersedereason = replaceReason,
+                    };
+                    db.ContractSignedEvidences.Add(evidence);
+                    await db.SaveChangesAsync(cancellationToken);
 
-                // One upload is one batch of one file in the OCR tables of MasterDB-Optimize_v1.
-                var batch = new OcrBatch
-                {
-                    UploadedByEmployeeId = employeeId,
-                    TotalFiles = 1,
-                    BatchStatus = OcrBatchStatuses.Pending,
-                    CreatedAt = now,
-                };
-                db.OcrBatches.Add(batch);
-                await db.SaveChangesAsync(cancellationToken);
-                db.OcrJobs.Add(new OcrJob
-                {
-                    OcrBatchId = batch.OcrPatchId,
-                    FileStorageFileid = file.FileStorageFileid,
-                    ContractDocumentId = contract.DocumentId,
-                    OcrJobProcessingStatus = OcrJobStatuses.Queued,
-                    ScannedEmployeeId = employeeId,
-                    ScannedAt = now,
-                });
-                db.AuditLogs.Add(Audit(UploadedAction, EvidenceEntity, evidence.ContractSignedEvidenceId, null, new
-                {
-                    fileId = file.FileStorageFileid,
-                    versionId,
-                    signDate,
-                    sha256,
-                    supersedes = replaced?.ContractSignedEvidenceId,
-                    reason = replaceReason,
-                }));
-                await NotifyAsync(contract, evidence.ContractSignedEvidenceId, "SIGNED_EVIDENCE_UPLOADED",
-                    $"Bản ký giấy chờ kiểm tra: {contract.Code ?? contract.Name}",
-                    replaced is null
-                        ? $"Bản ký giấy ngày {signDate:dd/MM/yyyy} đã được tải lên, cần kiểm tra chữ ký và dấu trước khi ghi nhận."
-                        : $"Bản ký thay thế đã được tải lên, cần kiểm tra. Lý do thay: {replaceReason}",
-                    employeeId, cancellationToken);
-                await db.SaveChangesAsync(cancellationToken);
-                return evidence.ContractSignedEvidenceId;
-            }, cancellationToken, IsolationLevel.Serializable);
+                    // One upload is one batch of one file in the OCR tables of MasterDB-Optimize_v1.
+                    var batch = new OcrBatch
+                    {
+                        UploadedByEmployeeId = employeeId,
+                        TotalFiles = 1,
+                        BatchStatus = OcrBatchStatuses.Pending,
+                        CreatedAt = now,
+                    };
+                    db.OcrBatches.Add(batch);
+                    await db.SaveChangesAsync(cancellationToken);
+                    db.OcrJobs.Add(
+                        new OcrJob
+                        {
+                            OcrBatchId = batch.OcrPatchId,
+                            FileStorageFileid = file.FileStorageFileid,
+                            ContractDocumentId = contract.DocumentId,
+                            OcrJobProcessingStatus = OcrJobStatuses.Queued,
+                            ScannedEmployeeId = employeeId,
+                            ScannedAt = now,
+                        }
+                    );
+                    db.AuditLogs.Add(
+                        Audit(
+                            UploadedAction,
+                            EvidenceEntity,
+                            evidence.ContractSignedEvidenceId,
+                            null,
+                            new
+                            {
+                                fileId = file.FileStorageFileid,
+                                versionId,
+                                signDate,
+                                sha256,
+                                supersedes = replaced?.ContractSignedEvidenceId,
+                                reason = replaceReason,
+                            }
+                        )
+                    );
+                    await NotifyAsync(
+                        contract,
+                        evidence.ContractSignedEvidenceId,
+                        "SIGNED_EVIDENCE_UPLOADED",
+                        $"Bản ký giấy chờ kiểm tra: {contract.Code ?? contract.Name}",
+                        replaced is null
+                            ? $"Bản ký giấy ngày {signDate:dd/MM/yyyy} đã được tải lên, cần kiểm tra chữ ký và dấu trước khi ghi nhận."
+                            : $"Bản ký thay thế đã được tải lên, cần kiểm tra. Lý do thay: {replaceReason}",
+                        employeeId,
+                        cancellationToken
+                    );
+                    await db.SaveChangesAsync(cancellationToken);
+                    return evidence.ContractSignedEvidenceId;
+                },
+                cancellationToken,
+                IsolationLevel.Serializable
+            );
         }
         catch
         {
@@ -927,15 +1200,26 @@ public sealed class SignedEvidenceService(
     /// Who may open a contract's paper-signing files: the employee in charge, whoever uploaded one, and every
     /// checker (they see every contract). The same people Contracts() lets see the contract.
     /// </summary>
-    private async Task<IReadOnlyCollection<long>> FileReadersAsync(ContractRow contract, long uploaderId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyCollection<long>> FileReadersAsync(
+        ContractRow contract,
+        long uploaderId,
+        CancellationToken cancellationToken
+    )
     {
         var readers = new HashSet<long> { contract.OwnerId, uploaderId };
-        readers.UnionWith(await db.ContractSignedEvidences.AsNoTracking()
-            .Join(db.ContractDocumentFiles, evidence => evidence.ContractDocumentFileId, file => file.ContractDocumentFileId,
-                (evidence, file) => new { evidence.UploadedByEmployeeid, file.ContractDocumentId })
-            .Where(row => row.ContractDocumentId == contract.DocumentId)
-            .Select(row => row.UploadedByEmployeeid)
-            .ToListAsync(cancellationToken));
+        readers.UnionWith(
+            await db
+                .ContractSignedEvidences.AsNoTracking()
+                .Join(
+                    db.ContractDocumentFiles,
+                    evidence => evidence.ContractDocumentFileId,
+                    file => file.ContractDocumentFileId,
+                    (evidence, file) => new { evidence.UploadedByEmployeeid, file.ContractDocumentId }
+                )
+                .Where(row => row.ContractDocumentId == contract.DocumentId)
+                .Select(row => row.UploadedByEmployeeid)
+                .ToListAsync(cancellationToken)
+        );
         var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
         return scope.PaperReaders(readers);
     }
@@ -945,36 +1229,44 @@ public sealed class SignedEvidenceService(
         var stored = await files.ReadAsync(row.StorageKey, cancellationToken)
             ?? throw new InternalAppException(404, "Không tìm thấy tệp của bản ký.");
         var contract = await GetContractAsync(row.DocumentId, cancellationToken);
-        return await protection.OpenAsync(row.FileId, stored, fileKey,
-            await FileReadersAsync(contract, row.Evidence.UploadedByEmployeeid, cancellationToken), cancellationToken);
+        return await protection.OpenAsync(
+            row.FileId,
+            stored,
+            fileKey,
+            await FileReadersAsync(contract, row.Evidence.UploadedByEmployeeid, cancellationToken),
+            cancellationToken
+        );
     }
 
     /// <summary>The accepted evidence's file becomes the primary signed-paper file of its version.</summary>
     private async Task MakePrimaryAsync(EvidenceRow row, CancellationToken cancellationToken)
     {
-        await db.ContractDocumentFiles
-            .Where(file => file.ContractDocumentId == row.DocumentId
+        await db
+            .ContractDocumentFiles.Where(file =>
+                file.ContractDocumentId == row.DocumentId
                 && file.ContractVersionId == row.VersionId
                 && file.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
                 && file.ContractDocumentFileId != row.Evidence.ContractDocumentFileId
-                && file.IsPrimary)
+                && file.IsPrimary
+            )
             .ExecuteUpdateAsync(setters => setters.SetProperty(file => file.IsPrimary, false), cancellationToken);
-        await db.ContractDocumentFiles
-            .Where(file => file.ContractDocumentFileId == row.Evidence.ContractDocumentFileId)
+        await db
+            .ContractDocumentFiles.Where(file => file.ContractDocumentFileId == row.Evidence.ContractDocumentFileId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(file => file.IsPrimary, true), cancellationToken);
     }
 
-    private AuditLog Audit(string action, string entity, long entityId, object? oldData, object? newData) => new()
-    {
-        ActionType = action,
-        EntityName = entity,
-        EntityId = entityId.ToString(),
-        ActorType = "Employee",
-        ActorId = currentEmployee.EmployeeId,
-        OldData = oldData is null ? null : JsonSerializer.Serialize(oldData, Json),
-        NewData = newData is null ? null : JsonSerializer.Serialize(newData, Json),
-        CreatedAt = DateTime.UtcNow,
-    };
+    private AuditLog Audit(string action, string entity, long entityId, object? oldData, object? newData) =>
+        new()
+        {
+            ActionType = action,
+            EntityName = entity,
+            EntityId = entityId.ToString(),
+            ActorType = "Employee",
+            ActorId = currentEmployee.EmployeeId,
+            OldData = oldData is null ? null : JsonSerializer.Serialize(oldData, Json),
+            NewData = newData is null ? null : JsonSerializer.Serialize(newData, Json),
+            CreatedAt = DateTime.UtcNow,
+        };
 
     /// <summary>F29: one notification for the contract owner and the uploader, never twice for the same event.</summary>
     private async Task NotifyAsync(
@@ -984,7 +1276,8 @@ public sealed class SignedEvidenceService(
         string title,
         string body,
         long uploaderId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var eventKey = $"signed-evidence:{evidenceId}:{eventCode}";
         if (await db.Notifications.AnyAsync(notification => notification.NotificationEventkey == eventKey, cancellationToken))
@@ -1009,12 +1302,14 @@ public sealed class SignedEvidenceService(
         await db.SaveChangesAsync(cancellationToken);
         foreach (var recipient in new[] { contract.OwnerId, uploaderId }.Distinct())
         {
-            db.NotificationRecipients.Add(new NotificationRecipient
-            {
-                NotificationId = notification.NotificationId,
-                EmployeeId = recipient,
-                NotificationRecipientCreatedatutc = now,
-            });
+            db.NotificationRecipients.Add(
+                new NotificationRecipient
+                {
+                    NotificationId = notification.NotificationId,
+                    EmployeeId = recipient,
+                    NotificationRecipientCreatedatutc = now,
+                }
+            );
         }
     }
 
@@ -1031,36 +1326,54 @@ public sealed class SignedEvidenceService(
     /// </summary>
     private async Task<ContractRow> WithChosenBusinessAsync(ContractRow row, CancellationToken cancellationToken)
     {
-        if (row.CurrentVersionId is not { } versionId) return row;
-        var snapshot = await db.ContractDynamicValues.AsNoTracking()
-            .Where(value => value.ContractDocumentId == row.DocumentId && value.ContractVersionId == versionId
-                && value.FieldKey == InternalRepository.SnapshotKey)
+        if (row.CurrentVersionId is not { } versionId)
+            return row;
+        var snapshot = await db
+            .ContractDynamicValues.AsNoTracking()
+            .Where(value =>
+                value.ContractDocumentId == row.DocumentId
+                && value.ContractVersionId == versionId
+                && value.FieldKey == InternalRepository.SnapshotKey
+            )
             .Select(value => value.FieldValue)
             .FirstOrDefaultAsync(cancellationToken);
-        if (snapshot is null) return row;
+        if (snapshot is null)
+            return row;
         long? businessId;
         try
         {
-            businessId = JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json)?.CustomerBusinessId;
+            businessId = JsonSerializer
+                .Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json)
+                ?.CustomerBusinessId;
         }
         catch (JsonException)
         {
             return row;
         }
 
-        if (businessId is null) return row;
+        if (businessId is null)
+            return row;
         var chosen = await (
-                from business in db.CustomerBusinesses.AsNoTracking()
-                join document in db.ContractDocuments on (long?)business.CustomerId equals document.CustomerId
-                where document.ContractDocumentId == row.DocumentId && business.CustomerBusinessId == businessId
-                select new { business.CustomerBusinessLegalName, business.CustomerBusinessCompanyTaxIdentifier })
-            .FirstOrDefaultAsync(cancellationToken);
-        return chosen is null ? row : new ContractRow
-        {
-            DocumentId = row.DocumentId, Code = row.Code, Name = row.Name, Status = row.Status, CurrentVersionId = row.CurrentVersionId,
-            OwnerId = row.OwnerId, Phone = row.Phone, PaperCopies = row.PaperCopies,
-            CustomerName = chosen.CustomerBusinessLegalName, TaxCode = chosen.CustomerBusinessCompanyTaxIdentifier,
-        };
+            from business in db.CustomerBusinesses.AsNoTracking()
+            join document in db.ContractDocuments on (long?)business.CustomerId equals document.CustomerId
+            where document.ContractDocumentId == row.DocumentId && business.CustomerBusinessId == businessId
+            select new { business.CustomerBusinessLegalName, business.CustomerBusinessCompanyTaxIdentifier }
+        ).FirstOrDefaultAsync(cancellationToken);
+        return chosen is null
+            ? row
+            : new ContractRow
+            {
+                DocumentId = row.DocumentId,
+                Code = row.Code,
+                Name = row.Name,
+                Status = row.Status,
+                CurrentVersionId = row.CurrentVersionId,
+                OwnerId = row.OwnerId,
+                Phone = row.Phone,
+                PaperCopies = row.PaperCopies,
+                CustomerName = chosen.CustomerBusinessLegalName,
+                TaxCode = chosen.CustomerBusinessCompanyTaxIdentifier,
+            };
     }
 
     /// <summary>An evidence of a contract outside the data scope is "not found" too.</summary>
@@ -1078,31 +1391,42 @@ public sealed class SignedEvidenceService(
     /// <summary>Every electronic signature of the version is signed: the OTP signing is complete.</summary>
     private async Task<bool> SignedFullyOnlineAsync(long versionId, CancellationToken cancellationToken)
     {
-        var states = await db.ContractElectronicSignatures.AsNoTracking()
+        var states = await db
+            .ContractElectronicSignatures.AsNoTracking()
             .Where(signature => signature.ContractVersionId == versionId)
-            .Select(signature => signature.ContractElectronicStatus).ToListAsync(cancellationToken);
+            .Select(signature => signature.ContractElectronicStatus)
+            .ToListAsync(cancellationToken);
         return states.Count > 0 && states.All(status => status == (int)ElectronicSignatureStatus.Signed);
     }
 
-    private async Task<HashSet<long>> SignedOnlineVersionsAsync(IReadOnlyCollection<long> versionIds, CancellationToken cancellationToken) =>
-        (await db.ContractElectronicSignatures.AsNoTracking()
-            .Where(signature => versionIds.Contains(signature.ContractVersionId)
-                && signature.ContractElectronicStatus == (int)ElectronicSignatureStatus.Signed)
-            .Select(signature => signature.ContractVersionId)
-            .Distinct()
-            .ToListAsync(cancellationToken))
-        .ToHashSet();
+    private async Task<HashSet<long>> SignedOnlineVersionsAsync(
+        IReadOnlyCollection<long> versionIds,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await db
+                .ContractElectronicSignatures.AsNoTracking()
+                .Where(signature =>
+                    versionIds.Contains(signature.ContractVersionId)
+                    && signature.ContractElectronicStatus == (int)ElectronicSignatureStatus.Signed
+                )
+                .Select(signature => signature.ContractVersionId)
+                .Distinct()
+                .ToListAsync(cancellationToken)
+        ).ToHashSet();
 
     // Filters go before the projection: EF cannot translate a filter on the record it builds.
     private IQueryable<EvidenceRow> EvidenceRows(
         IReadOnlyCollection<long>? documentIds = null,
         long? evidenceId = null,
-        IReadOnlyCollection<long>? fileIds = null) =>
+        IReadOnlyCollection<long>? fileIds = null
+    ) =>
         from evidence in db.ContractSignedEvidences.AsNoTracking()
         join documentFile in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals documentFile.ContractDocumentFileId
         // Only paper scans: the OTP signing also writes an evidence row (status 1) for its signed PDF, which would
         // otherwise read as a scan waiting for review and block filing the stamped copy.
-        where documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
+        where
+            documentFile.ContractDocumentFileRole == ContractDocumentFileRoles.SignedPaper
             && (documentIds == null || documentIds.Contains(documentFile.ContractDocumentId))
             && (evidenceId == null || evidence.ContractSignedEvidenceId == evidenceId)
             && (fileIds == null || fileIds.Contains(documentFile.FileStorageFileid))
@@ -1118,7 +1442,8 @@ public sealed class SignedEvidenceService(
             file.FileStorageContenttype,
             file.FileStorageFilesize,
             file.FileStorageSha256,
-            file.FileStorageStoragekey);
+            file.FileStorageStoragekey
+        );
 
     /// <summary>A business customer is named and taxed by its company; a person by their own details.</summary>
     /// <summary>
@@ -1133,107 +1458,137 @@ public sealed class SignedEvidenceService(
     {
         var seesAll = currentEmployee.HasPermission(SigningPermissions.Review);
         var me = currentEmployee.EmployeeId;
-        return
-        from document in db.ContractDocuments.AsNoTracking()
-        where seesAll
-            || document.EmployeeId == me
-            || (from evidence in db.ContractSignedEvidences
-                join file in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals file.ContractDocumentFileId
-                where file.ContractDocumentId == document.ContractDocumentId && evidence.UploadedByEmployeeid == me
-                select evidence.ContractSignedEvidenceId).Any()
-        join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
-        from customer in customers.DefaultIfEmpty()
-        // One row per contract: a customer may have several legal entities, and joining them all repeated the contract
-        // (twice in the list, and a 500 where one row is expected). The contract's own choice is applied in GetContractAsync.
-        let business = db.CustomerBusinesses.Where(candidate => candidate.CustomerId == document.CustomerId)
-            .OrderBy(candidate => candidate.CustomerBusinessId).FirstOrDefault()
-        select new ContractRow
-        {
-            DocumentId = document.ContractDocumentId,
-            Code = document.ContractDocumentCode,
-            Name = document.ContractDocumentName,
-            Status = document.ContractDocumentStatus,
-            CurrentVersionId = document.ContractDocumentCurrentVersionId,
-            OwnerId = document.EmployeeId,
-            CustomerName = business != null
-                ? business.CustomerBusinessLegalName
-                : customer != null ? customer.CustomerDisplayName : "",
-            TaxCode = business != null
-                ? business.CustomerBusinessCompanyTaxIdentifier
-                : customer != null ? customer.CustomerPersonalTaxIdentifier : null,
-            Phone = customer != null ? customer.CustomerPersonalPhone : null,
-            PaperCopies = document.PrintedCopies == null ? null : new PaperCopiesDto(document.PrintedCopies.Value, document.ExpectedReturnCopies ?? 0,
-                document.SentCopies, document.SentDate, document.ReturnedCopies, document.ReturnedDate,
-                document.ReturnDays ?? ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays, document.PaperItems),
-        };
+        return from document in db.ContractDocuments.AsNoTracking()
+            where
+                seesAll
+                || document.EmployeeId == me
+                || (
+                    from evidence in db.ContractSignedEvidences
+                    join file in db.ContractDocumentFiles on evidence.ContractDocumentFileId equals file.ContractDocumentFileId
+                    where file.ContractDocumentId == document.ContractDocumentId && evidence.UploadedByEmployeeid == me
+                    select evidence.ContractSignedEvidenceId
+                ).Any()
+            join customer in db.Customers on document.CustomerId equals (long?)customer.CustomerId into customers
+            from customer in customers.DefaultIfEmpty()
+            // One row per contract: a customer may have several legal entities, and joining them all repeated the contract
+            // (twice in the list, and a 500 where one row is expected). The contract's own choice is applied in GetContractAsync.
+            let business = db
+                .CustomerBusinesses.Where(candidate => candidate.CustomerId == document.CustomerId)
+                .OrderBy(candidate => candidate.CustomerBusinessId)
+                .FirstOrDefault()
+            select new ContractRow
+            {
+                DocumentId = document.ContractDocumentId,
+                Code = document.ContractDocumentCode,
+                Name = document.ContractDocumentName,
+                Status = document.ContractDocumentStatus,
+                CurrentVersionId = document.ContractDocumentCurrentVersionId,
+                OwnerId = document.EmployeeId,
+                CustomerName =
+                    business != null ? business.CustomerBusinessLegalName
+                    : customer != null ? customer.CustomerDisplayName
+                    : "",
+                TaxCode =
+                    business != null ? business.CustomerBusinessCompanyTaxIdentifier
+                    : customer != null ? customer.CustomerPersonalTaxIdentifier
+                    : null,
+                Phone = customer != null ? customer.CustomerPersonalPhone : null,
+                PaperCopies =
+                    document.PrintedCopies == null
+                        ? null
+                        : new PaperCopiesDto(
+                            document.PrintedCopies.Value,
+                            document.ExpectedReturnCopies ?? 0,
+                            document.SentCopies,
+                            document.SentDate,
+                            document.ReturnedCopies,
+                            document.ReturnedDate,
+                            document.ReturnDays ?? ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays,
+                            document.PaperItems
+                        ),
+            };
     }
 
     private async Task<IReadOnlyList<SignedEvidenceDto>> ToDtosAsync(
         ContractRow contract,
         IReadOnlyList<EvidenceRow> rows,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var fileIds = rows.Select(row => row.FileId).ToList();
-        var jobs = (await db.OcrJobs.AsNoTracking()
-                .Where(job => fileIds.Contains(job.FileStorageFileid))
-                .ToListAsync(cancellationToken))
+        var jobs = (await db.OcrJobs.AsNoTracking().Where(job => fileIds.Contains(job.FileStorageFileid)).ToListAsync(cancellationToken))
             .GroupBy(job => job.FileStorageFileid)
             .ToDictionary(group => group.Key, group => group.MaxBy(job => job.OcrJobId)!);
-        var keywords = (await db.ContractScanKeywords.AsNoTracking()
+        var keywords = (
+            await db
+                .ContractScanKeywords.AsNoTracking()
                 .Where(keyword => fileIds.Contains(keyword.FileStorageFileid))
-                .ToListAsync(cancellationToken))
-            .ToLookup(keyword => keyword.FileStorageFileid);
+                .ToListAsync(cancellationToken)
+        ).ToLookup(keyword => keyword.FileStorageFileid);
         var evidenceKeys = rows.Select(row => row.Evidence.ContractSignedEvidenceId.ToString()).ToList();
-        var reviews = (await db.AuditLogs.AsNoTracking()
-                .Where(log => log.EntityName == EvidenceEntity
+        var reviews = (
+            await db
+                .AuditLogs.AsNoTracking()
+                .Where(log =>
+                    log.EntityName == EvidenceEntity
                     && (log.ActionType == AcceptedAction || log.ActionType == RejectedAction)
-                    && evidenceKeys.Contains(log.EntityId))
-                .ToListAsync(cancellationToken))
+                    && evidenceKeys.Contains(log.EntityId)
+                )
+                .ToListAsync(cancellationToken)
+        )
             .GroupBy(log => long.Parse(log.EntityId))
             .ToDictionary(group => group.Key, group => group.MaxBy(log => log.CreatedAt)!);
         var people = await PeopleAsync(
             rows.Select(row => (long?)row.Evidence.UploadedByEmployeeid)
                 .Concat(rows.Select(row => row.Evidence.SupersededByEmployeeId))
                 .Concat(reviews.Values.Select(log => log.ActorId)),
-            cancellationToken);
+            cancellationToken
+        );
         string Name(long? id) => id is { } value ? people.GetValueOrDefault(value)?.DisplayName ?? $"#{value}" : "";
         var parties = await PartiesAsync(contract, cancellationToken);
 
         return rows.Select(row =>
-        {
-            var evidence = row.Evidence;
-            var state = KeywordState(jobs.GetValueOrDefault(row.FileId), keywords[row.FileId].ToList(), ocrOptions.Value.KeywordMaxPages);
-            var checks = ContentChecks(contract, state, parties);
-            var review = reviews.GetValueOrDefault(evidence.ContractSignedEvidenceId) is { } log
-                ? new EvidenceReviewDto(
-                    log.ActionType == AcceptedAction ? "Accepted" : "Rejected",
-                    Name(log.ActorId),
-                    Utc(log.CreatedAt),
-                    ReadText(log.NewData, log.ActionType == AcceptedAction ? "note" : "reason"))
-                : null;
-            return new SignedEvidenceDto(
-                evidence.ContractSignedEvidenceId,
-                row.VersionId,
-                row.VersionNo,
-                ((SignedEvidenceStatus)evidence.ContractSignedEvidenceStatus).ToString(),
-                evidence.ContractSignedEvidenceSigndate.ToString("yyyy-MM-dd"),
-                row.FileName,
-                row.ContentType,
-                row.FileSize,
-                state.PageCount,
-                row.Sha256,
-                people.GetValueOrDefault(evidence.UploadedByEmployeeid)
-                    ?? new PersonRefDto(evidence.UploadedByEmployeeid, $"#{evidence.UploadedByEmployeeid}", null),
-                Utc(evidence.UploadedAt),
-                evidence.SupersedesEvidenceId,
-                evidence.ContractSignedEvidenceSupersedereason,
-                evidence.SupersededAt is { } at ? Utc(at) : null,
-                evidence.SupersededByEmployeeId is null ? null : Name(evidence.SupersededByEmployeeId),
-                review,
-                state,
-                checks,
-                NeedsNote(state, checks));
-        }).ToList();
+            {
+                var evidence = row.Evidence;
+                var state = KeywordState(
+                    jobs.GetValueOrDefault(row.FileId),
+                    keywords[row.FileId].ToList(),
+                    ocrOptions.Value.KeywordMaxPages
+                );
+                var checks = ContentChecks(contract, state, parties);
+                var review = reviews.GetValueOrDefault(evidence.ContractSignedEvidenceId) is { } log
+                    ? new EvidenceReviewDto(
+                        log.ActionType == AcceptedAction ? "Accepted" : "Rejected",
+                        Name(log.ActorId),
+                        Utc(log.CreatedAt),
+                        ReadText(log.NewData, log.ActionType == AcceptedAction ? "note" : "reason")
+                    )
+                    : null;
+                return new SignedEvidenceDto(
+                    evidence.ContractSignedEvidenceId,
+                    row.VersionId,
+                    row.VersionNo,
+                    ((SignedEvidenceStatus)evidence.ContractSignedEvidenceStatus).ToString(),
+                    evidence.ContractSignedEvidenceSigndate.ToString("yyyy-MM-dd"),
+                    row.FileName,
+                    row.ContentType,
+                    row.FileSize,
+                    state.PageCount,
+                    row.Sha256,
+                    people.GetValueOrDefault(evidence.UploadedByEmployeeid)
+                        ?? new PersonRefDto(evidence.UploadedByEmployeeid, $"#{evidence.UploadedByEmployeeid}", null),
+                    Utc(evidence.UploadedAt),
+                    evidence.SupersedesEvidenceId,
+                    evidence.ContractSignedEvidenceSupersedereason,
+                    evidence.SupersededAt is { } at ? Utc(at) : null,
+                    evidence.SupersededByEmployeeId is null ? null : Name(evidence.SupersededByEmployeeId),
+                    review,
+                    state,
+                    checks,
+                    NeedsNote(state, checks)
+                );
+            })
+            .ToList();
     }
 
     private static string? ReadText(string? json, string property)
@@ -1265,16 +1620,29 @@ public sealed class SignedEvidenceService(
 
     private async Task<PartyNumbers> PartiesAsync(ContractRow contract, CancellationToken cancellationToken)
     {
-        if (contract.CurrentVersionId is null) return new(null, contract.Phone, []);
-        var snapshot = await db.ContractDynamicValues.AsNoTracking()
-            .Where(v => v.ContractDocumentId == contract.DocumentId && v.ContractVersionId == contract.CurrentVersionId && v.FieldKey == InternalRepository.SnapshotKey)
-            .Select(v => v.FieldValue).FirstOrDefaultAsync(cancellationToken);
-        var content = snapshot is null ? null : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json);
-        if (content is null) return new(null, contract.Phone, []);
-        var customerPhone = content.Fields.GetValueOrDefault("CUSTOMER_CONTACT_PHONE") is { Length: > 0 } printed ? printed : contract.Phone;
+        if (contract.CurrentVersionId is null)
+            return new(null, contract.Phone, []);
+        var snapshot = await db
+            .ContractDynamicValues.AsNoTracking()
+            .Where(v =>
+                v.ContractDocumentId == contract.DocumentId
+                && v.ContractVersionId == contract.CurrentVersionId
+                && v.FieldKey == InternalRepository.SnapshotKey
+            )
+            .Select(v => v.FieldValue)
+            .FirstOrDefaultAsync(cancellationToken);
+        var content = snapshot is null
+            ? null
+            : JsonSerializer.Deserialize<ContractManagement.Domain.Internal.DraftContent>(snapshot, InternalRepository.Json);
+        if (content is null)
+            return new(null, contract.Phone, []);
+        var customerPhone = content.Fields.GetValueOrDefault("CUSTOMER_CONTACT_PHONE") is { Length: > 0 } printed
+            ? printed
+            : contract.Phone;
         var customer = new[] { customerPhone, contract.Phone }.Select(PhoneDigits).Where(p => p.Length > 0).ToHashSet();
         var own = new List<string>();
-        if (content.Fields.GetValueOrDefault("PROVIDER_PHONE") is { Length: > 0 } providerPhone) own.Add(providerPhone);
+        if (content.Fields.GetValueOrDefault("PROVIDER_PHONE") is { Length: > 0 } providerPhone)
+            own.Add(providerPhone);
         // A Word contract prints Bên B's details from the file itself (not from the fields): read its phones there.
         if (words != null && content.TemplateSnapshot?.WordStorageKey != null)
         {
@@ -1282,9 +1650,17 @@ public sealed class SignedEvidenceService(
             {
                 var bytes = await words.ReadWord(content.TemplateSnapshot, cancellationToken);
                 var text = string.Join("\n", InternalWordDocument.Blocks(bytes).Select(block => block.Text));
-                own.AddRange(ContractScanKeywordExtractor.Extract(text).Where(k => k.Type == ScanKeywordType.PhoneNumber).Select(k => k.Value));
+                own.AddRange(
+                    ContractScanKeywordExtractor.Extract(text).Where(k => k.Type == ScanKeywordType.PhoneNumber).Select(k => k.Value)
+                );
             }
-            catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+            catch (Exception e)
+                when (e
+                        is IOException
+                            or ArgumentException
+                            or InvalidOperationException
+                            or System.Security.Cryptography.CryptographicException
+                )
             {
                 // Without the file Bên B's phone is simply not compared.
             }
@@ -1294,6 +1670,7 @@ public sealed class SignedEvidenceService(
     }
 
     private static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());
+
     /// <summary>A phone's digits, "+84 24 …" written as "024 …", so both spellings compare equal.</summary>
     private static string PhoneDigits(string? value)
     {
@@ -1305,7 +1682,11 @@ public sealed class SignedEvidenceService(
     /// F18 step 1: the contract code, customer tax code, phone and name read on the paper, against the contract.
     /// The paper carries both parties' tax codes: our own (Bên B) is left out, so the customer's is compared with the customer's.
     /// </summary>
-    private static IReadOnlyList<ContentCheckDto> ContentChecks(ContractRow contract, ScanKeywordStateDto state, PartyNumbers? parties = null)
+    private static IReadOnlyList<ContentCheckDto> ContentChecks(
+        ContractRow contract,
+        ScanKeywordStateDto state,
+        PartyNumbers? parties = null
+    )
     {
         var done = state.Status == nameof(ScanKeywordJobStatus.Done);
         var own = Digits(parties?.OwnTaxCode ?? "");
@@ -1313,9 +1694,14 @@ public sealed class SignedEvidenceService(
         var customerPhone = parties is null ? contract.Phone : parties.CustomerPhone;
         ContentCheckDto Check(ScanKeywordType type, string? expected, Func<string, string> normalise)
         {
-            var found = state.Items.Where(item => item.Type == type.ToString()).Select(item => item.Value)
-                .Where(value => type != ScanKeywordType.TaxCode || own.Length == 0 || Digits(value) != own).Distinct().ToList();
-            var result = !done ? "Pending"
+            var found = state
+                .Items.Where(item => item.Type == type.ToString())
+                .Select(item => item.Value)
+                .Where(value => type != ScanKeywordType.TaxCode || own.Length == 0 || Digits(value) != own)
+                .Distinct()
+                .ToList();
+            var result =
+                !done ? "Pending"
                 : string.IsNullOrWhiteSpace(expected) ? "NotFound"
                 : found.Count == 0 ? "NotFound"
                 : found.Any(value => normalise(value) == normalise(expected)) ? "Match"
@@ -1326,8 +1712,10 @@ public sealed class SignedEvidenceService(
         // OCR reads "HĐKT" as "HDKT" too: Đ and D are the same letter here.
         static string Code(string value) => VietnameseText.StripDiacritics(value).Trim().ToUpperInvariant().Replace(" ", "");
         static string Name(string value) =>
-            string.Join(' ', VietnameseText.StripDiacritics(value).ToUpperInvariant()
-                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            string.Join(
+                ' ',
+                VietnameseText.StripDiacritics(value).ToUpperInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            );
 
         return
         [
@@ -1335,17 +1723,28 @@ public sealed class SignedEvidenceService(
             Check(ScanKeywordType.TaxCode, contract.TaxCode, Digits),
             // The paper prints both parties' phones: each is compared with its own party, never with the other's.
             PhoneCheck(nameof(ScanKeywordType.PhoneNumber), customerPhone, phone => !ownPhones.Contains(PhoneDigits(phone))),
-            .. ownPhones.Count == 0 ? Array.Empty<ContentCheckDto>()
-                : [PhoneCheck(ProviderPhoneField, string.Join(" / ", parties!.OwnPhones), phone => ownPhones.Contains(PhoneDigits(phone)) || PhoneDigits(phone) != PhoneDigits(customerPhone))],
+            .. ownPhones.Count == 0
+                ? Array.Empty<ContentCheckDto>()
+                :
+                [
+                    PhoneCheck(ProviderPhoneField, string.Join(" / ", parties!.OwnPhones), phone =>
+                        ownPhones.Contains(PhoneDigits(phone)) || PhoneDigits(phone) != PhoneDigits(customerPhone)
+                    ),
+                ],
             Check(ScanKeywordType.CustomerName, contract.CustomerName, Name),
         ];
 
         ContentCheckDto PhoneCheck(string field, string? expected, Func<string, bool> belongs)
         {
-            var found = state.Items.Where(item => item.Type == nameof(ScanKeywordType.PhoneNumber)).Select(item => item.Value)
-                .Where(belongs).Distinct().ToList();
+            var found = state
+                .Items.Where(item => item.Type == nameof(ScanKeywordType.PhoneNumber))
+                .Select(item => item.Value)
+                .Where(belongs)
+                .Distinct()
+                .ToList();
             var wanted = field == ProviderPhoneField ? ownPhones : [PhoneDigits(expected)];
-            var result = !done ? "Pending"
+            var result =
+                !done ? "Pending"
                 : string.IsNullOrWhiteSpace(expected) || found.Count == 0 ? "NotFound"
                 : found.Any(value => wanted.Contains(PhoneDigits(value))) ? "Match"
                 : "Mismatch";
@@ -1368,9 +1767,11 @@ public sealed class SignedEvidenceService(
             .Where(keyword => keyword.ContractScanKeywordSource == (int)ScanKeywordSource.Ocr)
             .OrderBy(keyword => keyword.ContractScanKeywordType)
             .ThenBy(keyword => keyword.ContractScanKeywordPagenumber)
-            .Concat(keywords
-                .Where(keyword => keyword.ContractScanKeywordSource == (int)ScanKeywordSource.Manual)
-                .OrderBy(keyword => keyword.CreatedAt))
+            .Concat(
+                keywords
+                    .Where(keyword => keyword.ContractScanKeywordSource == (int)ScanKeywordSource.Manual)
+                    .OrderBy(keyword => keyword.CreatedAt)
+            )
             .Select(ToDto)
             .ToList();
         return new ScanKeywordStateDto(
@@ -1379,27 +1780,31 @@ public sealed class SignedEvidenceService(
             job?.PageCount,
             status == ScanKeywordJobStatus.Failed ? job?.ErrorMessage : null,
             job?.CompletedAt is { } completedAt ? Utc(completedAt) : null,
-            items);
+            items
+        );
     }
 
-    internal static StoredScanKeywordDto ToDto(ContractScanKeyword keyword) => new(
-        keyword.ContractScanKeywordId,
-        ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(),
-        keyword.ContractScanKeywordValue,
-        keyword.ContractScanKeywordPagenumber,
-        ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString());
+    internal static StoredScanKeywordDto ToDto(ContractScanKeyword keyword) =>
+        new(
+            keyword.ContractScanKeywordId,
+            ((ScanKeywordType)keyword.ContractScanKeywordType).ToString(),
+            keyword.ContractScanKeywordValue,
+            keyword.ContractScanKeywordPagenumber,
+            ((ScanKeywordSource)keyword.ContractScanKeywordSource).ToString()
+        );
 
     private async Task<IReadOnlyList<SignedEvidenceEventDto>> HistoryAsync(
         IReadOnlyList<EvidenceRow> rows,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var keys = rows.Select(row => row.Evidence.ContractSignedEvidenceId.ToString()).ToList();
-        var logs = await db.AuditLogs.AsNoTracking()
+        var logs = await db
+            .AuditLogs.AsNoTracking()
             .Where(log => log.EntityName == EvidenceEntity && keys.Contains(log.EntityId))
             .ToListAsync(cancellationToken);
         var people = await PeopleAsync(logs.Select(log => log.ActorId), cancellationToken);
-        return logs
-            .Select(log => new SignedEvidenceEventDto(
+        return logs.Select(log => new SignedEvidenceEventDto(
                 Utc(log.CreatedAt),
                 log.ActionType switch
                 {
@@ -1421,7 +1826,8 @@ public sealed class SignedEvidenceService(
                     KeywordAddedAction => ReadText(log.NewData, "value"),
                     KeywordRemovedAction => ReadText(log.OldData, "value"),
                     _ => null,
-                }))
+                }
+            ))
             .OrderByDescending(item => item.At)
             .ToList();
     }
@@ -1429,20 +1835,24 @@ public sealed class SignedEvidenceService(
     private async Task<Dictionary<long, PersonRefDto>> PeopleAsync(IEnumerable<long?> employeeIds, CancellationToken cancellationToken)
     {
         var ids = employeeIds.OfType<long>().Distinct().ToList();
-        var employees = await db.Employees.AsNoTracking()
+        var employees = await db
+            .Employees.AsNoTracking()
             .Where(employee => ids.Contains(employee.EmployeeId))
             .Select(employee => new { employee.EmployeeId, employee.EmployeeDisplayName })
             .ToListAsync(cancellationToken);
-        var roles = (await (
+        var roles = (
+            await (
                 from employeeRole in db.EmployeeRoles.AsNoTracking()
                 join role in db.SystemRoles on employeeRole.SystemRoleId equals role.SystemRoleId
                 where ids.Contains(employeeRole.EmployeeId)
-                select new { employeeRole.EmployeeId, role.SystemRoleName })
-            .ToListAsync(cancellationToken))
+                select new { employeeRole.EmployeeId, role.SystemRoleName }
+            ).ToListAsync(cancellationToken)
+        )
             .GroupBy(item => item.EmployeeId)
             .ToDictionary(group => group.Key, group => group.First().SystemRoleName);
         return employees.ToDictionary(
             employee => employee.EmployeeId,
-            employee => new PersonRefDto(employee.EmployeeId, employee.EmployeeDisplayName, roles.GetValueOrDefault(employee.EmployeeId)));
+            employee => new PersonRefDto(employee.EmployeeId, employee.EmployeeDisplayName, roles.GetValueOrDefault(employee.EmployeeId))
+        );
     }
 }

@@ -7,8 +7,7 @@ namespace ContractManagement.Infrastructure.Persistence.Master;
 
 public static class MasterDatabaseRegistration
 {
-    public static IServiceCollection AddMasterDatabase(
-        this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddMasterDatabase(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddHealthChecks();
         var connectionString = configuration.GetConnectionString("MasterDatabase");
@@ -17,18 +16,15 @@ public static class MasterDatabaseRegistration
             return services;
         }
 
-        services.AddDbContext<MasterDbContext>(options => options.UseSqlServer(
-            connectionString, sql => sql.EnableRetryOnFailure()));
-        services.AddHealthChecks().AddCheck<MasterDatabaseHealthCheck>(
-            "master-database", tags: ["master"]);
+        services.AddDbContext<MasterDbContext>(options => options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+        services.AddHealthChecks().AddCheck<MasterDatabaseHealthCheck>("master-database", tags: ["master"]);
         return services;
     }
 }
 
 internal sealed class MasterDatabaseHealthCheck(MasterDbContext db) : IHealthCheck
 {
-    public async Task<HealthCheckResult> CheckHealthAsync(
-        HealthCheckContext context, CancellationToken cancellationToken = default)
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         try
         {

@@ -16,7 +16,8 @@ public sealed class QuotationDraftDeletionTests
         int status,
         bool versionLocked,
         bool hasReviews,
-        bool expected)
+        bool expected
+    )
     {
         var result = ContractHardDelete.CanDeleteQuotationDraft(documentType, status, versionLocked, hasReviews);
 

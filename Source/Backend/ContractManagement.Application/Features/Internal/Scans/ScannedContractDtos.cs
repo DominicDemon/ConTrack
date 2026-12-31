@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>One upload of old paper contracts: an OCR_BATCH with one OCR_JOB per file.</summary>
@@ -11,7 +12,8 @@ public sealed record ScannedBatchDto(
     int TotalFiles,
     DateTime CreatedAt,
     string UploadedBy,
-    IReadOnlyList<ScannedJobSummaryDto> Jobs);
+    IReadOnlyList<ScannedJobSummaryDto> Jobs
+);
 
 /// <summary>
 /// One file of a batch. <see cref="OcrStatus"/> is Pending, Processing, Done or Failed;
@@ -32,7 +34,8 @@ public sealed record ScannedJobSummaryDto(
     string? FoundCustomerName = null,
     string? SameFileAs = null,
     int SameContractCodeCount = 0,
-    IReadOnlyList<ScanLabelTagDto>? Labels = null);
+    IReadOnlyList<ScanLabelTagDto>? Labels = null
+);
 
 /// <summary>A label as shown on a scan.</summary>
 public sealed record ScanLabelTagDto(long LabelId, string Name, string Color);
@@ -41,7 +44,13 @@ public sealed record ScanLabelTagDto(long LabelId, string Name, string Color);
 public sealed record ScanLabelDto(long LabelId, string Name, string Color, int FileCount);
 
 /// <summary>Which scans the list keeps: all, those to check again, those without a contract yet, or the employee's own.</summary>
-public enum ScannedBatchFilter { All, Review, NoContract, Mine }
+public enum ScannedBatchFilter
+{
+    All,
+    Review,
+    NoContract,
+    Mine,
+}
 
 /// <summary>How many scans the employee may see, by state; each count opens the matching filter.</summary>
 public sealed record ScannedBatchSummaryDto(int Files, int Review, int NoContract, int Reading, int Mine);
@@ -52,7 +61,8 @@ public sealed record ScannedBatchListDto(
     int Total,
     int Page,
     int PageSize,
-    ScannedBatchSummaryDto Summary);
+    ScannedBatchSummaryDto Summary
+);
 
 /// <summary>What OCR read, offered to the checker to start the contract from. Every value can be changed.</summary>
 public sealed record ScannedSuggestionDto(
@@ -60,7 +70,8 @@ public sealed record ScannedSuggestionDto(
     string? TaxCode,
     string? PhoneNumber,
     string? CustomerName,
-    IReadOnlyList<CustomerOptionDto> MatchedCustomers);
+    IReadOnlyList<CustomerOptionDto> MatchedCustomers
+);
 
 public sealed record ScannedJobDetailDto(
     long JobId,
@@ -75,7 +86,8 @@ public sealed record ScannedJobDetailDto(
     string JobStatus,
     ScanKeywordStateDto Keywords,
     ScannedSuggestionDto Suggestion,
-    ScannedContractDto? Contract);
+    ScannedContractDto? Contract
+);
 
 public sealed record CustomerOptionDto(long CustomerId, string Name, string? TaxCode, string? PhoneNumber);
 
@@ -102,6 +114,7 @@ public sealed record ScannedContractDto(
     string? FileName,
     long? JobId,
     string CreatedBy,
-    DateTime CreatedAt);
+    DateTime CreatedAt
+);
 
 public sealed record ScannedFileDto(string FileName, string ContentType, byte[] Content);

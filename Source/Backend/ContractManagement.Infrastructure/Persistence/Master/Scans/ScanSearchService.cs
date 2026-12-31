@@ -15,7 +15,8 @@ public sealed partial class ScanSearchService(
     SignedEvidenceService evidence,
     ScannedContractService scanned,
     ICurrentEmployee currentEmployee,
-    OnlineContractSearch online)
+    OnlineContractSearch online
+)
 {
     public const string AllTypes = "All";
     private const int MaxResults = 50;
@@ -25,7 +26,13 @@ public sealed partial class ScanSearchService(
     private const string LooseCollation = "Latin1_General_100_CI_AI";
 
     /// <summary><paramref name="from"/> and <paramref name="to"/> (yyyy-MM-dd, inclusive, Vietnam time) narrow scans by upload date and evidence by signing date.</summary>
-    public async Task<ScanSearchResponseDto> SearchAsync(string? q, string? type, string? from, string? to, CancellationToken cancellationToken)
+    public async Task<ScanSearchResponseDto> SearchAsync(
+        string? q,
+        string? type,
+        string? from,
+        string? to,
+        CancellationToken cancellationToken
+    )
     {
         var first = Day(from, "Từ ngày");
         var last = Day(to, "Đến ngày");
@@ -65,14 +72,22 @@ public sealed partial class ScanSearchService(
         if (ranged)
         {
             items = items.Where(item => Within(DateOnly.ParseExact(item.SignDate, "yyyy-MM-dd"))).Take(MaxResults).ToList();
-            scans = scans.Where(scan => Within(DateOnly.FromDateTime(scan.UploadedAt.ToUniversalTime().AddHours(7)))).Take(MaxResults).ToList();
+            scans = scans
+                .Where(scan => Within(DateOnly.FromDateTime(scan.UploadedAt.ToUniversalTime().AddHours(7))))
+                .Take(MaxResults)
+                .ToList();
         }
 
         var contracts = await online.SearchAsync(typed, only, first, last, cancellationToken);
         return new ScanSearchResponseDto(typed, items, scans, contracts);
     }
 
-    private async Task<List<ContractScanKeyword>> MatchFiles(string typed, ScanKeywordType? only, int maximum, CancellationToken cancellationToken)
+    private async Task<List<ContractScanKeyword>> MatchFiles(
+        string typed,
+        ScanKeywordType? only,
+        int maximum,
+        CancellationToken cancellationToken
+    )
     {
         var found = new List<ContractScanKeyword>();
         // Codes, tax codes and phone numbers are stored normalised; match the normalised forms of what was typed.
@@ -84,33 +99,46 @@ public sealed partial class ScanSearchService(
         {
             foreach (var term in ContractScanKeywordExtractor.SearchTerms(typed))
             {
-                found.AddRange(await db.ContractScanKeywords.AsNoTracking()
-                    .Where(keyword => codeTypes.Contains(keyword.ContractScanKeywordType)
-                        && keyword.ContractScanKeywordValue.Contains(term))
-                    .Take(maximum)
-                    .ToListAsync(cancellationToken));
+                found.AddRange(
+                    await db
+                        .ContractScanKeywords.AsNoTracking()
+                        .Where(keyword =>
+                            codeTypes.Contains(keyword.ContractScanKeywordType) && keyword.ContractScanKeywordValue.Contains(term)
+                        )
+                        .Take(maximum)
+                        .ToListAsync(cancellationToken)
+                );
             }
         }
 
         if (only is null or ScanKeywordType.CustomerName)
         {
             var name = string.Join(' ', typed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            found.AddRange(await db.ContractScanKeywords.AsNoTracking()
-                .Where(keyword => keyword.ContractScanKeywordType == (int)ScanKeywordType.CustomerName
-                    && EF.Functions.Collate(keyword.ContractScanKeywordValue, LooseCollation).Contains(name))
-                .Take(maximum)
-                .ToListAsync(cancellationToken));
+            found.AddRange(
+                await db
+                    .ContractScanKeywords.AsNoTracking()
+                    .Where(keyword =>
+                        keyword.ContractScanKeywordType == (int)ScanKeywordType.CustomerName
+                        && EF.Functions.Collate(keyword.ContractScanKeywordValue, LooseCollation).Contains(name)
+                    )
+                    .Take(maximum)
+                    .ToListAsync(cancellationToken)
+            );
         }
 
         if (only is null or ScanKeywordType.Email)
         {
             // Emails are stored lower case, without spaces.
             var email = string.Concat(typed.Where(character => !char.IsWhiteSpace(character))).ToLowerInvariant();
-            found.AddRange(await db.ContractScanKeywords.AsNoTracking()
-                .Where(keyword => keyword.ContractScanKeywordType == (int)ScanKeywordType.Email
-                    && keyword.ContractScanKeywordValue.Contains(email))
-                .Take(maximum)
-                .ToListAsync(cancellationToken));
+            found.AddRange(
+                await db
+                    .ContractScanKeywords.AsNoTracking()
+                    .Where(keyword =>
+                        keyword.ContractScanKeywordType == (int)ScanKeywordType.Email && keyword.ContractScanKeywordValue.Contains(email)
+                    )
+                    .Take(maximum)
+                    .ToListAsync(cancellationToken)
+            );
         }
 
         return found;

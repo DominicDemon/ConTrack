@@ -5,11 +5,21 @@ namespace ContractManagement.Tests.Application.Internal.Scans;
 /// <summary>The vault search box, on the two documents it was found lacking with (24/11/2026).</summary>
 public sealed class VaultSearchTests
 {
-    private static readonly VaultSearch.Document Warehouse = new("hop-dong-thue-kho", null, "Kho bai", "hop-dong-thue-kho.pdf",
-        ["HDK-2026-0456", "0108877665", "0977665544", "CONG TY TNHH KHO VAN MIEN BAC", "lienhe@khovan.vn"]);
+    private static readonly VaultSearch.Document Warehouse = new(
+        "hop-dong-thue-kho",
+        null,
+        "Kho bai",
+        "hop-dong-thue-kho.pdf",
+        ["HDK-2026-0456", "0108877665", "0977665544", "CONG TY TNHH KHO VAN MIEN BAC", "lienhe@khovan.vn"]
+    );
 
-    private static readonly VaultSearch.Document Printer = new("Hợp đồng mua máy in", "đối tác Máy In Việt, giao hàng tháng 12", "Hợp đồng mua bán", "may-in.pdf",
-        ["MB-2026-1120", "0312026777", "0905123456", "banhang@mayin.vn"]);
+    private static readonly VaultSearch.Document Printer = new(
+        "Hợp đồng mua máy in",
+        "đối tác Máy In Việt, giao hàng tháng 12",
+        "Hợp đồng mua bán",
+        "may-in.pdf",
+        ["MB-2026-1120", "0312026777", "0905123456", "banhang@mayin.vn"]
+    );
 
     [Theory]
     // Phone and tax code, with or without spaces, and a phone typed with the country code.

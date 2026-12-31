@@ -1,6 +1,6 @@
-using ContractManagement.Domain.Internal.Scans;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using ContractManagement.Domain.Internal.Scans;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
 
@@ -31,31 +31,34 @@ public static class ContractScanKeywordExtractor
     // "Số:" / "No.", also when OCR reads the label as "S6:" or "S0:". Not "Tài khoản số:", which is
     // followed by a bank account number.
     private static readonly Regex LabelledCode = new(
-        @"(?<!KHOAN\s*)\b(?:(?:S[O06]|MA)\s*(?:HD|HOP\s*DONG)\b[\s:.\-]{1,8}|CONTRACT\s*NO\b[\s:.]{1,8}|(?:S[O06]|NO)\b\s*[:.]\s*)([A-Z0-9][A-Z0-9\-/._]{3,})", RegexOptions.Compiled);
+        @"(?<!KHOAN\s*)\b(?:(?:S[O06]|MA)\s*(?:HD|HOP\s*DONG)\b[\s:.\-]{1,8}|CONTRACT\s*NO\b[\s:.]{1,8}|(?:S[O06]|NO)\b\s*[:.]\s*)([A-Z0-9][A-Z0-9\-/._]{3,})",
+        RegexOptions.Compiled
+    );
 
     // The code the system itself prints (HD-yyyyMMdd-000001), found even without its label.
-    private static readonly Regex SystemCode = new(
-        @"\bHD-[0-9OQILSB]{8}-[0-9OQILSB]{6}\b", RegexOptions.Compiled);
+    private static readonly Regex SystemCode = new(@"\bHD-[0-9OQILSB]{8}-[0-9OQILSB]{6}\b", RegexOptions.Compiled);
 
-    private static readonly Regex SpacedHyphen = new(
-        @"(?<=[A-Z0-9])[ \t]*-[ \t]*(?=[A-Z0-9])", RegexOptions.Compiled);
+    private static readonly Regex SpacedHyphen = new(@"(?<=[A-Z0-9])[ \t]*-[ \t]*(?=[A-Z0-9])", RegexOptions.Compiled);
 
     // The date and sequence of a system number (DTC-HDKT-20261224-02). OCR often splits the digits around a "1"
     // ("20261 224-02", "2026 1224-02") or reads that "1" as a bar; the code would then stop at the gap.
     private static readonly Regex SplitNumberTail = new(
         @"(?<=[A-Z0-9]-)(?<date>[0-9OQILSB](?:[ \t]{0,2}[0-9OQILSB|!\[\]]){7})-(?<sequence>[0-9OQILSB]{2,6}|[0-9OQILSB][ \t][0-9OQILSB])(?![A-Z0-9])",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled
+    );
 
     private static readonly Regex LabelledTaxCode = new(
         @"(?:MA\s*SO\s*THUE|\bMST\b|TAX\s*(?:CODE|NUMBER|ID|NO)\b|VAT\s*(?:CODE|NO)\b)"
-        + @"[\s:.\-]{0,8}(?<!\d)(\d(?:[ \t.]{0,2}\d){9}(?:[ \t]{0,2}-?[ \t]{0,2}\d{3})?)(?![ \t.\-]*\d)",
-        RegexOptions.Compiled);
+            + @"[\s:.\-]{0,8}(?<!\d)(\d(?:[ \t.]{0,2}\d){9}(?:[ \t]{0,2}-?[ \t]{0,2}\d{3})?)(?![ \t.\-]*\d)",
+        RegexOptions.Compiled
+    );
 
     // Fax is never listed: "FAX" is not one of the labels.
     private static readonly Regex LabelledPhone = new(
         @"(?:DIEN\s*THOAI|DI\s*DONG|\bS[ \t]*D[ \t]*T\b|\bDT\b|\bTEL\b|PHONE|MOBILE|HOTLINE)"
-        + @"[\s:.\-()]{0,8}(?<run>[+\d][\d \-.()+/,;]{8,40})",
-        RegexOptions.Compiled);
+            + @"[\s:.\-()]{0,8}(?<run>[+\d][\d \-.()+/,;]{8,40})",
+        RegexOptions.Compiled
+    );
 
     // What OCR makes of the colon after a party label on a photographed page.
     private static readonly char[] LabelSeparators = [':', '_', '\'', '‘', '’', '*', '|'];
@@ -63,22 +66,29 @@ public static class ContractScanKeywordExtractor
     // The label of a party line, before its colon: "BÊN A", "Bên B (Bên bán)", "Khách hàng", "Tên công ty".
     private static readonly Regex PartyLabel = new(
         @"^\s*(?:BEN\s*[AB]|PARTY\s*[AB]|BEN\s*(?:MUA|BAN|THUE|CHO\s*THUE|CUNG\s*CAP|SU\s*DUNG|DICH\s*VU)"
-        + @"|KHACH\s*HANG|TEN\s*(?:KHACH\s*HANG|CONG\s*TY|DOANH\s*NGHIEP|DON\s*VI|TO\s*CHUC))"
-        + @"\s*(?:\([^)]*\))?\s*$",
-        RegexOptions.Compiled);
+            + @"|KHACH\s*HANG|TEN\s*(?:KHACH\s*HANG|CONG\s*TY|DOANH\s*NGHIEP|DON\s*VI|TO\s*CHUC))"
+            + @"\s*(?:\([^)]*\))?\s*$",
+        RegexOptions.Compiled
+    );
 
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
 
     private static readonly Regex EmailAddress = new(
         @"(?<![A-Z0-9._%+\-])[A-Z0-9][A-Z0-9._%+\-]*@[A-Z0-9](?:[A-Z0-9\-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9\-]*[A-Z0-9])?)*\.[A-Z]{2,}(?![A-Z0-9\-])",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        RegexOptions.Compiled | RegexOptions.IgnoreCase
+    );
 
     /// <summary>
     /// What a contract is expected to carry: a scan missing one of these goes to the checker. An email address
     /// is a bonus, never expected.
     /// </summary>
     public static readonly IReadOnlyList<ScanKeywordType> ExpectedTypes =
-        [ScanKeywordType.ContractCode, ScanKeywordType.TaxCode, ScanKeywordType.PhoneNumber, ScanKeywordType.CustomerName];
+    [
+        ScanKeywordType.ContractCode,
+        ScanKeywordType.TaxCode,
+        ScanKeywordType.PhoneNumber,
+        ScanKeywordType.CustomerName,
+    ];
 
     public static IReadOnlyList<ScanKeyword> Extract(string? pageText, int page = 1)
     {
@@ -96,9 +106,9 @@ public static class ContractScanKeywordExtractor
         AddEmails(keywords, pageText, page);
 
         return keywords
-            .Where(keyword => keyword.Value.Length <= (keyword.Type == ScanKeywordType.CustomerName
-                ? MaximumNameLength
-                : MaximumValueLength))
+            .Where(keyword =>
+                keyword.Value.Length <= (keyword.Type == ScanKeywordType.CustomerName ? MaximumNameLength : MaximumValueLength)
+            )
             .GroupBy(keyword => (keyword.Type, keyword.Value.ToUpperInvariant()))
             .Select(group => group.First())
             .GroupBy(keyword => keyword.Type)
@@ -205,13 +215,24 @@ public static class ContractScanKeywordExtractor
             }
 
             var value = line[(colon + 1)..].Trim();
-            if (value.Length == 0 && i + 1 < lines.Length &&
-                Regex.IsMatch(VietnameseText.StripDiacritics(lines[i + 1]), @"^\s*(CONG\s+TY|DOANH\s+NGHIEP|CTY)\b", RegexOptions.IgnoreCase))
+            if (
+                value.Length == 0
+                && i + 1 < lines.Length
+                && Regex.IsMatch(
+                    VietnameseText.StripDiacritics(lines[i + 1]),
+                    @"^\s*(CONG\s+TY|DOANH\s+NGHIEP|CTY)\b",
+                    RegexOptions.IgnoreCase
+                )
+            )
                 value = lines[i + 1].Trim();
 
-            var name = NormaliseName(Regex.Split(value,
-                @"(?:^|[\s,;|]+)(?:MST|M[ÃA]\s+S[ỐO]\s+THU[ẾE]|S[ĐD]T|[ĐD]I[ỆE]N\s+THO[ẠA]I|E-?MAIL|[ĐD][ỊI]A\s+CH[ỈI])\s*[:：]",
-                RegexOptions.IgnoreCase)[0]);
+            var name = NormaliseName(
+                Regex.Split(
+                    value,
+                    @"(?:^|[\s,;|]+)(?:MST|M[ÃA]\s+S[ỐO]\s+THU[ẾE]|S[ĐD]T|[ĐD]I[ỆE]N\s+THO[ẠA]I|E-?MAIL|[ĐD][ỊI]A\s+CH[ỈI])\s*[:：]",
+                    RegexOptions.IgnoreCase
+                )[0]
+            );
             if (name is not null)
             {
                 keywords.Add(new ScanKeyword(ScanKeywordType.CustomerName, name, page));
@@ -223,9 +244,7 @@ public static class ContractScanKeywordExtractor
     private static string? NormaliseName(string raw)
     {
         var name = Spaces.Replace(raw, " ").Trim().Trim('.', ',', ';', ':', '-', '_', '|', '"', '\'').Trim();
-        return name.Length is >= MinimumNameLength and <= MaximumNameLength && name.Any(char.IsLetter)
-            ? name
-            : null;
+        return name.Length is >= MinimumNameLength and <= MaximumNameLength && name.Any(char.IsLetter) ? name : null;
     }
 
     private static void AddEmails(List<ScanKeyword> keywords, string pageText, int page)
@@ -240,7 +259,9 @@ public static class ContractScanKeywordExtractor
 
     private static void AddCodes(List<ScanKeyword> keywords, string text, int page)
     {
-        var raws = LabelledCode.Matches(text).Select(found => found.Groups[1].Value)
+        var raws = LabelledCode
+            .Matches(text)
+            .Select(found => found.Groups[1].Value)
             .Concat(SystemCode.Matches(text).Select(found => found.Value));
         foreach (var raw in raws)
         {
@@ -278,15 +299,16 @@ public static class ContractScanKeywordExtractor
 
     /// <summary>Closes the gaps OCR left inside a system number, only when its eight digits are a real date.</summary>
     private static string JoinSplitNumbers(string text) => SplitNumberTail.Replace(text, match =>
-    {
-        var date = JoinDigits(match.Groups["date"].Value);
-        return DateOnly.TryParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2000 and < 2100
-            ? $"{date}-{JoinDigits(match.Groups["sequence"].Value)}"
-            : match.Value;
-    });
+        {
+            var date = JoinDigits(match.Groups["date"].Value);
+            return
+                DateOnly.TryParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                && day.Year is >= 2000 and < 2100
+                ? $"{date}-{JoinDigits(match.Groups["sequence"].Value)}"
+                : match.Value;
+        });
 
-    private static string JoinDigits(string raw) =>
-        new(raw.Where(character => character is not (' ' or '\t')).Select(Digitise).ToArray());
+    private static string JoinDigits(string raw) => new(raw.Where(character => character is not (' ' or '\t')).Select(Digitise).ToArray());
 
     /// <summary>
     /// The code of the contract a scan was filed under, when the code read differs from it only by letters OCR mixes
@@ -294,10 +316,15 @@ public static class ContractScanKeywordExtractor
     /// </summary>
     public static string CorrectCode(string read, string? expected)
     {
-        if (string.IsNullOrWhiteSpace(expected)) return read;
+        if (string.IsNullOrWhiteSpace(expected))
+            return read;
         var code = VietnameseText.StripDiacritics(expected).ToUpperInvariant().Replace(" ", string.Empty);
-        return code.Length == read.Length && code.Zip(read).All(pair => pair.First == pair.Second
-                || LookAlikes.Any(group => group.Contains(pair.First) && group.Contains(pair.Second)))
+        return
+            code.Length == read.Length
+            && code.Zip(read)
+                .All(pair =>
+                    pair.First == pair.Second || LookAlikes.Any(group => group.Contains(pair.First) && group.Contains(pair.Second))
+                )
             ? code
             : read;
     }
@@ -323,8 +350,7 @@ public static class ContractScanKeywordExtractor
         for (var index = 1; index < parts.Length; index++)
         {
             var part = parts[index];
-            if (part.Any(char.IsAsciiDigit) && part.All(character =>
-                    char.IsAsciiDigit(character) || "OQILSB".Contains(character)))
+            if (part.Any(char.IsAsciiDigit) && part.All(character => char.IsAsciiDigit(character) || "OQILSB".Contains(character)))
             {
                 parts[index] = new string(part.Select(Digitise).ToArray());
             }
@@ -333,14 +359,15 @@ public static class ContractScanKeywordExtractor
         return string.Join('-', parts);
     }
 
-    private static char Digitise(char character) => character switch
-    {
-        'O' or 'Q' => '0',
-        'I' or 'L' or '|' or '!' or '[' or ']' => '1',
-        'S' => '5',
-        'B' => '8',
-        var other => other
-    };
+    private static char Digitise(char character) =>
+        character switch
+        {
+            'O' or 'Q' => '0',
+            'I' or 'L' or '|' or '!' or '[' or ']' => '1',
+            'S' => '5',
+            'B' => '8',
+            var other => other,
+        };
 
     // +84 912 345 678, 84912345678 and 0912.345.678 all become 0912345678.
     private static string? NormalisePhone(string part)
@@ -357,9 +384,7 @@ public static class ContractScanKeywordExtractor
         }
 
         // Mobile numbers have 10 digits; landlines 10 or 11 (area code 2xx plus 7 or 8 digits).
-        return digits[1] == '2' && digits.Length >= LongLandlineLength
-            ? digits[..LongLandlineLength]
-            : digits[..PhoneLength];
+        return digits[1] == '2' && digits.Length >= LongLandlineLength ? digits[..LongLandlineLength] : digits[..PhoneLength];
     }
 
     private static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());

@@ -18,7 +18,7 @@ public class SupportTicketEmailTests
             TenantName = "Công ty Cổ phần Công nghệ ABC",
             TenantCode = "0912345001",
             CreatedByName = "Nguyễn Văn Khách",
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
         };
     }
 
@@ -31,7 +31,8 @@ public class SupportTicketEmailTests
             ticket: ticket,
             senderDisplayName: "Nguyễn Văn Khách",
             attachmentSummary: "anh-loi-ky-so.png",
-            systemAdminTicketUrl: "http://localhost:3001/workspace/support-tickets/100");
+            systemAdminTicketUrl: "http://localhost:3001/workspace/support-tickets/100"
+        );
 
         Assert.Equal("vulongnhatabc@gmail.com", email.Recipient);
         Assert.Contains(ticket.TicketCode, email.Subject);
@@ -51,7 +52,8 @@ public class SupportTicketEmailTests
             staffDisplayName: "Trần Kỹ Thuật",
             headName: "Vũ Long Nhật",
             note: "Kiểm tra lại service OTP và báo lại cho tôi trước 15h.",
-            systemAdminTicketUrl: "http://localhost:3001/workspace/support-tickets/100");
+            systemAdminTicketUrl: "http://localhost:3001/workspace/support-tickets/100"
+        );
 
         Assert.Equal("hungnguyennn119@gmail.com", email.Recipient);
         Assert.Contains(ticket.TicketCode, email.Subject);
@@ -71,7 +73,8 @@ public class SupportTicketEmailTests
             resolutionNotice: "Sự cố dịch vụ OTP chữ ký số đã được khắc phục hoàn tất.",
             senderName: "Vũ Long Nhật",
             customerPortalTicketUrl: "http://localhost:3000/portal/support/100",
-            isClosed: true);
+            isClosed: true
+        );
 
         Assert.Equal("contact@abc-corp.vn", email.Recipient);
         Assert.Contains(ticket.TicketCode, email.Subject);

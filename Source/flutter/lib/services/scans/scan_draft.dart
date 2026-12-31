@@ -18,7 +18,8 @@ class ScanPhoto {
 
   bool get inMemory => _bytes != null;
 
-  Future<Uint8List> read() => _bytes == null ? _reader!() : Future.value(_bytes!);
+  Future<Uint8List> read() =>
+      _bytes == null ? _reader!() : Future.value(_bytes!);
 
   void _release(Future<Uint8List> Function() reader) {
     _reader = reader;
@@ -75,11 +76,17 @@ class ScanDraftStore {
 
   /// A request can complete long after the user started another edit.
   /// The native store compares the index token and clears it on its own queue.
-  static Future<T> upload<T>(DraftReceipt? receipt, Future<T> Function() send) async {
+  static Future<T> upload<T>(
+    DraftReceipt? receipt,
+    Future<T> Function() send,
+  ) async {
     final result = await send();
     if (receipt != null) {
       try {
-        await channel.invokeMethod<void>('complete', {'scope': receipt.scope, 'token': receipt.token});
+        await channel.invokeMethod<void>('complete', {
+          'scope': receipt.scope,
+          'token': receipt.token,
+        });
       } on PlatformException {
         // Cleanup failure must never make the user re-submit a successful upload.
         debugPrint('Scan uploaded. Draft cleanup was deferred.');
@@ -97,7 +104,9 @@ class ScanDraftStore {
 
   Future<Uint8List> _photo(String id) async {
     final bytes = await _read(id);
-    if (bytes == null || bytes.isEmpty) throw const FormatException('Thiếu trang trong bản nháp.');
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('Thiếu trang trong bản nháp.');
+    }
     return bytes;
   }
 
@@ -122,7 +131,9 @@ class ScanDraftStore {
       'scope': scope,
       'names': [for (final p in entries) p['id'] as String],
     });
-    if (available != true) throw const FormatException('Thiếu trang trong bản nháp.');
+    if (available != true) {
+      throw const FormatException('Thiếu trang trong bản nháp.');
+    }
     for (final p in entries) {
       final id = p['id'] as String;
       final photo = ScanPhoto._stored(_reader(id));
@@ -133,7 +144,9 @@ class ScanDraftStore {
           photo,
           (p['corners'] as List?)?.cast<double>(),
           turns: p['turns'] as int,
-          filter: p['filter'] == null ? null : ScanFilter.values.byName(p['filter']),
+          filter: p['filter'] == null
+              ? null
+              : ScanFilter.values.byName(p['filter']),
           brightness: (p['brightness'] as num).toDouble(),
           contrast: (p['contrast'] as num).toDouble(),
         ),

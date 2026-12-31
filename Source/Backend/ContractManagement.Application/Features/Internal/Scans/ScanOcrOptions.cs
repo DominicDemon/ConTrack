@@ -1,5 +1,5 @@
-using ContractManagement.Domain.Internal.Scans;
 using System.Text.RegularExpressions;
+using ContractManagement.Domain.Internal.Scans;
 
 namespace ContractManagement.Application.Features.Internal.Scans;
 
@@ -51,6 +51,5 @@ public sealed class ScanOcrOptions
     /// <summary>An oversized PDF page is rendered at a lower DPI so neither side exceeds this.</summary>
     public int MaxPixelsPerSide { get; set; } = 5000;
 
-    public static bool IsValidLanguages(string? languages) =>
-        !string.IsNullOrWhiteSpace(languages) && LanguagePattern.IsMatch(languages);
+    public static bool IsValidLanguages(string? languages) => !string.IsNullOrWhiteSpace(languages) && LanguagePattern.IsMatch(languages);
 }

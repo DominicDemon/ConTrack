@@ -13,13 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AddScanKeywordInput, ScanKeywordType } from "@/services/scans/signed-scans";
 import { KEYWORD_TYPE_LABELS, KEYWORD_TYPES } from "./format";
 
@@ -88,8 +82,8 @@ function AddKeywordForm({
       <DialogHeader>
         <DialogTitle>Thêm từ khóa</DialogTitle>
         <DialogDescription>
-          Dùng khi OCR đọc thiếu, ví dụ bản quét mờ hoặc có chữ viết tay. Hệ thống tự bỏ dấu cách và chuẩn hóa
-          trước khi lưu.
+          Dùng khi OCR đọc thiếu, ví dụ bản quét mờ hoặc có chữ viết tay. Hệ thống tự bỏ dấu cách và chuẩn hóa trước khi
+          lưu.
         </DialogDescription>
       </DialogHeader>
 

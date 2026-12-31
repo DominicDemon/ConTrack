@@ -29,13 +29,15 @@ public sealed partial class ScannedContractService
     public async Task<IReadOnlyList<ScanLabelDto>> ListLabelsAsync(CancellationToken cancellationToken)
     {
         var visibleFiles = VisibleScanFiles();
-        var labels = await db.ScanLabels.AsNoTracking()
+        var labels = await db
+            .ScanLabels.AsNoTracking()
             .OrderBy(label => label.ScanLabelName)
             .Select(label => new ScanLabelDto(
                 label.ScanLabelId,
                 label.ScanLabelName,
                 label.ScanLabelColor,
-                db.ScanLabelFiles.Count(link => link.ScanLabelId == label.ScanLabelId && visibleFiles.Contains(link.FileStorageFileid))))
+                db.ScanLabelFiles.Count(link => link.ScanLabelId == label.ScanLabelId && visibleFiles.Contains(link.FileStorageFileid))
+            ))
             .ToListAsync(cancellationToken);
         return labels;
     }
@@ -67,7 +69,19 @@ public sealed partial class ScannedContractService
         var old = new { name = label.ScanLabelName, color = label.ScanLabelColor };
         label.ScanLabelName = cleanName;
         label.ScanLabelColor = cleanColor;
-        db.AuditLogs.Add(Audit(LabelUpdatedAction, LabelEntity, labelId, new { old, name = cleanName, color = cleanColor }));
+        db.AuditLogs.Add(
+            Audit(
+                LabelUpdatedAction,
+                LabelEntity,
+                labelId,
+                new
+                {
+                    old,
+                    name = cleanName,
+                    color = cleanColor,
+                }
+            )
+        );
         await db.SaveChangesAsync(cancellationToken);
         return (await ListLabelsAsync(cancellationToken)).Single(row => row.LabelId == labelId);
     }
@@ -77,18 +91,25 @@ public sealed partial class ScannedContractService
     {
         var label = await db.ScanLabels.AsNoTracking().SingleOrDefaultAsync(row => row.ScanLabelId == labelId, cancellationToken)
             ?? throw new InternalAppException(404, "Không tìm thấy nhãn.");
-        await db.ExecuteInTransactionAsync(async () =>
-        {
-            var removed = await db.ScanLabelFiles.Where(link => link.ScanLabelId == labelId).ExecuteDeleteAsync(cancellationToken);
-            await db.ScanLabels.Where(row => row.ScanLabelId == labelId).ExecuteDeleteAsync(cancellationToken);
-            db.AuditLogs.Add(Audit(LabelDeletedAction, LabelEntity, labelId, new { name = label.ScanLabelName, scans = removed }));
-            await db.SaveChangesAsync(cancellationToken);
-            return true;
-        }, cancellationToken);
+        await db.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var removed = await db.ScanLabelFiles.Where(link => link.ScanLabelId == labelId).ExecuteDeleteAsync(cancellationToken);
+                await db.ScanLabels.Where(row => row.ScanLabelId == labelId).ExecuteDeleteAsync(cancellationToken);
+                db.AuditLogs.Add(Audit(LabelDeletedAction, LabelEntity, labelId, new { name = label.ScanLabelName, scans = removed }));
+                await db.SaveChangesAsync(cancellationToken);
+                return true;
+            },
+            cancellationToken
+        );
     }
 
     /// <summary>Puts exactly these labels on the scan: missing ones are added, the others taken off.</summary>
-    public async Task<IReadOnlyList<ScanLabelTagDto>> SetJobLabelsAsync(long jobId, IReadOnlyCollection<long>? labelIds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ScanLabelTagDto>> SetJobLabelsAsync(
+        long jobId,
+        IReadOnlyCollection<long>? labelIds,
+        CancellationToken cancellationToken
+    )
     {
         var (_, file) = await GetJobRowAsync(jobId, cancellationToken);
         var fileId = file.FileStorageFileid;
@@ -98,50 +119,82 @@ public sealed partial class ScannedContractService
             throw new ArgumentException($"Mỗi bản scan gắn tối đa {MaxLabelsPerScan} nhãn.");
         }
 
-        var known = await db.ScanLabels.AsNoTracking().Where(label => wanted.Contains(label.ScanLabelId))
-            .Select(label => label.ScanLabelId).ToListAsync(cancellationToken);
+        var known = await db
+            .ScanLabels.AsNoTracking()
+            .Where(label => wanted.Contains(label.ScanLabelId))
+            .Select(label => label.ScanLabelId)
+            .ToListAsync(cancellationToken);
         if (known.Count != wanted.Count)
         {
             throw new InternalAppException(404, "Có nhãn không còn tồn tại. Hãy tải lại trang.");
         }
 
-        var current = await db.ScanLabelFiles.AsNoTracking().Where(link => link.FileStorageFileid == fileId)
-            .Select(link => link.ScanLabelId).ToListAsync(cancellationToken);
+        var current = await db
+            .ScanLabelFiles.AsNoTracking()
+            .Where(link => link.FileStorageFileid == fileId)
+            .Select(link => link.ScanLabelId)
+            .ToListAsync(cancellationToken);
         var added = wanted.Except(current).ToList();
         var removed = current.Except(wanted).ToList();
         if (added.Count > 0 || removed.Count > 0)
         {
-            await db.ExecuteInTransactionAsync(async () =>
-            {
-                await db.ScanLabelFiles.Where(link => link.FileStorageFileid == fileId && removed.Contains(link.ScanLabelId))
-                    .ExecuteDeleteAsync(cancellationToken);
-                var now = DateTime.UtcNow;
-                db.ScanLabelFiles.AddRange(added.Select(labelId => new ScanLabelFile
+            await db.ExecuteInTransactionAsync(
+                async () =>
                 {
-                    ScanLabelId = labelId,
-                    FileStorageFileid = fileId,
-                    AssignedByEmployeeId = currentEmployee.EmployeeId,
-                    AssignedAt = now,
-                }));
-                db.AuditLogs.Add(Audit(JobLabelsSetAction, JobEntity, jobId, new { fileId, added, removed }));
-                await db.SaveChangesAsync(cancellationToken);
-                return true;
-            }, cancellationToken);
+                    await db
+                        .ScanLabelFiles.Where(link => link.FileStorageFileid == fileId && removed.Contains(link.ScanLabelId))
+                        .ExecuteDeleteAsync(cancellationToken);
+                    var now = DateTime.UtcNow;
+                    db.ScanLabelFiles.AddRange(
+                        added.Select(labelId => new ScanLabelFile
+                        {
+                            ScanLabelId = labelId,
+                            FileStorageFileid = fileId,
+                            AssignedByEmployeeId = currentEmployee.EmployeeId,
+                            AssignedAt = now,
+                        })
+                    );
+                    db.AuditLogs.Add(
+                        Audit(
+                            JobLabelsSetAction,
+                            JobEntity,
+                            jobId,
+                            new
+                            {
+                                fileId,
+                                added,
+                                removed,
+                            }
+                        )
+                    );
+                    await db.SaveChangesAsync(cancellationToken);
+                    return true;
+                },
+                cancellationToken
+            );
         }
 
         return (await LabelsOfAsync([fileId], cancellationToken))[fileId].ToList();
     }
 
     /// <summary>The labels on each file, by name.</summary>
-    private async Task<ILookup<long, ScanLabelTagDto>> LabelsOfAsync(IReadOnlyCollection<long> fileIds, CancellationToken cancellationToken) =>
-        (await (
+    private async Task<ILookup<long, ScanLabelTagDto>> LabelsOfAsync(
+        IReadOnlyCollection<long> fileIds,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            await (
                 from link in db.ScanLabelFiles.AsNoTracking()
                 join label in db.ScanLabels.AsNoTracking() on link.ScanLabelId equals label.ScanLabelId
                 where fileIds.Contains(link.FileStorageFileid)
                 orderby label.ScanLabelName
-                select new { link.FileStorageFileid, Tag = new ScanLabelTagDto(label.ScanLabelId, label.ScanLabelName, label.ScanLabelColor) })
-            .ToListAsync(cancellationToken))
-        .ToLookup(row => row.FileStorageFileid, row => row.Tag);
+                select new
+                {
+                    link.FileStorageFileid,
+                    Tag = new ScanLabelTagDto(label.ScanLabelId, label.ScanLabelName, label.ScanLabelColor),
+                }
+            ).ToListAsync(cancellationToken)
+        ).ToLookup(row => row.FileStorageFileid, row => row.Tag);
 
     /// <summary>Files of the scanned contracts the employee may see (the same scope as the list).</summary>
     private IQueryable<long> VisibleScanFiles() =>
@@ -175,7 +228,8 @@ public sealed partial class ScannedContractService
     /// <summary>Names are compared without case or accents, like the database (Latin1_General_100_CI_AI).</summary>
     private async Task RefuseTakenNameAsync(string name, long? exceptId, CancellationToken cancellationToken)
     {
-        var taken = await db.ScanLabels.AsNoTracking()
+        var taken = await db
+            .ScanLabels.AsNoTracking()
             .Where(label => label.ScanLabelName == name && label.ScanLabelId != exceptId)
             .Select(label => label.ScanLabelName)
             .FirstOrDefaultAsync(cancellationToken);

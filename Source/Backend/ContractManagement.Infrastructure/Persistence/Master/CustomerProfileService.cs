@@ -1,9 +1,9 @@
+using System.Net;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Persistence.Master.Scans;
-using System.Net;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -24,7 +24,8 @@ public sealed record CustomerProfileDto(
     string? TaxCode,
     DateTime CreatedAt,
     DateTime? LastLoginAt,
-    IReadOnlyList<CustomerBusinessProfileDto> Businesses);
+    IReadOnlyList<CustomerBusinessProfileDto> Businesses
+);
 
 /// <summary>
 /// Wrong passwords and email codes of customers, kept apart from employees' (the ids of the two tables overlap).
@@ -50,7 +51,8 @@ public sealed class CustomerProfileService(
     IEmailTransport email,
     IOptions<SmtpEmailOptions> smtp,
     IHostEnvironment environment,
-    ILogger<CustomerProfileService> logger)
+    ILogger<CustomerProfileService> logger
+)
 {
     private const int Active = 1;
     private static readonly PasswordHasher<Customer> Passwords = new();
@@ -58,14 +60,16 @@ public sealed class CustomerProfileService(
     public async Task<CustomerProfileDto> GetAsync(long customerId, CancellationToken cancellationToken)
     {
         var me = await MeAsync(customerId, cancellationToken);
-        var businesses = await db.CustomerBusinesses.AsNoTracking()
+        var businesses = await db
+            .CustomerBusinesses.AsNoTracking()
             .Where(business => business.CustomerId == customerId)
             .OrderBy(business => business.CustomerBusinessLegalName)
             .Select(business => new CustomerBusinessProfileDto(
                 business.CustomerBusinessLegalName,
                 business.CustomerBusinessCompanyTaxIdentifier,
                 business.CustomerBusinessOfficeAddress ?? business.CustomerBusinessHeadOfficeAddress,
-                business.CustomerBusinessRepresentativeName))
+                business.CustomerBusinessRepresentativeName
+            ))
             .ToListAsync(cancellationToken);
         return new CustomerProfileDto(
             me.CustomerDisplayName,
@@ -76,7 +80,8 @@ public sealed class CustomerProfileService(
             me.CustomerPersonalTaxIdentifier,
             DateTime.SpecifyKind(me.CreatedAt, DateTimeKind.Utc),
             Utc(me.CustomerLastLoginAt),
-            businesses);
+            businesses
+        );
     }
 
     public async Task<string> SendEmailCodeAsync(long customerId, string? password, string? newEmail, CancellationToken cancellationToken)
@@ -107,16 +112,24 @@ public sealed class CustomerProfileService(
             return FileKeyOwnerService.Mask(address)!;
         }
 
-        await email.SendAsync(Message(address, "Mã xác nhận đổi email",
-            $"Mã xác nhận để dùng email này cho tài khoản khách hàng {me.CustomerDisplayName} là {code}. Mã có hiệu lực "
-            + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này."), cancellationToken);
+        await email.SendAsync(
+            Message(
+                address,
+                "Mã xác nhận đổi email",
+                $"Mã xác nhận để dùng email này cho tài khoản khách hàng {me.CustomerDisplayName} là {code}. Mã có hiệu lực "
+                    + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này."
+            ),
+            cancellationToken
+        );
         return FileKeyOwnerService.Mask(address)!;
     }
 
     public async Task<CustomerProfileDto> ConfirmEmailAsync(long customerId, string? code, CancellationToken cancellationToken)
     {
-        var me = await db.Customers.SingleOrDefaultAsync(customer => customer.CustomerId == customerId && customer.CustomerStatus == Active, cancellationToken)
-            ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
+        var me = await db.Customers.SingleOrDefaultAsync(
+            customer => customer.CustomerId == customerId && customer.CustomerStatus == Active,
+            cancellationToken
+        ) ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
         var address = guards.Codes.Verify(customerId, code);
         if (await db.Customers.AnyAsync(other => other.CustomerId != customerId && other.CustomerEmail == address, cancellationToken))
         {
@@ -135,10 +148,15 @@ public sealed class CustomerProfileService(
         {
             try
             {
-                await email.SendAsync(Message(old!, "Email tài khoản của bạn đã được đổi",
-                    $"Email nhận hợp đồng của tài khoản {me.CustomerDisplayName} vừa được đổi sang {FileKeyOwnerService.Mask(address)} lúc "
-                    + $"{now.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy liên hệ nhân viên phụ trách ngay."),
-                    cancellationToken);
+                await email.SendAsync(
+                    Message(
+                        old!,
+                        "Email tài khoản của bạn đã được đổi",
+                        $"Email nhận hợp đồng của tài khoản {me.CustomerDisplayName} vừa được đổi sang {FileKeyOwnerService.Mask(address)} lúc "
+                            + $"{now.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy liên hệ nhân viên phụ trách ngay."
+                    ),
+                    cancellationToken
+                );
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -186,9 +204,15 @@ public sealed class CustomerProfileService(
             return;
         }
 
-        await email.SendAsync(Message(customer.CustomerEmail!, "Mã đặt lại mật khẩu",
-            $"Mã đặt lại mật khẩu cổng khách hàng của {customer.CustomerDisplayName} là {code}. Mã có hiệu lực "
-            + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này; mật khẩu vẫn giữ nguyên."), cancellationToken);
+        await email.SendAsync(
+            Message(
+                customer.CustomerEmail!,
+                "Mã đặt lại mật khẩu",
+                $"Mã đặt lại mật khẩu cổng khách hàng của {customer.CustomerDisplayName} là {code}. Mã có hiệu lực "
+                    + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này; mật khẩu vẫn giữ nguyên."
+            ),
+            cancellationToken
+        );
     }
 
     /// <summary>Sets the new password when the emailed code is right; returns the customer to sign in.</summary>
@@ -216,9 +240,15 @@ public sealed class CustomerProfileService(
         {
             try
             {
-                await email.SendAsync(Message(customer.CustomerEmail!, "Mật khẩu của bạn đã được đổi",
-                    $"Mật khẩu cổng khách hàng của {customer.CustomerDisplayName} vừa được đặt lại lúc {now.AddHours(7):HH:mm dd/MM/yyyy} "
-                    + "(giờ Việt Nam). Nếu không phải bạn làm, hãy liên hệ nhân viên phụ trách ngay."), cancellationToken);
+                await email.SendAsync(
+                    Message(
+                        customer.CustomerEmail!,
+                        "Mật khẩu của bạn đã được đổi",
+                        $"Mật khẩu cổng khách hàng của {customer.CustomerDisplayName} vừa được đặt lại lúc {now.AddHours(7):HH:mm dd/MM/yyyy} "
+                            + "(giờ Việt Nam). Nếu không phải bạn làm, hãy liên hệ nhân viên phụ trách ngay."
+                    ),
+                    cancellationToken
+                );
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -231,23 +261,33 @@ public sealed class CustomerProfileService(
 
     private async Task<Customer?> ByPhoneAsync(string? phone, CancellationToken cancellationToken) =>
         PhoneNumber.Normalize(phone) is { } normalized
-            ? await db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.CustomerPersonalPhone == normalized && x.CustomerStatus == Active, cancellationToken)
+            ? await db
+                .Customers.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.CustomerPersonalPhone == normalized && x.CustomerStatus == Active, cancellationToken)
             : null;
 
     private async Task<Customer> MeAsync(long customerId, CancellationToken cancellationToken) =>
-        await db.Customers.AsNoTracking().SingleOrDefaultAsync(customer => customer.CustomerId == customerId && customer.CustomerStatus == Active, cancellationToken)
+        await db
+            .Customers.AsNoTracking()
+            .SingleOrDefaultAsync(customer => customer.CustomerId == customerId && customer.CustomerStatus == Active, cancellationToken)
         ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
 
     private void CheckPassword(Customer me, string? password)
     {
         if (guards.Attempts.RemainingLock(me.CustomerId) is { } remaining)
         {
-            throw new InternalAppException(429,
-                $"Nhập sai mật khẩu quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.");
+            throw new InternalAppException(
+                429,
+                $"Nhập sai mật khẩu quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút."
+            );
         }
 
-        if (string.IsNullOrEmpty(password) || password.Length > 200 || string.IsNullOrEmpty(me.CustomerPasswordHash)
-            || Passwords.VerifyHashedPassword(me, me.CustomerPasswordHash, password) == PasswordVerificationResult.Failed)
+        if (
+            string.IsNullOrEmpty(password)
+            || password.Length > 200
+            || string.IsNullOrEmpty(me.CustomerPasswordHash)
+            || Passwords.VerifyHashedPassword(me, me.CustomerPasswordHash, password) == PasswordVerificationResult.Failed
+        )
         {
             guards.Attempts.RecordFailure(me.CustomerId);
             throw new InternalAppException(400, "Mật khẩu không đúng.");

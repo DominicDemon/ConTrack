@@ -1,6 +1,6 @@
-using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -18,7 +18,8 @@ public sealed partial class SupportTicketService
         int currentEmployeeId,
         string? status,
         int limit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
@@ -31,7 +32,14 @@ public sealed partial class SupportTicketService
             }
 
             var state = await EnsureStateLoadedAsync(cancellationToken);
-            var scopedList = FilterNotificationsForEmployee(state.AdminNotifications, state.Tickets, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId).ToList();
+            var scopedList = FilterNotificationsForEmployee(
+                    state.AdminNotifications,
+                    state.Tickets,
+                    currentEmployeeId,
+                    roleInfo.Role,
+                    roleInfo.DepartmentId
+                )
+                .ToList();
 
             IEnumerable<AdminNotificationDto> query = scopedList;
             if (string.Equals(status, "unread", StringComparison.OrdinalIgnoreCase))
@@ -50,18 +58,30 @@ public sealed partial class SupportTicketService
         }
     }
 
-    public async Task<bool> MarkAdminNotificationReadAsync(int currentEmployeeId, int notificationId, CancellationToken cancellationToken = default)
+    public async Task<bool> MarkAdminNotificationReadAsync(
+        int currentEmployeeId,
+        int notificationId,
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
-            if (roleInfo.Role == "SYSADMIN") return false;
+            if (roleInfo.Role == "SYSADMIN")
+                return false;
 
             var state = await EnsureStateLoadedAsync(cancellationToken);
-            var scopedList = FilterNotificationsForEmployee(state.AdminNotifications, state.Tickets, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId);
+            var scopedList = FilterNotificationsForEmployee(
+                state.AdminNotifications,
+                state.Tickets,
+                currentEmployeeId,
+                roleInfo.Role,
+                roleInfo.DepartmentId
+            );
             var notif = scopedList.FirstOrDefault(n => n.NotificationId == notificationId);
-            if (notif is null) return false;
+            if (notif is null)
+                return false;
 
             notif.ReadAtUtc = DateTime.UtcNow;
             await SaveStateAsync(state, CancellationToken.None);
@@ -79,10 +99,17 @@ public sealed partial class SupportTicketService
         try
         {
             var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
-            if (roleInfo.Role == "SYSADMIN") return 0;
+            if (roleInfo.Role == "SYSADMIN")
+                return 0;
 
             var state = await EnsureStateLoadedAsync(cancellationToken);
-            var scopedList = FilterNotificationsForEmployee(state.AdminNotifications, state.Tickets, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId);
+            var scopedList = FilterNotificationsForEmployee(
+                state.AdminNotifications,
+                state.Tickets,
+                currentEmployeeId,
+                roleInfo.Role,
+                roleInfo.DepartmentId
+            );
             var count = 0;
             foreach (var n in scopedList.Where(n => n.ReadAtUtc == null))
             {
@@ -105,15 +132,17 @@ public sealed partial class SupportTicketService
         int customerId,
         string? status,
         int limit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
-        if (customerId <= 0) return ([], 0);
+        if (customerId <= 0)
+            return ([], 0);
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var state = await EnsureStateLoadedAsync(cancellationToken);
-            var scopedList = state.CustomerNotifications
-                .Where(n => n.CustomerId == customerId)
+            var scopedList = state
+                .CustomerNotifications.Where(n => n.CustomerId == customerId)
                 .OrderByDescending(n => n.CreatedAtUtc)
                 .ToList();
 
@@ -139,7 +168,8 @@ public sealed partial class SupportTicketService
 
     public async Task<int> GetCustomerUnreadNotificationCountAsync(int customerId, CancellationToken cancellationToken = default)
     {
-        if (customerId <= 0) return 0;
+        if (customerId <= 0)
+            return 0;
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
@@ -152,15 +182,21 @@ public sealed partial class SupportTicketService
         }
     }
 
-    public async Task<bool> MarkCustomerNotificationReadAsync(int customerId, int notificationId, CancellationToken cancellationToken = default)
+    public async Task<bool> MarkCustomerNotificationReadAsync(
+        int customerId,
+        int notificationId,
+        CancellationToken cancellationToken = default
+    )
     {
-        if (customerId <= 0) return false;
+        if (customerId <= 0)
+            return false;
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var state = await EnsureStateLoadedAsync(cancellationToken);
             var notif = state.CustomerNotifications.FirstOrDefault(n => n.CustomerId == customerId && n.NotificationId == notificationId);
-            if (notif is null) return false;
+            if (notif is null)
+                return false;
 
             if (notif.ReadAtUtc is null)
             {
@@ -177,7 +213,8 @@ public sealed partial class SupportTicketService
 
     public async Task<int> MarkAllCustomerNotificationsReadAsync(int customerId, CancellationToken cancellationToken = default)
     {
-        if (customerId <= 0) return 0;
+        if (customerId <= 0)
+            return 0;
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
@@ -205,25 +242,30 @@ public sealed partial class SupportTicketService
         SupportTicketDto ticket,
         string title,
         string body,
-        string actionKey)
+        string actionKey
+    )
     {
         var customerId = ticket.CustomerId ?? ticket.CreatedByEmployeeId ?? 0;
-        if (customerId <= 0) return;
+        if (customerId <= 0)
+            return;
 
-        state.CustomerNotifications.Insert(0, new CustomerNotificationDto
-        {
-            NotificationId = state.NextNotificationId++,
-            CustomerId = customerId,
-            SubjectType = "SupportTicket",
-            SubjectId = ticket.TicketSupportId,
-            TicketCode = ticket.TicketCode,
-            Department = ticket.Department,
-            Priority = ticket.TicketPriority,
-            Title = title,
-            Body = body,
-            ActionKey = actionKey,
-            CreatedAtUtc = DateTime.UtcNow
-        });
+        state.CustomerNotifications.Insert(
+            0,
+            new CustomerNotificationDto
+            {
+                NotificationId = state.NextNotificationId++,
+                CustomerId = customerId,
+                SubjectType = "SupportTicket",
+                SubjectId = ticket.TicketSupportId,
+                TicketCode = ticket.TicketCode,
+                Department = ticket.Department,
+                Priority = ticket.TicketPriority,
+                Title = title,
+                Body = body,
+                ActionKey = actionKey,
+                CreatedAtUtc = DateTime.UtcNow,
+            }
+        );
     }
 
     private static string TruncatePreview(string text, int maxLength)
@@ -233,27 +275,38 @@ public sealed partial class SupportTicketService
     }
 
     /// <summary>The director acted on a department's ticket: its head must know, unless they are already told as one of the assignees.</summary>
-    private static void TellHeadAboutDirector(SupportTicketStoreState state, SupportTicketDto ticket, string actorRole,
-        IReadOnlyCollection<int> alreadyTold, string title, string body, string actionKey)
+    private static void TellHeadAboutDirector(
+        SupportTicketStoreState state,
+        SupportTicketDto ticket,
+        string actorRole,
+        IReadOnlyCollection<int> alreadyTold,
+        string title,
+        string body,
+        string actionKey
+    )
     {
-        if (actorRole != DirectorRole || ticket.DepartmentHeadEmployeeId is not { } head || alreadyTold.Contains(head)) return;
-        state.AdminNotifications.Insert(0, new AdminNotificationDto
-        {
-            NotificationId = state.NextNotificationId++,
-            Title = title,
-            Body = body,
-            SubjectType = "SupportTicket",
-            SubjectId = ticket.TicketSupportId,
-            TicketCode = ticket.TicketCode,
-            TenantName = ticket.TenantName,
-            TenantCode = ticket.TenantCode,
-            Priority = ticket.TicketPriority,
-            DepartmentId = ticket.DepartmentId,
-            Department = ticket.Department,
-            TargetEmployeeId = head,
-            ActionKey = actionKey,
-            CreatedAtUtc = DateTime.UtcNow
-        });
+        if (actorRole != DirectorRole || ticket.DepartmentHeadEmployeeId is not { } head || alreadyTold.Contains(head))
+            return;
+        state.AdminNotifications.Insert(
+            0,
+            new AdminNotificationDto
+            {
+                NotificationId = state.NextNotificationId++,
+                Title = title,
+                Body = body,
+                SubjectType = "SupportTicket",
+                SubjectId = ticket.TicketSupportId,
+                TicketCode = ticket.TicketCode,
+                TenantName = ticket.TenantName,
+                TenantCode = ticket.TenantCode,
+                Priority = ticket.TicketPriority,
+                DepartmentId = ticket.DepartmentId,
+                Department = ticket.Department,
+                TargetEmployeeId = head,
+                ActionKey = actionKey,
+                CreatedAtUtc = DateTime.UtcNow,
+            }
+        );
     }
 
     private static IEnumerable<AdminNotificationDto> FilterNotificationsForEmployee(
@@ -261,10 +314,12 @@ public sealed partial class SupportTicketService
         IReadOnlyList<SupportTicketDto> tickets,
         int employeeId,
         string role,
-        int? departmentId)
+        int? departmentId
+    )
     {
         // The director handles any ticket but is only told about their own ones; new tickets go to the department heads.
-        if (role == DirectorRole) return notifications.Where(n => n.TargetEmployeeId == employeeId);
+        if (role == DirectorRole)
+            return notifications.Where(n => n.TargetEmployeeId == employeeId);
 
         // Chỉ nhân sự thuộc 2 phòng ban tiếp nhận (2: Kỹ thuật, 5: Hành chính) mới có thông báo ticket
         if (role == "SYSADMIN" || !departmentId.HasValue || (departmentId.Value != 2 && departmentId.Value != 5))
@@ -279,13 +334,19 @@ public sealed partial class SupportTicketService
             return notifications.Where(n =>
             {
                 // Nếu thông báo chỉ định đích danh nhân viên khác (ví dụ thông báo giao việc cho nhân viên) thì không hiện cho Trưởng phòng
-                if (n.TargetEmployeeId.HasValue && n.TargetEmployeeId.Value != employeeId && n.ActionKey is "assigned-ticket" or MovedAwayActionKey)
+                if (
+                    n.TargetEmployeeId.HasValue
+                    && n.TargetEmployeeId.Value != employeeId
+                    && n.ActionKey is "assigned-ticket" or MovedAwayActionKey
+                )
                 {
                     return false;
                 }
 
-                if (n.TargetEmployeeId == employeeId) return true;
-                if (departmentId.HasValue && n.DepartmentId == departmentId.Value) return true;
+                if (n.TargetEmployeeId == employeeId)
+                    return true;
+                if (departmentId.HasValue && n.DepartmentId == departmentId.Value)
+                    return true;
 
                 if (ticketDict.TryGetValue(n.SubjectId, out var ticket))
                 {
@@ -301,11 +362,14 @@ public sealed partial class SupportTicketService
         {
             return notifications.Where(n =>
             {
-                if (n.TargetEmployeeId == employeeId) return true;
+                if (n.TargetEmployeeId == employeeId)
+                    return true;
                 if (!n.TargetEmployeeId.HasValue && ticketDict.TryGetValue(n.SubjectId, out var ticket))
                 {
                     return ticket.AssignedEmployeeId == employeeId
-                        || ticket.Assignments.Any(a => a.EmployeeId == employeeId && a.AssignmentRole == "ASSIGNEE" && a.UnassignedAt == null);
+                        || ticket.Assignments.Any(a =>
+                            a.EmployeeId == employeeId && a.AssignmentRole == "ASSIGNEE" && a.UnassignedAt == null
+                        );
                 }
                 return false;
             });

@@ -1,0 +1,12 @@
+node_modules
+.next
+next-env.d.ts
+package-lock.json
+SystemAdmin/tools
+public
+Backend
+flutter
+Artifacts
+graphify-out
+*.md
+*.json

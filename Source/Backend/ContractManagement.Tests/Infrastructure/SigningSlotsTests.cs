@@ -19,9 +19,12 @@ public sealed class SigningSlotsTests
         void Text(XGraphics g, string text, double x, double y, XFont f) => g.DrawString(text, f, XBrushes.Black, x, y);
         void Block(XGraphics g)
         {
-            Text(g, customerLabel, 70, 600, bold); Text(g, "ĐẠI DIỆN BÊN B", 370, 600, bold);
-            Text(g, "(Ký, ghi rõ họ tên)", 75, 616, font); Text(g, "(Ký, ghi rõ họ tên)", 375, 616, font);
-            Text(g, "Trần Thị Bình", 80, 700, bold); Text(g, "Nguyễn Văn An", 380, 700, bold);
+            Text(g, customerLabel, 70, 600, bold);
+            Text(g, "ĐẠI DIỆN BÊN B", 370, 600, bold);
+            Text(g, "(Ký, ghi rõ họ tên)", 75, 616, font);
+            Text(g, "(Ký, ghi rõ họ tên)", 375, 616, font);
+            Text(g, "Trần Thị Bình", 80, 700, bold);
+            Text(g, "Nguyễn Văn An", 380, 700, bold);
         }
         var contract = document.AddPage();
         using (var g = XGraphics.FromPdfPage(contract))
@@ -35,7 +38,8 @@ public sealed class SigningSlotsTests
         using (var g = XGraphics.FromPdfPage(appendix))
         {
             Text(g, "PHỤ LỤC 1", 260, 80, bold);
-            if (appendixBlock) Block(g);
+            if (appendixBlock)
+                Block(g);
         }
         using var stream = new MemoryStream();
         document.Save(stream, closeStream: false);
@@ -48,7 +52,8 @@ public sealed class SigningSlotsTests
     [Fact]
     public void Finds_the_signature_block_of_the_contract_besides_that_of_its_appendix()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
 
         var slots = InternalSigningService.SigningSlots(ContractWithAppendix(), InternalSigningService.CompanyLabel, Stored);
 
@@ -62,9 +67,17 @@ public sealed class SigningSlotsTests
     [Fact]
     public void Each_party_gets_its_own_column()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
 
-        var customer = InternalSigningService.SigningSlots(ContractWithAppendix(), InternalSigningService.CustomerLabel, Stored with { X = 40 });
+        var customer = InternalSigningService.SigningSlots(
+            ContractWithAppendix(),
+            InternalSigningService.CustomerLabel,
+            Stored with
+            {
+                X = 40,
+            }
+        );
 
         Assert.Equal(2, customer.Count);
         Assert.InRange(customer[1].X + customer[1].Width / 2, 80, 200);
@@ -73,10 +86,18 @@ public sealed class SigningSlotsTests
     [Fact]
     public void A_label_read_without_its_spaces_is_still_found()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
 
         // OnlyOffice writes no space characters, so the words of a label may be read as one.
-        var customer = InternalSigningService.SigningSlots(ContractWithAppendix(customerLabel: "ĐẠIDIỆN BÊN A"), InternalSigningService.CustomerLabel, Stored with { X = 40 });
+        var customer = InternalSigningService.SigningSlots(
+            ContractWithAppendix(customerLabel: "ĐẠIDIỆN BÊN A"),
+            InternalSigningService.CustomerLabel,
+            Stored with
+            {
+                X = 40,
+            }
+        );
 
         Assert.Equal([2, 1], customer.Select(s => s.PageNumber));
     }
@@ -84,10 +105,18 @@ public sealed class SigningSlotsTests
     [Fact]
     public void A_file_with_one_signature_block_is_signed_once()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
 
         // Only the contract has a block (page 1), and it is the stored one.
-        var slots = InternalSigningService.SigningSlots(ContractWithAppendix(appendixBlock: false), InternalSigningService.CompanyLabel, Stored with { PageNumber = 1 });
+        var slots = InternalSigningService.SigningSlots(
+            ContractWithAppendix(appendixBlock: false),
+            InternalSigningService.CompanyLabel,
+            Stored with
+            {
+                PageNumber = 1,
+            }
+        );
 
         Assert.Single(slots);
     }
@@ -95,10 +124,17 @@ public sealed class SigningSlotsTests
     [Fact]
     public void One_signature_is_stamped_into_every_block()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
 
         var stamps = new List<PdfSignaturePlacement>();
-        var signed = InternalSigningService.StampAll(new RecordingStamper(stamps), ContractWithAppendix(), [1], InternalSigningService.CompanyLabel, Stored);
+        var signed = InternalSigningService.StampAll(
+            new RecordingStamper(stamps),
+            ContractWithAppendix(),
+            [1],
+            InternalSigningService.CompanyLabel,
+            Stored
+        );
 
         Assert.Equal([2, 1], stamps.Select(s => s.PageNumber));
         Assert.NotEmpty(signed);

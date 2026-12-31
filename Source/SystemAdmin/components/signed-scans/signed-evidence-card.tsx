@@ -12,12 +12,13 @@ import { formatDateTime, formatFileSize, formatKeywordValue, formatSignDate, KEY
 import { AcceptEvidenceDialog, RejectEvidenceDialog } from "./signed-evidence-forms";
 import { EvidenceStatusBadge, StatusBadge } from "./status-badge";
 
-const CHECK_LABELS: Record<ContentCheck["result"], { label: string; tone: "success" | "danger" | "neutral" | "info" }> = {
-  Match: { label: "Khớp", tone: "success" },
-  Mismatch: { label: "Không khớp", tone: "danger" },
-  NotFound: { label: "Không đọc được", tone: "neutral" },
-  Pending: { label: "Đang đọc", tone: "info" },
-};
+const CHECK_LABELS: Record<ContentCheck["result"], { label: string; tone: "success" | "danger" | "neutral" | "info" }> =
+  {
+    Match: { label: "Khớp", tone: "success" },
+    Mismatch: { label: "Không khớp", tone: "danger" },
+    NotFound: { label: "Không đọc được", tone: "neutral" },
+    Pending: { label: "Đang đọc", tone: "info" },
+  };
 
 /** F18 step 1: the contract's own values next to what OCR read on the paper. */
 
@@ -27,7 +28,8 @@ const CHECK_FIELD_LABELS: Record<ContentCheck["field"], string> = {
   PhoneNumber: "Số điện thoại Bên A (khách hàng)",
   ProviderPhone: "Số điện thoại Bên B (công ty mình)",
 };
-const checkKind = (field: ContentCheck["field"]): ScanKeywordType => (field === "ProviderPhone" ? "PhoneNumber" : field);
+const checkKind = (field: ContentCheck["field"]): ScanKeywordType =>
+  field === "ProviderPhone" ? "PhoneNumber" : field;
 
 function ContentChecks({ evidence }: { evidence: SignedEvidence }) {
   const failed = evidence.keywords.status === "Failed";
@@ -51,7 +53,12 @@ function ContentChecks({ evidence }: { evidence: SignedEvidence }) {
                 <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-muted-foreground">
                   <dt>Trên hồ sơ</dt>
                   <dd className="break-words text-foreground tabular-nums">
-                    {check.expected ? check.expected.split(" / ").map((value) => formatKeywordValue(checkKind(check.field), value)).join(" / ") : "—"}
+                    {check.expected
+                      ? check.expected
+                          .split(" / ")
+                          .map((value) => formatKeywordValue(checkKind(check.field), value))
+                          .join(" / ")
+                      : "—"}
                   </dd>
                   <dt>Trên bản ký</dt>
                   <dd className="break-words tabular-nums">
@@ -86,7 +93,15 @@ interface SignedEvidenceCardProps {
   onReject: (evidence: SignedEvidence, reason: string) => Promise<boolean>;
 }
 
-export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOpen, onAccept, onReject }: SignedEvidenceCardProps) {
+export function SignedEvidenceCard({
+  evidence,
+  opening,
+  missing,
+  canReview,
+  onOpen,
+  onAccept,
+  onReject,
+}: SignedEvidenceCardProps) {
   const [accepting, setAccepting] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const pending = evidence.status === "PendingReview";
@@ -113,7 +128,11 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {missing && <span role="status" className="text-sm text-destructive">Thiếu tệp gốc. Hãy liên hệ quản trị viên.</span>}
+          {missing && (
+            <span role="status" className="text-sm text-destructive">
+              Thiếu tệp gốc. Hãy liên hệ quản trị viên.
+            </span>
+          )}
           {isPdf && (
             <Button variant="outline" size="sm" disabled={opening || missing} onClick={() => onOpen(evidence, false)}>
               {opening ? <Loader2 className="size-4 animate-spin" /> : <Eye className="size-4" />}
@@ -133,9 +152,7 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
             Tải lên bởi {evidence.uploadedBy.displayName} lúc {formatDateTime(evidence.uploadedAt)}
           </p>
           {evidence.supersedesEvidenceId && (
-            <p>
-              Thay cho bản đã nộp trước đó{evidence.supersedeReason ? `. Lý do: ${evidence.supersedeReason}` : ""}
-            </p>
+            <p>Thay cho bản đã nộp trước đó{evidence.supersedeReason ? `. Lý do: ${evidence.supersedeReason}` : ""}</p>
           )}
           {evidence.supersededAt && (
             <p>
@@ -155,8 +172,8 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
             )}
           >
             <p className="font-medium">
-              {evidence.review.result === "Accepted" ? "Đã xác nhận hợp lệ" : "Không hợp lệ"} · {evidence.review.reviewerName}{" "}
-              · {formatDateTime(evidence.review.at)}
+              {evidence.review.result === "Accepted" ? "Đã xác nhận hợp lệ" : "Không hợp lệ"} ·{" "}
+              {evidence.review.reviewerName} · {formatDateTime(evidence.review.at)}
             </p>
             {evidence.review.note && <p className="mt-1">{evidence.review.note}</p>}
           </div>
@@ -165,16 +182,18 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
         {(pending || evidence.status === "Accepted") && <ContentChecks evidence={evidence} />}
 
         {pending && !canReview && (
-          <p className="border-t pt-4 text-sm text-muted-foreground">Bản ký đang chờ người có quyền kiểm tra xác nhận.</p>
+          <p className="border-t pt-4 text-sm text-muted-foreground">
+            Bản ký đang chờ người có quyền kiểm tra xác nhận.
+          </p>
         )}
 
         {pending && taxMismatch && (
           <Alert variant="destructive">
             <AlertTitle>Mã số thuế khách hàng không khớp hồ sơ</AlertTitle>
             <AlertDescription>
-              Trên hồ sơ: {taxMismatch.expected ? formatKeywordValue("TaxCode", taxMismatch.expected) : "—"} · Trên bản ký:{" "}
-              {taxMismatch.found.map((value) => formatKeywordValue("TaxCode", value)).join(" · ")}. Bản ký này không thể xác nhận hợp lệ;
-              kiểm tra lại pháp nhân ký và đánh dấu Không hợp lệ.
+              Trên hồ sơ: {taxMismatch.expected ? formatKeywordValue("TaxCode", taxMismatch.expected) : "—"} · Trên bản
+              ký: {taxMismatch.found.map((value) => formatKeywordValue("TaxCode", value)).join(" · ")}. Bản ký này không
+              thể xác nhận hợp lệ; kiểm tra lại pháp nhân ký và đánh dấu Không hợp lệ.
             </AlertDescription>
           </Alert>
         )}
@@ -210,7 +229,11 @@ export function SignedEvidenceCard({ evidence, opening, missing, canReview, onOp
         />
       )}
       {rejecting && (
-        <RejectEvidenceDialog open={rejecting} onOpenChange={setRejecting} onSubmit={(reason) => onReject(evidence, reason)} />
+        <RejectEvidenceDialog
+          open={rejecting}
+          onOpenChange={setRejecting}
+          onSubmit={(reason) => onReject(evidence, reason)}
+        />
       )}
     </Card>
   );

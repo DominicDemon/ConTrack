@@ -49,12 +49,18 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
   },
 
   async setPaperStep(documentId: string, step: PaperStep, done: boolean) {
-    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-steps`, { step, done });
+    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-steps`, {
+      step,
+      done,
+    });
     return data;
   },
 
   async setPaperCopies(documentId: string, copies: PaperCopies) {
-    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/paper-copies`, copies);
+    const { data } = await scanApi.post<SignedEvidenceOverview>(
+      `/contract-documents/${documentId}/paper-copies`,
+      copies,
+    );
     return data;
   },
 
@@ -63,7 +69,10 @@ export const httpSignedEvidenceApi: SignedEvidenceApi = {
     form.append("file", input.file);
     form.append("versionId", String(input.versionId));
     form.append("signDate", input.signDate);
-    const { data } = await scanApi.post<SignedEvidenceOverview>(`/contract-documents/${documentId}/signed-evidence`, form);
+    const { data } = await scanApi.post<SignedEvidenceOverview>(
+      `/contract-documents/${documentId}/signed-evidence`,
+      form,
+    );
     return data;
   },
 

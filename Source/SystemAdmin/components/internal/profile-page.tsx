@@ -31,9 +31,16 @@ const passwordProblem = (value: string) =>
     ? "Mật khẩu mới cần từ 8 đến 100 ký tự, có cả chữ và số."
     : null;
 
-const message = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
+const message = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message ? error.message : fallback;
 
-function SecretInput({ id, value, onChange, disabled, autoComplete }: {
+function SecretInput({
+  id,
+  value,
+  onChange,
+  disabled,
+  autoComplete,
+}: {
   id: string;
   value: string;
   onChange: (value: string) => void;
@@ -43,9 +50,22 @@ function SecretInput({ id, value, onChange, disabled, autoComplete }: {
   const [visible, setVisible] = useState(false);
   return (
     <div className="flex gap-2">
-      <Input id={id} type={visible ? "text" : "password"} autoComplete={autoComplete} maxLength={200} value={value} disabled={disabled}
-        onChange={(event) => onChange(event.target.value)} />
-      <Button type="button" variant="outline" size="icon" aria-label={visible ? "Ẩn" : "Hiện"} onClick={() => setVisible(!visible)}>
+      <Input
+        id={id}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        maxLength={200}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={visible ? "Ẩn" : "Hiện"}
+        onClick={() => setVisible(!visible)}
+      >
         {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </Button>
     </div>
@@ -78,7 +98,9 @@ function EmailForm({ profile, onSaved }: { profile: Profile; onSaved: (profile: 
     setBusy(true);
     setProblem(null);
     try {
-      setSentTo((await internalApi<{ sentTo: string }>("/profile/email/code", "POST", { password, newEmail: address })).sentTo);
+      setSentTo(
+        (await internalApi<{ sentTo: string }>("/profile/email/code", "POST", { password, newEmail: address })).sentTo,
+      );
       setWait(60);
     } catch (error) {
       setProblem(message(error, "Không gửi được mã."));
@@ -106,12 +128,26 @@ function EmailForm({ profile, onSaved }: { profile: Profile; onSaved: (profile: 
     <form onSubmit={(event) => void confirm(event)} className="max-w-md space-y-4">
       <div className="space-y-2">
         <Label htmlFor={emailId}>{profile.email ? "Email mới" : "Email"}</Label>
-        <Input id={emailId} type="email" autoComplete="email" maxLength={100} value={newEmail} disabled={busy || sentTo !== null}
-          onChange={(event) => setNewEmail(event.target.value)} placeholder="Địa chỉ email" />
+        <Input
+          id={emailId}
+          type="email"
+          autoComplete="email"
+          maxLength={100}
+          value={newEmail}
+          disabled={busy || sentTo !== null}
+          onChange={(event) => setNewEmail(event.target.value)}
+          placeholder="Địa chỉ email"
+        />
       </div>
       <div className="space-y-2">
         <Label htmlFor={passwordId}>Mật khẩu đăng nhập</Label>
-        <SecretInput id={passwordId} value={password} onChange={setPassword} disabled={busy || sentTo !== null} autoComplete="current-password" />
+        <SecretInput
+          id={passwordId}
+          value={password}
+          onChange={setPassword}
+          disabled={busy || sentTo !== null}
+          autoComplete="current-password"
+        />
       </div>
       {sentTo === null ? (
         <Button type="button" disabled={busy} onClick={() => void sendCode()}>
@@ -123,12 +159,29 @@ function EmailForm({ profile, onSaved }: { profile: Profile; onSaved: (profile: 
           <div className="space-y-2">
             <Label htmlFor={codeId}>Mã xác nhận (6 số, gửi tới {sentTo})</Label>
             <div className="flex flex-wrap gap-2">
-              <Input id={codeId} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} className="w-32 font-mono tracking-widest" />
+              <Input
+                id={codeId}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                disabled={busy}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+                className="w-32 font-mono tracking-widest"
+              />
               <Button type="button" variant="outline" disabled={busy || wait > 0} onClick={() => void sendCode()}>
                 {wait > 0 ? `Gửi lại sau ${wait} giây` : "Gửi lại mã"}
               </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSentTo(null); setCode(""); setProblem(null); }}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setSentTo(null);
+                  setCode("");
+                  setProblem(null);
+                }}
+              >
                 Sửa email
               </Button>
             </div>
@@ -140,7 +193,11 @@ function EmailForm({ profile, onSaved }: { profile: Profile; onSaved: (profile: 
           </Button>
         </>
       )}
-      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
     </form>
   );
 }
@@ -158,8 +215,14 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const wrong = !current ? "Nhập mật khẩu hiện tại." : passwordProblem(next)
-      ?? (next !== again ? "Hai lần nhập mật khẩu mới chưa giống nhau." : next === current ? "Mật khẩu mới phải khác mật khẩu hiện tại." : null);
+    const wrong = !current
+      ? "Nhập mật khẩu hiện tại."
+      : (passwordProblem(next) ??
+        (next !== again
+          ? "Hai lần nhập mật khẩu mới chưa giống nhau."
+          : next === current
+            ? "Mật khẩu mới phải khác mật khẩu hiện tại."
+            : null));
     if (wrong) return setProblem(wrong);
     setBusy(true);
     setProblem(null);
@@ -178,23 +241,37 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
     <form onSubmit={(event) => void submit(event)} className="max-w-md space-y-4">
       <div className="space-y-2">
         <Label htmlFor={currentId}>Mật khẩu hiện tại</Label>
-        <SecretInput id={currentId} value={current} onChange={setCurrent} disabled={busy} autoComplete="current-password" />
+        <SecretInput
+          id={currentId}
+          value={current}
+          onChange={setCurrent}
+          disabled={busy}
+          autoComplete="current-password"
+        />
       </div>
       <div className="space-y-2">
         <Label htmlFor={nextId}>Mật khẩu mới</Label>
         <SecretInput id={nextId} value={next} onChange={setNext} disabled={busy} autoComplete="new-password" />
-        <p className="text-xs text-muted-foreground">Từ 8 đến 100 ký tự, có cả chữ và số. Không dùng lại key mở tệp làm mật khẩu.</p>
+        <p className="text-xs text-muted-foreground">
+          Từ 8 đến 100 ký tự, có cả chữ và số. Không dùng lại key mở tệp làm mật khẩu.
+        </p>
       </div>
       <div className="space-y-2">
         <Label htmlFor={confirmId}>Nhập lại mật khẩu mới</Label>
         <SecretInput id={confirmId} value={again} onChange={setAgain} disabled={busy} autoComplete="new-password" />
-        {again.length > 0 && again !== next && <p className="text-xs text-destructive">Hai lần nhập chưa giống nhau.</p>}
+        {again.length > 0 && again !== next && (
+          <p className="text-xs text-destructive">Hai lần nhập chưa giống nhau.</p>
+        )}
       </div>
       <Button type="submit" disabled={busy}>
         {busy && <Loader2 className="size-4 animate-spin" />}
         Đổi mật khẩu
       </Button>
-      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
     </form>
   );
 }
@@ -218,15 +295,22 @@ export function ProfilePage() {
 
   useEffect(() => {
     internalApi<Profile>("/profile").then(
-      (loaded) => { setProfile(loaded); setError(null); },
+      (loaded) => {
+        setProfile(loaded);
+        setError(null);
+      },
       (loadError: unknown) => setError(message(loadError, "Không tải được hồ sơ.")),
     );
   }, []);
 
-
   return (
     <div className={`${s.page} space-y-6`}>
-      <div className={s.titleRow}><div><span className={s.eyebrow}>Tài khoản</span><h1>Hồ sơ của tôi</h1></div></div>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>Tài khoản</span>
+          <h1>Hồ sơ của tôi</h1>
+        </div>
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -248,7 +332,9 @@ export function ProfilePage() {
                 <Row label="Họ tên">{profile.name}</Row>
                 <Row label="Tên đăng nhập">{profile.username}</Row>
                 <Row label="Mã nhân viên">{profile.code}</Row>
-                <Row label="Phòng ban">{user.department ?? "—"} · {user.isManager ? "Trưởng phòng" : "Nhân viên"}</Row>
+                <Row label="Phòng ban">
+                  {user.department ?? "—"} · {user.isManager ? "Trưởng phòng" : "Nhân viên"}
+                </Row>
                 <Row label="Số điện thoại">{profile.phone ?? "—"}</Row>
                 <Row label="Đăng nhập gần nhất">{profile.lastLoginAt ? dateTime(profile.lastLoginAt) : "—"}</Row>
               </dl>
@@ -257,26 +343,44 @@ export function ProfilePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Mail className="size-5" />Email</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                <Mail className="size-5" />
+                Email
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 Hiện tại: <span className="font-medium">{profile.email ?? "Chưa có"}</span>
-                {profile.email && (profile.emailVerifiedAt
-                  ? <Badge variant="secondary">Đã xác nhận</Badge>
-                  : <Badge variant="outline">Chưa xác nhận</Badge>)}
+                {profile.email &&
+                  (profile.emailVerifiedAt ? (
+                    <Badge variant="secondary">Đã xác nhận</Badge>
+                  ) : (
+                    <Badge variant="outline">Chưa xác nhận</Badge>
+                  ))}
               </p>
-              <EmailForm key={`email-${round}`} profile={profile} onSaved={(saved) => { setProfile(saved); setRound(round + 1); }} />
+              <EmailForm
+                key={`email-${round}`}
+                profile={profile}
+                onSaved={(saved) => {
+                  setProfile(saved);
+                  setRound(round + 1);
+                }}
+              />
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><KeyRound className="size-5" />Mật khẩu đăng nhập</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                <KeyRound className="size-5" />
+                Mật khẩu đăng nhập
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <PasswordForm key={`password-${round}`} onSaved={() => setRound(round + 1)} />
-              <p className="mt-4 text-sm text-muted-foreground">Quên mật khẩu hiện tại thì nhờ Ban Giám Đốc cấp lại mật khẩu tạm.</p>
+              <p className="mt-4 text-sm text-muted-foreground">
+                Quên mật khẩu hiện tại thì nhờ Ban Giám Đốc cấp lại mật khẩu tạm.
+              </p>
             </CardContent>
           </Card>
         </>

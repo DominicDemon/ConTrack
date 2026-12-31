@@ -44,11 +44,15 @@ internal static class SessionSignIn
         string current;
         if (long.TryParse(session.GetString(InternalHost.UserKey), out var employee))
             current = await EmployeeStamp(context, employee, context.RequestAborted);
-        else if (session.GetString(CustomerPortalEndpoints.LinkReviewKey) is null
-            && long.TryParse(session.GetString(CustomerPortalEndpoints.CustomerKey), out var customer))
+        else if (
+            session.GetString(CustomerPortalEndpoints.LinkReviewKey) is null
+            && long.TryParse(session.GetString(CustomerPortalEndpoints.CustomerKey), out var customer)
+        )
             current = await CustomerStamp(context, customer, context.RequestAborted);
-        else return;
-        if (session.GetString(StampKey) != current) session.Clear();
+        else
+            return;
+        if (session.GetString(StampKey) != current)
+            session.Clear();
     }
 
     private static async Task<string> EmployeeStamp(HttpContext context, long id, CancellationToken ct) =>

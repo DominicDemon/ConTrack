@@ -1,5 +1,7 @@
 using System.Net.Mail;
+
 namespace ContractManagement.API.Domains.Email;
+
 public sealed class SmtpEmailOptions
 {
     public const string SectionName = "Email:Smtp";
@@ -9,14 +11,36 @@ public sealed class SmtpEmailOptions
     public string? AppPassword { get; set; }
     public string? FromAddress { get; set; }
     public int TimeoutSeconds { get; set; } = 30;
-    public bool IsConfigured() => !string.IsNullOrWhiteSpace(Host) && Port == 587
-        && IsEmailAddress(Username) && IsEmailAddress(FromAddress)
-        && !string.IsNullOrWhiteSpace(AppPassword) && TimeoutSeconds is >= 1 and <= 45;
-    public static bool IsEmailAddress(string? value) => !string.IsNullOrWhiteSpace(value)
-        && !value.Contains('\r') && !value.Contains('\n') && MailAddress.TryCreate(value, out var address)
+
+    public bool IsConfigured() =>
+        !string.IsNullOrWhiteSpace(Host)
+        && Port == 587
+        && IsEmailAddress(Username)
+        && IsEmailAddress(FromAddress)
+        && !string.IsNullOrWhiteSpace(AppPassword)
+        && TimeoutSeconds is >= 1 and <= 45;
+
+    public static bool IsEmailAddress(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && !value.Contains('\r')
+        && !value.Contains('\n')
+        && MailAddress.TryCreate(value, out var address)
         && string.Equals(address.Address, value, StringComparison.Ordinal);
 }
+
 public sealed record EmailAttachment(string FileName, string ContentType, byte[] Content);
-public sealed record EmailMessage(string Recipient, string Subject, string TextBody, string HtmlBody, string? LogoContentId = null,
-    IReadOnlyList<EmailAttachment>? Attachments = null, string? ReplyTo = null);
-public interface IEmailTransport { Task SendAsync(EmailMessage message, CancellationToken cancellationToken); }
+
+public sealed record EmailMessage(
+    string Recipient,
+    string Subject,
+    string TextBody,
+    string HtmlBody,
+    string? LogoContentId = null,
+    IReadOnlyList<EmailAttachment>? Attachments = null,
+    string? ReplyTo = null
+);
+
+public interface IEmailTransport
+{
+    Task SendAsync(EmailMessage message, CancellationToken cancellationToken);
+}

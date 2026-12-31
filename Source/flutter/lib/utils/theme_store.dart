@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The look the app is shown in now.
-final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
+final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier<ThemeMode>(
+  ThemeMode.light,
+);
 
 /// Remembers the look chosen in the account sheet: Sáng, Tối, or the phone's own setting.
 class ThemeStore {
@@ -11,7 +13,8 @@ class ThemeStore {
   static Future<void> init() async {
     try {
       final saved = (await SharedPreferences.getInstance()).getString(_key);
-      themeModeNotifier.value = ThemeMode.values.asNameMap()[saved] ?? ThemeMode.light;
+      themeModeNotifier.value =
+          ThemeMode.values.asNameMap()[saved] ?? ThemeMode.light;
     } catch (_) {}
   }
 

@@ -13,8 +13,26 @@ public static class FileKeyPolicy
     /// <summary>Words that make a key easy to guess, whatever is added around them.</summary>
     private static readonly string[] CommonWords =
     [
-        "password", "passw0rd", "matkhau", "123456", "654321", "qwerty", "asdfgh", "zxcvbn", "abc123", "iloveyou",
-        "admin", "contrack", "welcome", "letmein", "111111", "000000", "123123", "1q2w3e", "baomat", "hopdong",
+        "password",
+        "passw0rd",
+        "matkhau",
+        "123456",
+        "654321",
+        "qwerty",
+        "asdfgh",
+        "zxcvbn",
+        "abc123",
+        "iloveyou",
+        "admin",
+        "contrack",
+        "welcome",
+        "letmein",
+        "111111",
+        "000000",
+        "123123",
+        "1q2w3e",
+        "baomat",
+        "hopdong",
     ];
 
     /// <summary>The employee's own details a key must not contain.</summary>
@@ -38,8 +56,12 @@ public static class FileKeyPolicy
             return "Key chỉ gồm chữ không dấu, số và ký tự đặc biệt; không có dấu cách hay chữ có dấu.";
         }
 
-        if (!key.Any(char.IsAsciiLetterUpper) || !key.Any(char.IsAsciiLetterLower) || !key.Any(char.IsAsciiDigit)
-            || key.All(char.IsAsciiLetterOrDigit))
+        if (
+            !key.Any(char.IsAsciiLetterUpper)
+            || !key.Any(char.IsAsciiLetterLower)
+            || !key.Any(char.IsAsciiDigit)
+            || key.All(char.IsAsciiLetterOrDigit)
+        )
         {
             return "Key cần có chữ hoa, chữ thường, số và ký tự đặc biệt.";
         }

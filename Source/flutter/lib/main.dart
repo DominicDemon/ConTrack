@@ -40,9 +40,14 @@ class MyApp extends StatelessWidget {
         themeMode: currentMode,
         initialRoute: '/',
         onGenerateRoute: (settings) => switch (settings.name) {
-          '/' => MaterialPageRoute(builder: (_) => LoginPage(errorParam: settings.arguments as String?)),
+          '/' => MaterialPageRoute(
+            builder: (_) =>
+                LoginPage(errorParam: settings.arguments as String?),
+          ),
           '/home' => MaterialPageRoute(builder: (_) => const HomePage()),
-          '/scans/vault' => MaterialPageRoute(builder: (_) => const CustomerVaultPage()),
+          '/scans/vault' => MaterialPageRoute(
+            builder: (_) => const CustomerVaultPage(),
+          ),
           _ => null,
         },
       ),

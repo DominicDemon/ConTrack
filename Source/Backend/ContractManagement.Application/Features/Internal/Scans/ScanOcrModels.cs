@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>A page image for the OCR engine; <see cref="Dpi"/> is known only for rendered PDF pages.</summary>
@@ -8,17 +9,13 @@ public sealed record ScanPageImage(byte[] Content, int? Dpi);
 public sealed record ScanKeyword(ScanKeywordType Type, string Value, int Page);
 
 /// <summary><see cref="Text"/> is the text of the pages read, each after a "--- Trang n ---" line.</summary>
-public sealed record ScanKeywordResult(
-    IReadOnlyList<ScanKeyword> Keywords,
-    int PagesRead,
-    int PageCount,
-    string Text = "");
+public sealed record ScanKeywordResult(IReadOnlyList<ScanKeyword> Keywords, int PagesRead, int PageCount, string Text = "");
 
 public enum ScanFileKind
 {
     Pdf,
     Png,
-    Jpeg
+    Jpeg,
 }
 
 public static class ScanFileKinds

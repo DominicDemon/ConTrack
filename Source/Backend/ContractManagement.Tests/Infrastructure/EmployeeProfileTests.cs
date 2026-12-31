@@ -18,8 +18,7 @@ public sealed class EmployeeProfileTests
     [InlineData("a@b")]
     [InlineData("Ten <a@b.vn>")]
     [InlineData("a@b.vn\r\nBcc: x@y.vn")]
-    public void BadEmail_IsRefused(string? typed) =>
-        Assert.Throws<ArgumentException>(() => EmployeeProfileService.Normalise(typed));
+    public void BadEmail_IsRefused(string? typed) => Assert.Throws<ArgumentException>(() => EmployeeProfileService.Normalise(typed));
 
     [Fact]
     public void Code_GivesBackTheAddressItWasSentTo_Once()

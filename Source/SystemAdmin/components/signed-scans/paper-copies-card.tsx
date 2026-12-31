@@ -17,7 +17,11 @@ export function PaperCopiesStatus({ copies }: { copies: PaperCopies | null }) {
   const deadline = paperDeadline(copies);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      {copies && <span className="tabular-nums">{copies.returned}/{copies.expectedReturn}</span>}
+      {copies && (
+        <span className="tabular-nums">
+          {copies.returned}/{copies.expectedReturn}
+        </span>
+      )}
       <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       {deadline && <StatusBadge tone={deadline.tone}>{deadline.label}</StatusBadge>}
     </span>
@@ -38,7 +42,16 @@ export function PaperCopiesCard({
   onSubmit: (copies: PaperCopies) => Promise<boolean>;
 }) {
   const [form, setForm] = useState<PaperCopies>(() => ({
-    ...(copies ?? { printed: 2, expectedReturn: 1, sent: 0, sentDate: null, returned: 0, returnedDate: null, returnDays: 7, items: null }),
+    ...(copies ?? {
+      printed: 2,
+      expectedReturn: 1,
+      sent: 0,
+      sentDate: null,
+      returned: 0,
+      returnedDate: null,
+      returnDays: 7,
+      items: null,
+    }),
     items: copies?.items ?? [],
   }));
   const [saving, setSaving] = useState(false);
@@ -48,9 +61,17 @@ export function PaperCopiesCard({
   const daysLeft = paperDaysLeft(copies);
   const items = form.items ?? [];
   const setItem = (index: number, item: PaperItem | null) =>
-    setForm({ ...form, items: item ? items.map((old, i) => (i === index ? item : old)) : items.filter((_, i) => i !== index) });
+    setForm({
+      ...form,
+      items: item ? items.map((old, i) => (i === index ? item : old)) : items.filter((_, i) => i !== index),
+    });
 
-  const number = (key: "printed" | "expectedReturn" | "sent" | "returned" | "returnDays", label: string, min: number, max?: number) => (
+  const number = (
+    key: "printed" | "expectedReturn" | "sent" | "returned" | "returnDays",
+    label: string,
+    min: number,
+    max?: number,
+  ) => (
     <div className="space-y-2">
       <Label htmlFor={`${id}-${key}`}>{label}</Label>
       <Input
@@ -137,7 +158,10 @@ export function PaperCopiesCard({
                     <span>Đã nhận lại</span>
                   </div>
                   {items.map((item, index) => (
-                    <div key={index} className="grid grid-cols-3 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem_2rem]">
+                    <div
+                      key={index}
+                      className="grid grid-cols-3 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem_2rem]"
+                    >
                       <Input
                         required
                         maxLength={200}
@@ -151,7 +175,13 @@ export function PaperCopiesCard({
                       {itemNumber(index, "expectedReturn", "Cần nhận lại", item.sent || 0)}
                       {itemNumber(index, "returned", "Đã nhận lại", item.sent || 0)}
                       {canEdit && (
-                        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Xóa chứng từ ${item.name || index + 1}`} onClick={() => setItem(index, null)}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Xóa chứng từ ${item.name || index + 1}`}
+                          onClick={() => setItem(index, null)}
+                        >
                           <X aria-hidden="true" />
                         </Button>
                       )}
@@ -160,7 +190,12 @@ export function PaperCopiesCard({
                 </div>
               )}
               {canEdit && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, items: [...items, NEW_ITEM] })}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setForm({ ...form, items: [...items, NEW_ITEM] })}
+                >
                   <Plus aria-hidden="true" />
                   Thêm chứng từ
                 </Button>
@@ -169,11 +204,18 @@ export function PaperCopiesCard({
           </fieldset>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              {copies ? `Khách đang giữ ${copies.sent - copies.returned} bản hợp đồng.` : "Hợp đồng này chưa được theo dõi bản giấy."}
+              {copies
+                ? `Khách đang giữ ${copies.sent - copies.returned} bản hợp đồng.`
+                : "Hợp đồng này chưa được theo dõi bản giấy."}
               {due && daysLeft !== null && (
                 <span className={daysLeft < 0 ? "font-medium text-destructive" : undefined}>
-                  {" "}Hạn nhận lại {formatSignDate(due)}
-                  {daysLeft < 0 ? ` – đã quá ${-daysLeft} ngày.` : daysLeft === 0 ? " – hôm nay." : ` – còn ${daysLeft} ngày.`}
+                  {" "}
+                  Hạn nhận lại {formatSignDate(due)}
+                  {daysLeft < 0
+                    ? ` – đã quá ${-daysLeft} ngày.`
+                    : daysLeft === 0
+                      ? " – hôm nay."
+                      : ` – còn ${daysLeft} ngày.`}
                 </span>
               )}
             </p>

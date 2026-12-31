@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.DataProtection;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal.Scans;
 using ContractManagement.Infrastructure.Persistence.Master;
 using ContractManagement.Infrastructure.Persistence.Master.Scans;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -17,6 +17,7 @@ public sealed class ScanRecoveryTests
     private sealed class Actor(long id = 7) : ICurrentEmployee
     {
         public long EmployeeId => id;
+
         public bool HasPermission(string code) => true;
     }
 
@@ -26,36 +27,62 @@ public sealed class ScanRecoveryTests
         public bool Available { get; set; } = true;
         public byte[] PublicKey => key.ExportSubjectPublicKeyInfo();
         public string KeyId => FileCrypto.KeyId(PublicKey);
+
         public RSA? CreatePrivateKey()
         {
-            if (!Available) return null;
+            if (!Available)
+                return null;
             var copy = RSA.Create();
             copy.ImportParameters(key.ExportParameters(true));
             return copy;
         }
+
         public void Dispose() => key.Dispose();
     }
 
-    private static MasterDbContext Database() => new(new DbContextOptionsBuilder<MasterDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString(), o => o.EnableNullChecks(false)).Options);
+    private static MasterDbContext Database() =>
+        new(
+            new DbContextOptionsBuilder<MasterDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString(), o => o.EnableNullChecks(false))
+                .Options
+        );
 
     private static FileProtectionService Create(MasterDbContext db, Recovery recovery, string password, long employeeId = 7)
     {
         var pair = FileCrypto.CreateUserKeyPair(password);
-        db.EmployeeEncryptionKeys.Add(new EmployeeEncryptionKey
-        {
-            EmployeeEncryptionKeyId = employeeId == 7 ? 1 : 3, EmployeeId = employeeId, EmployeeEncryptionKeyStatus = "ACTIVE",
-            EmployeeEncryptionKeyPublickey = pair.PublicKey, EmployeeEncryptionKeyPrivatekey = pair.EncryptedPrivateKey,
-            EmployeeEncryptionKeySalt = pair.Salt, EmployeeEncryptionKeyIterations = pair.Iterations
-        });
+        db.EmployeeEncryptionKeys.Add(
+            new EmployeeEncryptionKey
+            {
+                EmployeeEncryptionKeyId = employeeId == 7 ? 1 : 3,
+                EmployeeId = employeeId,
+                EmployeeEncryptionKeyStatus = "ACTIVE",
+                EmployeeEncryptionKeyPublickey = pair.PublicKey,
+                EmployeeEncryptionKeyPrivatekey = pair.EncryptedPrivateKey,
+                EmployeeEncryptionKeySalt = pair.Salt,
+                EmployeeEncryptionKeyIterations = pair.Iterations,
+            }
+        );
         db.SaveChanges();
-        return new(db, new Actor(employeeId), Options.Create(new FileEncryptionOptions()), recovery, new FileKeyAttemptTracker(),
-            NullLogger<FileProtectionService>.Instance);
+        return new(
+            db,
+            new Actor(employeeId),
+            Options.Create(new FileEncryptionOptions()),
+            recovery,
+            new FileKeyAttemptTracker(),
+            NullLogger<FileProtectionService>.Instance
+        );
     }
 
     private static FileProtectionService Central(MasterDbContext db, Recovery recovery, ScanKeyRing ring, long id = 7) =>
-        new(db, new Actor(id), Options.Create(new FileEncryptionOptions()), recovery, new FileKeyAttemptTracker(),
-            NullLogger<FileProtectionService>.Instance, ring);
+        new(
+            db,
+            new Actor(id),
+            Options.Create(new FileEncryptionOptions()),
+            recovery,
+            new FileKeyAttemptTracker(),
+            NullLogger<FileProtectionService>.Instance,
+            ring
+        );
 
     [Fact]
     public async Task Server_key_survives_personal_key_reset_and_still_requires_current_authorization()
@@ -67,8 +94,10 @@ public sealed class ScanRecoveryTests
         Create(db, recovery, first);
         var service = Central(db, recovery, ring);
         byte[] original = [5, 10, 15];
-        Assert.Equal(FileKeyCodes.KeyRequired, (await Assert.ThrowsAsync<InternalAppException>(
-            () => service.OpenAsync(30, original, null, [7], default))).Code);
+        Assert.Equal(
+            FileKeyCodes.KeyRequired,
+            (await Assert.ThrowsAsync<InternalAppException>(() => service.OpenAsync(30, original, null, [7], default))).Code
+        );
         Assert.Equal(original, await service.OpenAsync(30, original, first, [7], default));
         var (stored, secret) = service.Protect(original);
         await service.GrantAsync(31, secret, [7], default);
@@ -78,23 +107,33 @@ public sealed class ScanRecoveryTests
         var next = FileCrypto.GenerateUserKey();
         var pair = FileCrypto.CreateUserKeyPair(next);
         db.EmployeeEncryptionKeys.Single().EmployeeEncryptionKeyStatus = "REVOKED";
-        db.EmployeeEncryptionKeys.Add(new EmployeeEncryptionKey
-        {
-            EmployeeEncryptionKeyId = 2, EmployeeId = 7, EmployeeEncryptionKeyStatus = "ACTIVE",
-            EmployeeEncryptionKeyPublickey = pair.PublicKey, EmployeeEncryptionKeyPrivatekey = pair.EncryptedPrivateKey,
-            EmployeeEncryptionKeySalt = pair.Salt, EmployeeEncryptionKeyIterations = pair.Iterations
-        });
+        db.EmployeeEncryptionKeys.Add(
+            new EmployeeEncryptionKey
+            {
+                EmployeeEncryptionKeyId = 2,
+                EmployeeId = 7,
+                EmployeeEncryptionKeyStatus = "ACTIVE",
+                EmployeeEncryptionKeyPublickey = pair.PublicKey,
+                EmployeeEncryptionKeyPrivatekey = pair.EncryptedPrivateKey,
+                EmployeeEncryptionKeySalt = pair.Salt,
+                EmployeeEncryptionKeyIterations = pair.Iterations,
+            }
+        );
         await db.SaveChangesAsync();
         var fresh = Central(db, recovery, ring);
         var wrong = await Assert.ThrowsAsync<InternalAppException>(() => fresh.OpenAsync(31, stored, first, [7], default));
         Assert.Equal(FileKeyCodes.KeyWrong, wrong.Code);
-        Assert.Equal("FileAccessDenied", (await Assert.ThrowsAsync<InternalAppException>(
-            () => fresh.OpenAsync(31, stored, next, [], default))).Code);
+        Assert.Equal(
+            "FileAccessDenied",
+            (await Assert.ThrowsAsync<InternalAppException>(() => fresh.OpenAsync(31, stored, next, [], default))).Code
+        );
         Assert.Equal(original, await fresh.OpenAsync(31, stored, next, [7], default));
         Assert.False(db.FileEncryptionKeys.Any(k => k.EmployeeEncryptionKeyId != null));
         var differentServer = Central(db, recovery, new ScanKeyRing(new EphemeralDataProtectionProvider()));
-        Assert.Equal("ScanKeyUnavailable", (await Assert.ThrowsAsync<InternalAppException>(
-            () => differentServer.OpenAsync(31, stored, next, [7], default))).Code);
+        Assert.Equal(
+            "ScanKeyUnavailable",
+            (await Assert.ThrowsAsync<InternalAppException>(() => differentServer.OpenAsync(31, stored, next, [7], default))).Code
+        );
     }
 
     [Fact]
@@ -203,24 +242,41 @@ public sealed class ScanRecoveryTests
         using var recovery = new Recovery();
         var service = Create(db, recovery, FileCrypto.GenerateUserKey());
         var employee = new Employee { EmployeeId = 7, EmployeeStatus = "ACTIVE" };
-        db.AddRange(employee, new SystemRole { SystemRoleId = 5, SystemRoleStatus = "ACTIVE" },
-            new EmployeeRole { EmployeeId = 7, SystemRoleId = 5 });
+        db.AddRange(
+            employee,
+            new SystemRole { SystemRoleId = 5, SystemRoleStatus = "ACTIVE" },
+            new EmployeeRole { EmployeeId = 7, SystemRoleId = 5 }
+        );
         foreach (var (id, code) in new[] { (1, ScannedContractPermissions.View), (2, SigningPermissions.View) })
         {
             db.Add(new SystemPermission { SystemPermissionId = id, SystemPermissionCode = code });
             db.Add(new SystemRolePermission { SystemRoleId = 5, SystemPermissionId = id });
         }
-        db.Add(new EmployeeEncryptionKey { EmployeeId = 7, EmployeeEncryptionKeyId = 2, EmployeeEncryptionKeyStatus = "REVOKED" });
+        db.Add(
+            new EmployeeEncryptionKey
+            {
+                EmployeeId = 7,
+                EmployeeEncryptionKeyId = 2,
+                EmployeeEncryptionKeyStatus = "REVOKED",
+            }
+        );
         foreach (var id in new long[] { 10, 11, 12, 13, 14 })
         {
             db.Add(new FileStorage { FileStorageFileid = id, FileStorageUploadedbyemployeeid = id == 10 ? 7 : 9 });
             db.Add(new FileEncryptionKey { FileStorageFileid = id, EmployeeEncryptionKeyId = 2 });
-            if (id <= 11) db.Add(new OcrJob { OcrJobId = id, FileStorageFileid = id });
+            if (id <= 11)
+                db.Add(new OcrJob { OcrJobId = id, FileStorageFileid = id });
             if (id is 12 or 13)
             {
                 db.Add(new ContractDocument { ContractDocumentId = id, EmployeeId = id == 12 ? 7 : 9 });
-                db.Add(new ContractDocumentFile { ContractDocumentId = id, FileStorageFileid = id,
-                    ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper });
+                db.Add(
+                    new ContractDocumentFile
+                    {
+                        ContractDocumentId = id,
+                        FileStorageFileid = id,
+                        ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper,
+                    }
+                );
             }
             await service.GrantAsync(id, RandomNumberGenerator.GetBytes(32), [], default);
         }
@@ -231,8 +287,10 @@ public sealed class ScanRecoveryTests
         employee.EmployeeStatus = "ACTIVE";
         await db.SaveChangesAsync();
         Assert.Equal(2, (await service.RecoverFilesAsync(7, null, default)).Granted);
-        Assert.Equal(new long[] { 10, 12 }, db.FileEncryptionKeys.Where(k => k.EmployeeEncryptionKeyId == 1)
-            .Select(k => k.FileStorageFileid).Order().ToArray());
+        Assert.Equal(
+            new long[] { 10, 12 },
+            db.FileEncryptionKeys.Where(k => k.EmployeeEncryptionKeyId == 1).Select(k => k.FileStorageFileid).Order().ToArray()
+        );
         Assert.Equal(0, (await service.RecoverFilesAsync(7, null, default)).Granted);
     }
 }

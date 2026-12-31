@@ -31,7 +31,12 @@ export const contractHref = (documentId: string) => `/workspace/signed-contracts
 type Step = "review" | "upload" | "resend" | "accepted" | "other";
 
 const STEPS: Record<Step, { label: string; tone: StatusTone; order: number; hint: string }> = {
-  review: { label: "Chờ kiểm tra", tone: "pending", order: 0, hint: "Đã có bản scan: kiểm tra chữ ký, con dấu rồi xác nhận." },
+  review: {
+    label: "Chờ kiểm tra",
+    tone: "pending",
+    order: 0,
+    hint: "Đã có bản scan: kiểm tra chữ ký, con dấu rồi xác nhận.",
+  },
   resend: { label: "Cần nộp lại", tone: "danger", order: 1, hint: "Bản scan trước không hợp lệ: nộp bản scan khác." },
   upload: { label: "Chờ nộp bản ký", tone: "info", order: 2, hint: "In, hai bên ký và đóng dấu, rồi scan và tải lên." },
   accepted: { label: "Đã xác nhận", tone: "success", order: 3, hint: "Bản ký giấy hợp lệ, hợp đồng đã ký." },
@@ -71,10 +76,12 @@ const inFilter = (filter: Filter, item: ContractListItem, party: Party = "") =>
   (filter !== "copies" || (!!item.paperCopies && item.paperCopies.sent > 0 && paperOutstanding(item.paperCopies))) &&
   (filter !== "overdue" || (paperDaysLeft(item.paperCopies) ?? 0) < 0);
 
-
 function StepBadge({ item }: { item: ContractListItem }) {
   const step = STEPS[stepOf(item)];
-  const hint = stampedCopy(item) && stepOf(item) === "upload" ? "Đã ký OTP: in bản đã ký, đóng dấu đỏ, rồi scan và tải lên." : step.hint;
+  const hint =
+    stampedCopy(item) && stepOf(item) === "upload"
+      ? "Đã ký OTP: in bản đã ký, đóng dấu đỏ, rồi scan và tải lên."
+      : step.hint;
   return (
     <span title={hint}>
       <StatusBadge tone={step.tone}>{step.label}</StatusBadge>
@@ -93,13 +100,15 @@ export function ContractList() {
     try {
       const data = await signedEvidenceApi.getOverview(item.documentId);
       const status = stepOf(item) === "accepted" ? "Accepted" : "PendingReview";
-      const matches = data.evidences.filter(e => e.status === status && e.versionId === data.currentVersion?.versionId);
+      const matches = data.evidences.filter(
+        (e) => e.status === status && e.versionId === data.currentVersion?.versionId,
+      );
       if (matches.length !== 1) {
         toast.info("Kiểm tra phiên bản và chọn bản ký cần tải trong chi tiết hợp đồng.");
         router.push(contractHref(item.documentId));
         return;
       }
-      const file = await withFileKey(key => signedEvidenceApi.downloadFile(matches[0].evidenceId, key, true));
+      const file = await withFileKey((key) => signedEvidenceApi.downloadFile(matches[0].evidenceId, key, true));
       downloadBlob(file.blob, file.fileName);
     } catch (error) {
       if (!(error instanceof FileKeyCancelled)) toast.error(await blobErrorMessage(error, "Không tải được bản ký."));
@@ -107,7 +116,10 @@ export function ContractList() {
       setLoadingFile(null);
     }
   }
-  const [state, setState] = useState<{ items: ContractListItem[] | null; error: string | null }>({ items: null, error: null });
+  const [state, setState] = useState<{ items: ContractListItem[] | null; error: string | null }>({
+    items: null,
+    error: null,
+  });
   const [filter, setFilter] = useState<Filter>("todo");
   const [search, setSearch] = useState("");
   const [party, setParty] = useState<Party>("");
@@ -117,7 +129,8 @@ export function ContractList() {
     signedEvidenceApi.listContracts().then(
       (items) => !cancelled && setState({ items, error: null }),
       (error: unknown) =>
-        !cancelled && setState({ items: null, error: getScanErrorMessage(error, "Không tải được danh sách hợp đồng.") }),
+        !cancelled &&
+        setState({ items: null, error: getScanErrorMessage(error, "Không tải được danh sách hợp đồng.") }),
     );
     return () => {
       cancelled = true;
@@ -138,11 +151,21 @@ export function ContractList() {
     return result;
   }, [sorted, party]);
 
-  const list = useListView(sorted, { search, fields: item => [item.documentCode, item.documentName, item.customerName], filterKey: `${filter}|${party}`,
-    filter: item => inFilter(filter, item, party),
-    sorts: { step: item => STEPS[stepOf(item)].order, code: item => item.documentCode, name: item => item.documentName, customer: item => item.customerName,
-      party: item => PARTY_LABEL[item.partyType], amount: item => item.totalAmount },
-    initial: { key: "step", dir: "asc" } });
+  const list = useListView(sorted, {
+    search,
+    fields: (item) => [item.documentCode, item.documentName, item.customerName],
+    filterKey: `${filter}|${party}`,
+    filter: (item) => inFilter(filter, item, party),
+    sorts: {
+      step: (item) => STEPS[stepOf(item)].order,
+      code: (item) => item.documentCode,
+      name: (item) => item.documentName,
+      customer: (item) => item.customerName,
+      party: (item) => PARTY_LABEL[item.partyType],
+      amount: (item) => item.totalAmount,
+    },
+    initial: { key: "step", dir: "asc" },
+  });
 
   if (state.error) {
     return (
@@ -160,7 +183,15 @@ export function ContractList() {
     <Card className="gap-0 border-border bg-card p-0 shadow-sm">
       <CardContent className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full max-w-md"><Input type="search" aria-label="Tìm hợp đồng" placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+          <div className="w-full max-w-md">
+            <Input
+              type="search"
+              aria-label="Tìm hợp đồng"
+              placeholder="Tìm mã, tên hợp đồng hoặc khách hàng…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
           <select
             aria-label="Lọc loại khách hàng"
             className="h-9 rounded-md border bg-transparent px-3 text-sm"
@@ -183,7 +214,10 @@ export function ContractList() {
                 size="sm"
                 aria-pressed={selected}
                 onClick={() => choose(f.value)}
-                className={cn("rounded-full", selected && "border-primary bg-primary/10 font-semibold text-primary hover:bg-primary/15")}
+                className={cn(
+                  "rounded-full",
+                  selected && "border-primary bg-primary/10 font-semibold text-primary hover:bg-primary/15",
+                )}
               >
                 {f.label}
                 {state.items && <span className="ml-1 tabular-nums text-muted-foreground">({counts[f.value]})</span>}
@@ -200,11 +234,15 @@ export function ContractList() {
           </div>
         ) : list.total === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
-            {search ? "Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa." : filter === "todo"
-              ? "Không có hợp đồng nào cần nộp hay kiểm tra bản ký giấy."
-              : filter === "copies" ? "Không có hợp đồng nào còn thiếu bản giấy khách gửi lại."
-              : filter === "overdue" ? "Không có hợp đồng nào quá hạn nhận lại bản giấy."
-              : "Không có hợp đồng nào ở bước này."}
+            {search
+              ? "Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa."
+              : filter === "todo"
+                ? "Không có hợp đồng nào cần nộp hay kiểm tra bản ký giấy."
+                : filter === "copies"
+                  ? "Không có hợp đồng nào còn thiếu bản giấy khách gửi lại."
+                  : filter === "overdue"
+                    ? "Không có hợp đồng nào quá hạn nhận lại bản giấy."
+                    : "Không có hợp đồng nào ở bước này."}
           </p>
         ) : (
           <>
@@ -212,38 +250,107 @@ export function ContractList() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <SortHeader label="Mã hợp đồng" column="code" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-                    <SortHeader label="Tên hợp đồng" column="name" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-                    <SortHeader label="Khách hàng" column="customer" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-                    <SortHeader label="Loại khách" column="party" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-                    <SortHeader label="Giá trị" column="amount" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right" firstDir="desc"/>
-                    <SortHeader label="Bước ký giấy" column="step" sort={list.sort} onSort={list.sortBy} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-center"/>
+                    <SortHeader
+                      label="Mã hợp đồng"
+                      column="code"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                    />
+                    <SortHeader
+                      label="Tên hợp đồng"
+                      column="name"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                    />
+                    <SortHeader
+                      label="Khách hàng"
+                      column="customer"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                    />
+                    <SortHeader
+                      label="Loại khách"
+                      column="party"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                    />
+                    <SortHeader
+                      label="Giá trị"
+                      column="amount"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right"
+                      firstDir="desc"
+                    />
+                    <SortHeader
+                      label="Bước ký giấy"
+                      column="step"
+                      sort={list.sort}
+                      onSort={list.sortBy}
+                      className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-center"
+                    />
                     <TableHead>Bản giấy</TableHead>
                     <TableHead className="pr-4 text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((item) => (
-                    <TableRow key={item.documentId} className="cursor-pointer" onClick={() => router.push(contractHref(item.documentId))}>
+                    <TableRow
+                      key={item.documentId}
+                      className="cursor-pointer"
+                      onClick={() => router.push(contractHref(item.documentId))}
+                    >
                       <TableCell className="font-semibold">{item.documentCode ?? "Chưa cấp mã"}</TableCell>
-                      <TableCell className="max-w-64 whitespace-normal">{item.documentName}{stampedCopy(item) && <span className="block text-xs text-muted-foreground">{item.paperEvidenceStatus === "Accepted" ? "Ký OTP · đã có bản đóng dấu đỏ" : "Ký OTP · cần bản đóng dấu đỏ"}</span>}</TableCell>
+                      <TableCell className="max-w-64 whitespace-normal">
+                        {item.documentName}
+                        {stampedCopy(item) && (
+                          <span className="block text-xs text-muted-foreground">
+                            {item.paperEvidenceStatus === "Accepted"
+                              ? "Ký OTP · đã có bản đóng dấu đỏ"
+                              : "Ký OTP · cần bản đóng dấu đỏ"}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="max-w-64 whitespace-normal">{item.customerName}</TableCell>
-                      <TableCell><StatusBadge tone="neutral">{PARTY_LABEL[item.partyType]}</StatusBadge></TableCell>
-                      <TableCell className="text-right font-semibold text-primary tabular-nums">{formatMoney(item.totalAmount)}</TableCell>
+                      <TableCell>
+                        <StatusBadge tone="neutral">{PARTY_LABEL[item.partyType]}</StatusBadge>
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-primary tabular-nums">
+                        {formatMoney(item.totalAmount)}
+                      </TableCell>
                       <TableCell className="text-center">
                         <StepBadge item={item} />
                       </TableCell>
-                      <TableCell><PaperCopiesStatus copies={item.paperCopies} /></TableCell>
+                      <TableCell>
+                        <PaperCopiesStatus copies={item.paperCopies} />
+                      </TableCell>
                       <TableCell className="text-right">
                         {["review", "accepted"].includes(stepOf(item)) && (
-                          <Button className="mr-2" variant="outline" size="sm" disabled={loadingFile !== null}
-                            onClick={event => { event.stopPropagation(); void download(item); }}>
+                          <Button
+                            className="mr-2"
+                            variant="outline"
+                            size="sm"
+                            disabled={loadingFile !== null}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void download(item);
+                            }}
+                          >
                             <Download className="size-4" /> {loadingFile === item.documentId ? "Đang tải…" : "Tải về"}
                           </Button>
                         )}
                         <Button asChild variant="outline" size="sm" onClick={(event) => event.stopPropagation()}>
                           <Link href={contractHref(item.documentId)}>
-                            <Eye className="size-4" /> {stepOf(item) === "review" ? "Kiểm tra" : stepOf(item) === "accepted" ? "Xem" : "Nộp bản ký"}
+                            <Eye className="size-4" />{" "}
+                            {stepOf(item) === "review"
+                              ? "Kiểm tra"
+                              : stepOf(item) === "accepted"
+                                ? "Xem"
+                                : "Nộp bản ký"}
                           </Link>
                         </Button>
                       </TableCell>
@@ -285,7 +392,13 @@ export function ContractList() {
                 </li>
               ))}
             </ul>
-            <ListPager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} label="hợp đồng" />
+            <ListPager
+              page={list.page}
+              pageSize={list.pageSize}
+              total={list.total}
+              onPage={list.setPage}
+              label="hợp đồng"
+            />
           </>
         )}
       </CardContent>

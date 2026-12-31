@@ -1,11 +1,11 @@
-using ContractManagement.Application.Features.Internal;
-using ContractManagement.Application.Features.Internal.Scans;
-using ContractManagement.Domain.Entities.Master;
-using ContractManagement.Domain.Internal.Scans;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using ContractManagement.Application.Features.Internal;
+using ContractManagement.Application.Features.Internal.Scans;
+using ContractManagement.Domain.Entities.Master;
+using ContractManagement.Domain.Internal.Scans;
 using Microsoft.Extensions.Options;
 
 namespace ContractManagement.Infrastructure.Persistence.Master.Scans;
@@ -30,10 +30,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
         _runGate = new SemaphoreSlim(_options.MaxParallelPages, _options.MaxParallelPages);
     }
 
-    public async Task<string> RecognizeAsync(
-        byte[] image,
-        int? dpi,
-        CancellationToken cancellationToken = default)
+    public async Task<string> RecognizeAsync(byte[] image, int? dpi, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(image);
         var extension = ScanFileKinds.Detect(image) switch
@@ -43,13 +40,15 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             _ => throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.UnsupportedFile,
                 "OCR chỉ đọc được ảnh PNG hoặc JPEG.",
-                isClientError: true)
+                isClientError: true
+            ),
         };
         var executable = ResolveExecutablePath(_options.ExecutablePath)
             ?? throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.EngineUnavailable,
-                "Không tìm thấy Tesseract OCR. Hãy cài Tesseract kèm dữ liệu ngôn ngữ vie, eng " +
-                "hoặc cấu hình ScanOcr:ExecutablePath tới tesseract executable.");
+                "Không tìm thấy Tesseract OCR. Hãy cài Tesseract kèm dữ liệu ngôn ngữ vie, eng "
+                    + "hoặc cấu hình ScanOcr:ExecutablePath tới tesseract executable."
+            );
 
         await _runGate.WaitAsync(cancellationToken);
         var root = Path.Combine(Path.GetTempPath(), $"contract-scan-ocr-{Guid.NewGuid():N}");
@@ -59,10 +58,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             var inputPath = Path.Combine(root, "page" + extension);
             await System.IO.File.WriteAllBytesAsync(inputPath, image, cancellationToken);
 
-            using var process = new Process
-            {
-                StartInfo = CreateStartInfo(executable, inputPath, dpi)
-            };
+            using var process = new Process { StartInfo = CreateStartInfo(executable, inputPath, dpi) };
             try
             {
                 if (!process.Start())
@@ -74,8 +70,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             {
                 throw;
             }
-            catch (Exception exception) when (exception is Win32Exception
-                or UnauthorizedAccessException or IOException)
+            catch (Exception exception) when (exception is Win32Exception or UnauthorizedAccessException or IOException)
             {
                 throw Unavailable();
             }
@@ -84,10 +79,8 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             // stderr only carries progress notes such as "Estimating resolution as 199".
             var notes = process.StandardError.ReadToEndAsync(CancellationToken.None);
 
-            using var timeout = new CancellationTokenSource(
-                TimeSpan.FromSeconds(_options.PageTimeoutSeconds));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken, timeout.Token);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.PageTimeoutSeconds));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             try
             {
                 await process.WaitForExitAsync(linked.Token);
@@ -100,7 +93,8 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
                 {
                     throw new ContractScanOcrException(
                         ContractScanOcrErrorCodes.Timeout,
-                        "Tesseract vượt quá thời gian đọc một trang cho phép.");
+                        "Tesseract vượt quá thời gian đọc một trang cho phép."
+                    );
                 }
                 throw;
             }
@@ -111,7 +105,8 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             {
                 throw new ContractScanOcrException(
                     ContractScanOcrErrorCodes.EngineFailed,
-                    $"Tesseract không đọc được ảnh. Hãy kiểm tra dữ liệu ngôn ngữ '{_options.Languages}'.");
+                    $"Tesseract không đọc được ảnh. Hãy kiểm tra dữ liệu ngôn ngữ '{_options.Languages}'."
+                );
             }
 
             return text.Length > MaxOutputCharacters ? text[..MaxOutputCharacters] : text;
@@ -142,10 +137,10 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
+            StandardErrorEncoding = Encoding.UTF8,
         };
-        info.Environment["OMP_THREAD_LIMIT"] =
-            Math.Max(1, Environment.ProcessorCount / _options.MaxParallelPages).ToString(CultureInfo.InvariantCulture);
+        info.Environment["OMP_THREAD_LIMIT"] = Math.Max(1, Environment.ProcessorCount / _options.MaxParallelPages)
+            .ToString(CultureInfo.InvariantCulture);
         info.ArgumentList.Add(inputPath);
         info.ArgumentList.Add("stdout");
         info.ArgumentList.Add("-l");
@@ -170,9 +165,8 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
         return info;
     }
 
-    private static ContractScanOcrException Unavailable() => new(
-        ContractScanOcrErrorCodes.EngineUnavailable,
-        "Không thể khởi động Tesseract OCR.");
+    private static ContractScanOcrException Unavailable() =>
+        new(ContractScanOcrErrorCodes.EngineUnavailable, "Không thể khởi động Tesseract OCR.");
 
     internal static string? ResolveExecutablePath(string? configuredPath)
     {
@@ -207,11 +201,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
         if (OperatingSystem.IsWindows())
         {
             // Machine-wide install, then the per-user install winget makes without admin rights.
-            foreach (var folder in new[]
-                     {
-                         Environment.SpecialFolder.ProgramFiles,
-                         Environment.SpecialFolder.ProgramFilesX86
-                     })
+            foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
             {
                 var root = Environment.GetFolderPath(folder);
                 if (!string.IsNullOrWhiteSpace(root))
@@ -238,8 +228,10 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
 
     private static string? FindOnPath(string executableName)
     {
-        if (Path.IsPathRooted(executableName) ||
-            executableName.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0)
+        if (
+            Path.IsPathRooted(executableName)
+            || executableName.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0
+        )
         {
             return null;
         }
@@ -250,8 +242,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
             return null;
         }
 
-        foreach (var directory in path.Split(Path.PathSeparator,
-                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             try
             {
@@ -261,8 +252,7 @@ public sealed class TesseractScanOcrEngine : IScanOcrEngine
                     return Path.GetFullPath(candidate);
                 }
             }
-            catch (Exception exception) when (exception is ArgumentException
-                or NotSupportedException or PathTooLongException)
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 // Ignore malformed PATH entries and continue with the remaining entries.
             }

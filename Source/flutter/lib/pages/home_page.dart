@@ -18,7 +18,9 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final session = SessionService.current;
     if (session == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false),
+      );
       return const Scaffold();
     }
     final pages = session.isCustomer
@@ -30,8 +32,16 @@ class _HomePageState extends State<HomePage> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.document_scanner_outlined), selectedIcon: Icon(Icons.document_scanner), label: 'Scan'),
-          NavigationDestination(icon: Icon(Icons.support_agent_outlined), selectedIcon: Icon(Icons.support_agent), label: 'Hỗ trợ'),
+          NavigationDestination(
+            icon: Icon(Icons.document_scanner_outlined),
+            selectedIcon: Icon(Icons.document_scanner),
+            label: 'Scan',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.support_agent_outlined),
+            selectedIcon: Icon(Icons.support_agent),
+            label: 'Hỗ trợ',
+          ),
         ],
       ),
     );

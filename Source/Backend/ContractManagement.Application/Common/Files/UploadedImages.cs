@@ -27,8 +27,10 @@ public static class UploadedImages
     public static List<string> SupportImages(IEnumerable<string?>? urls)
     {
         var list = (urls ?? []).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!.Trim()).Distinct().ToList();
-        if (list.Count > MaxSupportImages) throw new ArgumentException($"Mỗi tin nhắn đính kèm tối đa {MaxSupportImages} hình ảnh.");
-        foreach (var url in list) DataImage(url, MaxSupportImageBytes, "Hình ảnh đính kèm");
+        if (list.Count > MaxSupportImages)
+            throw new ArgumentException($"Mỗi tin nhắn đính kèm tối đa {MaxSupportImages} hình ảnh.");
+        foreach (var url in list)
+            DataImage(url, MaxSupportImageBytes, "Hình ảnh đính kèm");
         return list;
     }
 
@@ -37,30 +39,53 @@ public static class UploadedImages
     {
         const string prefix = "data:";
         var comma = url.IndexOf(',');
-        if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || comma < 0 || !url[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+        if (
+            !url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || comma < 0
+            || !url[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
+        )
             throw new ArgumentException($"{label} phải là ảnh tải lên từ máy (PNG, JPG, GIF hoặc WEBP), không nhận liên kết.");
         var declared = url[prefix.Length..comma][..^";base64".Length].ToLowerInvariant();
-        if (declared == "image/jpg") declared = "image/jpeg";
-        if (url.Length - comma - 1 > (maxBytes + 2) / 3 * 4 + 4) throw new ArgumentException($"{label} vượt quá {maxBytes / (1024 * 1024)} MB.");
+        if (declared == "image/jpg")
+            declared = "image/jpeg";
+        if (url.Length - comma - 1 > (maxBytes + 2) / 3 * 4 + 4)
+            throw new ArgumentException($"{label} vượt quá {maxBytes / (1024 * 1024)} MB.");
         byte[] bytes;
-        try { bytes = Convert.FromBase64String(url[(comma + 1)..]); }
-        catch (FormatException) { throw new ArgumentException($"{label} không đọc được."); }
-        if (bytes.Length == 0 || bytes.Length > maxBytes) throw new ArgumentException($"{label} trống hoặc vượt quá {maxBytes / (1024 * 1024)} MB.");
+        try
+        {
+            bytes = Convert.FromBase64String(url[(comma + 1)..]);
+        }
+        catch (FormatException)
+        {
+            throw new ArgumentException($"{label} không đọc được.");
+        }
+        if (bytes.Length == 0 || bytes.Length > maxBytes)
+            throw new ArgumentException($"{label} trống hoặc vượt quá {maxBytes / (1024 * 1024)} MB.");
         var actual = Detect(bytes) ?? throw new ArgumentException($"{label} không phải ảnh PNG, JPG, GIF hoặc WEBP.");
-        if (declared != actual) throw new ArgumentException($"{label} có nội dung không khớp định dạng {declared}.");
-        if (allowed.Length > 0 && !allowed.Contains(actual)) throw new ArgumentException($"{label} phải là {string.Join(", ", allowed)}.");
+        if (declared != actual)
+            throw new ArgumentException($"{label} có nội dung không khớp định dạng {declared}.");
+        if (allowed.Length > 0 && !allowed.Contains(actual))
+            throw new ArgumentException($"{label} phải là {string.Join(", ", allowed)}.");
         return (bytes, actual);
     }
 
     /// <summary>A drawn signature: a PNG (plain base64 or a data URL) of at most 1 MB.</summary>
     public static byte[] SignaturePng(string? input, string error)
     {
-        if (string.IsNullOrWhiteSpace(input) || input.Length > 1_400_000) throw new ArgumentException(error);
+        if (string.IsNullOrWhiteSpace(input) || input.Length > 1_400_000)
+            throw new ArgumentException(error);
         var comma = input.IndexOf(',');
         byte[] bytes;
-        try { bytes = Convert.FromBase64String(comma >= 0 ? input[(comma + 1)..] : input); }
-        catch (FormatException) { throw new ArgumentException(error); }
-        if (bytes.Length == 0 || bytes.Length > 1024 * 1024 || Detect(bytes) != "image/png") throw new ArgumentException(error);
+        try
+        {
+            bytes = Convert.FromBase64String(comma >= 0 ? input[(comma + 1)..] : input);
+        }
+        catch (FormatException)
+        {
+            throw new ArgumentException(error);
+        }
+        if (bytes.Length == 0 || bytes.Length > 1024 * 1024 || Detect(bytes) != "image/png")
+            throw new ArgumentException(error);
         return bytes;
     }
 }

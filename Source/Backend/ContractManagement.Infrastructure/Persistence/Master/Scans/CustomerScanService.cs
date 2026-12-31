@@ -1,11 +1,11 @@
+using System.Net;
+using System.Security.Cryptography;
 using ContractManagement.API.Domains.Email;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
-using System.Net;
-using System.Security.Cryptography;
-using Microsoft.AspNetCore.Identity;
 using ContractManagement.Domain.Internal.Scans;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -17,9 +17,20 @@ public sealed record CustomerFileKeyStatusDto(bool HasKey, DateTime? SetAt, stri
 
 /// <summary>A scan on the portal. <see cref="Ready"/>: the customer's key can open it now.</summary>
 public sealed record CustomerScanDto(
-    string FileId, string Kind, string FileName, string? ContractCode, string? ContractName, DateTime UploadedAt, string MatchedBy, bool Ready, string Status, string? DocumentId = null);
+    string FileId,
+    string Kind,
+    string FileName,
+    string? ContractCode,
+    string? ContractName,
+    DateTime UploadedAt,
+    string MatchedBy,
+    bool Ready,
+    string Status,
+    string? DocumentId = null
+);
 
 public sealed record CustomerScanFile(string FileName, string ContentType, byte[] Content);
+
 public sealed record CustomerScanUploadResult(string FileId, string FileName, DateTime UploadedAt);
 
 /// <summary>Wrong keys and key codes of customers, apart from the employees' (the ids of the two tables overlap).</summary>
@@ -45,7 +56,8 @@ public sealed class CustomerScanService(
     IOptions<SmtpEmailOptions> smtp,
     IHostEnvironment environment,
     ILogger<CustomerScanService> logger,
-    ScanSimilarity? similarity = null)
+    ScanSimilarity? similarity = null
+)
 {
     private const string Active = FileProtectionService.ActiveStatus;
     private static readonly PasswordHasher<Customer> Passwords = new();
@@ -54,8 +66,12 @@ public sealed class CustomerScanService(
     {
         var me = await MeAsync(customerId, cancellationToken);
         var key = await ActiveKeyAsync(customerId, cancellationToken);
-        return new CustomerFileKeyStatusDto(key is not null, key is null ? null : Utc(key.CreatedAt),
-            FileKeyOwnerService.Mask(me.CustomerEmail), protection.ServerKeepsRecoveryKey);
+        return new CustomerFileKeyStatusDto(
+            key is not null,
+            key is null ? null : Utc(key.CreatedAt),
+            FileKeyOwnerService.Mask(me.CustomerEmail),
+            protection.ServerKeepsRecoveryKey
+        );
     }
 
     public async Task<string> SendKeyCodeAsync(long customerId, string? password, CancellationToken cancellationToken)
@@ -80,21 +96,41 @@ public sealed class CustomerScanService(
             return FileKeyOwnerService.Mask(me.CustomerEmail)!;
         }
 
-        await email.SendAsync(Message(me.CustomerEmail!, "Mã xác nhận đặt key xem bản scan",
-            $"Mã xác nhận để đặt key xem bản scan hợp đồng của {me.CustomerDisplayName} là {code}. Mã có hiệu lực "
-            + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy đổi mật khẩu và liên hệ nhân viên phụ trách."), cancellationToken);
+        await email.SendAsync(
+            Message(
+                me.CustomerEmail!,
+                "Mã xác nhận đặt key xem bản scan",
+                $"Mã xác nhận để đặt key xem bản scan hợp đồng của {me.CustomerDisplayName} là {code}. Mã có hiệu lực "
+                    + $"{FileKeyCodeStore.Lifetime.TotalMinutes:0} phút. Nếu bạn không yêu cầu, hãy đổi mật khẩu và liên hệ nhân viên phụ trách."
+            ),
+            cancellationToken
+        );
         return FileKeyOwnerService.Mask(me.CustomerEmail)!;
     }
 
     /// <summary>Creates the first key, or a new one after forgetting the old: password and the emailed code.</summary>
-    public async Task<int?> SetKeyAsync(long customerId, string? password, string? code, string? newKey, CancellationToken cancellationToken)
+    public async Task<int?> SetKeyAsync(
+        long customerId,
+        string? password,
+        string? code,
+        string? newKey,
+        CancellationToken cancellationToken
+    )
     {
         var me = await MeAsync(customerId, cancellationToken);
         CheckPassword(me, password);
         CheckNewKey(me, newKey);
         var current = await ActiveKeyAsync(customerId, cancellationToken);
-        if (current is not null && FileCrypto.UnlockPrivateKey(current.CustomerEncryptionKeyPrivatekey, current.CustomerEncryptionKeySalt,
-                current.CustomerEncryptionKeyIterations, newKey!) is { } same)
+        if (
+            current is not null
+            && FileCrypto.UnlockPrivateKey(
+                current.CustomerEncryptionKeyPrivatekey,
+                current.CustomerEncryptionKeySalt,
+                current.CustomerEncryptionKeyIterations,
+                newKey!
+            )
+                is { } same
+        )
         {
             same.Dispose();
             throw new ArgumentException("Key mới trùng key hiện tại. Bạn vẫn nhớ key này nên không cần đặt lại.");
@@ -113,31 +149,62 @@ public sealed class CustomerScanService(
             CustomerEncryptionKeyStatus = Active,
             CreatedAt = now,
         };
-        await db.ExecuteInTransactionAsync(async () =>
-        {
-            await db.CustomerEncryptionKeys
-                .Where(key => key.CustomerId == customerId && key.CustomerEncryptionKeyStatus == Active)
-                .ExecuteUpdateAsync(set => set.SetProperty(key => key.CustomerEncryptionKeyStatus, FileProtectionService.RevokedStatus)
-                    .SetProperty(key => key.RevokedAt, now), cancellationToken);
-            db.CustomerEncryptionKeys.Add(installed);
-            ReviewData.Audit(db, current is null ? "CUSTOMER_FILE_KEY_CREATED" : "CUSTOMER_FILE_KEY_RESET", "CUSTOMER", customerId, "CUSTOMER", customerId, now);
-            await db.SaveChangesAsync(cancellationToken);
-        }, cancellationToken);
+        await db.ExecuteInTransactionAsync(
+            async () =>
+            {
+                await db
+                    .CustomerEncryptionKeys.Where(key => key.CustomerId == customerId && key.CustomerEncryptionKeyStatus == Active)
+                    .ExecuteUpdateAsync(
+                        set =>
+                            set.SetProperty(key => key.CustomerEncryptionKeyStatus, FileProtectionService.RevokedStatus)
+                                .SetProperty(key => key.RevokedAt, now),
+                        cancellationToken
+                    );
+                db.CustomerEncryptionKeys.Add(installed);
+                ReviewData.Audit(
+                    db,
+                    current is null ? "CUSTOMER_FILE_KEY_CREATED" : "CUSTOMER_FILE_KEY_RESET",
+                    "CUSTOMER",
+                    customerId,
+                    "CUSTOMER",
+                    customerId,
+                    now
+                );
+                await db.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken
+        );
         guards.Attempts.Reset(customerId);
-        await TellAsync(me, current is null ? "Bạn vừa tạo key xem bản scan hợp đồng." : "Key xem bản scan của bạn vừa được đặt lại; key cũ không còn dùng được.", cancellationToken);
+        await TellAsync(
+            me,
+            current is null
+                ? "Bạn vừa tạo key xem bản scan hợp đồng."
+                : "Key xem bản scan của bạn vừa được đặt lại; key cũ không còn dùng được.",
+            cancellationToken
+        );
         var granted = await GrantWithServerKeyAsync(customerId, installed, cancellationToken);
         if (granted > 0)
         {
             // The company recovery key opened the customer's files for the new key: recorded, and the customer is told.
-            db.AuditLogs.Add(new AuditLog
-            {
-                ActionType = "CUSTOMER_FILES_RECOVERED", EntityName = "CUSTOMER", EntityId = customerId.ToString(),
-                ActorType = "CUSTOMER", ActorId = customerId, CreatedAt = DateTime.UtcNow,
-                NewData = System.Text.Json.JsonSerializer.Serialize(new { files = granted, recoveryKeyId = recovery.KeyId }),
-            });
+            db.AuditLogs.Add(
+                new AuditLog
+                {
+                    ActionType = "CUSTOMER_FILES_RECOVERED",
+                    EntityName = "CUSTOMER",
+                    EntityId = customerId.ToString(),
+                    ActorType = "CUSTOMER",
+                    ActorId = customerId,
+                    CreatedAt = DateTime.UtcNow,
+                    NewData = System.Text.Json.JsonSerializer.Serialize(new { files = granted, recoveryKeyId = recovery.KeyId }),
+                }
+            );
             await db.SaveChangesAsync(cancellationToken);
-            await TellAsync(me, $"Khóa khôi phục của hệ thống vừa được dùng để mở lại {granted} tài liệu (bản scan và kho lưu trữ) cho key mới của bạn. "
-                + "Việc này chỉ diễn ra khi bạn đặt lại key và đã được ghi nhật ký. Nếu không phải bạn thực hiện, hãy đổi mật khẩu và liên hệ công ty ngay.", cancellationToken);
+            await TellAsync(
+                me,
+                $"Khóa khôi phục của hệ thống vừa được dùng để mở lại {granted} tài liệu (bản scan và kho lưu trữ) cho key mới của bạn. "
+                    + "Việc này chỉ diễn ra khi bạn đặt lại key và đã được ghi nhật ký. Nếu không phải bạn thực hiện, hãy đổi mật khẩu và liên hệ công ty ngay.",
+                cancellationToken
+            );
         }
 
         return granted;
@@ -147,8 +214,10 @@ public sealed class CustomerScanService(
     public async Task ChangeKeyAsync(long customerId, string? currentKey, string? newKey, CancellationToken cancellationToken)
     {
         var me = await MeAsync(customerId, cancellationToken);
-        var key = await db.CustomerEncryptionKeys.SingleOrDefaultAsync(k => k.CustomerId == customerId && k.CustomerEncryptionKeyStatus == Active, cancellationToken)
-            ?? throw new InternalAppException(409, "Bạn chưa có key. Hãy tạo key trước.", FileKeyCodes.NoKeyIssued);
+        var key = await db.CustomerEncryptionKeys.SingleOrDefaultAsync(
+            k => k.CustomerId == customerId && k.CustomerEncryptionKeyStatus == Active,
+            cancellationToken
+        ) ?? throw new InternalAppException(409, "Bạn chưa có key. Hãy tạo key trước.", FileKeyCodes.NoKeyIssued);
         using var privateKey = Unlock(customerId, key, currentKey);
         CheckNewKey(me, newKey);
         if (string.Equals(currentKey, newKey, StringComparison.Ordinal))
@@ -176,30 +245,53 @@ public sealed class CustomerScanService(
         }
 
         var fileIds = matches.Select(m => m.FileId).ToList();
-        var stored = await db.FileStorages.AsNoTracking()
+        var stored = await db
+            .FileStorages.AsNoTracking()
             .Where(f => fileIds.Contains(f.FileStorageFileid))
-            .Select(f => new { f.FileStorageFileid, f.FileStorageFilename, f.FileStorageUploadeddate })
+            .Select(f => new
+            {
+                f.FileStorageFileid,
+                f.FileStorageFilename,
+                f.FileStorageUploadeddate,
+            })
             .ToDictionaryAsync(f => f.FileStorageFileid, cancellationToken);
         var documents = await (
-                from file in db.ContractDocumentFiles.AsNoTracking()
-                join document in db.ContractDocuments on file.ContractDocumentId equals document.ContractDocumentId
-                where fileIds.Contains(file.FileStorageFileid)
-                select new { file.FileStorageFileid, document.ContractDocumentId, document.ContractDocumentCode, document.ContractDocumentName })
-            .ToListAsync(cancellationToken);
-        var contracts = await db.Contracts.AsNoTracking()
+            from file in db.ContractDocumentFiles.AsNoTracking()
+            join document in db.ContractDocuments on file.ContractDocumentId equals document.ContractDocumentId
+            where fileIds.Contains(file.FileStorageFileid)
+            select new
+            {
+                file.FileStorageFileid,
+                document.ContractDocumentId,
+                document.ContractDocumentCode,
+                document.ContractDocumentName,
+            }
+        ).ToListAsync(cancellationToken);
+        var contracts = await db
+            .Contracts.AsNoTracking()
             .Where(c => c.FileStorageFileid != null && fileIds.Contains(c.FileStorageFileid.Value))
-            .Select(c => new { FileId = c.FileStorageFileid!.Value, c.ContractCode, c.ContractName })
+            .Select(c => new
+            {
+                FileId = c.FileStorageFileid!.Value,
+                c.ContractCode,
+                c.ContractName,
+            })
             .ToListAsync(cancellationToken);
-        var codes = await db.ContractScanKeywords.AsNoTracking()
+        var codes = await db
+            .ContractScanKeywords.AsNoTracking()
             .Where(k => fileIds.Contains(k.FileStorageFileid) && k.ContractScanKeywordType == (int)ScanKeywordType.ContractCode)
             .Select(k => new { k.FileStorageFileid, k.ContractScanKeywordValue })
             .ToListAsync(cancellationToken);
         var key = await ActiveKeyAsync(customerId, cancellationToken);
-        var granted = key is null ? [] : (await db.CustomerFileKeys.AsNoTracking()
-                .Where(row => row.CustomerEncryptionKeyId == key.CustomerEncryptionKeyId && fileIds.Contains(row.FileStorageFileid))
-                .Select(row => row.FileStorageFileid)
-                .ToListAsync(cancellationToken))
-            .ToHashSet();
+        var granted = key is null
+            ? []
+            : (
+                await db
+                    .CustomerFileKeys.AsNoTracking()
+                    .Where(row => row.CustomerEncryptionKeyId == key.CustomerEncryptionKeyId && fileIds.Contains(row.FileStorageFileid))
+                    .Select(row => row.FileStorageFileid)
+                    .ToListAsync(cancellationToken)
+            ).ToHashSet();
 
         return matches
             .Where(m => stored.ContainsKey(m.FileId))
@@ -209,77 +301,134 @@ public sealed class CustomerScanService(
                 var document = documents.FirstOrDefault(d => d.FileStorageFileid == m.FileId);
                 var contract = contracts.FirstOrDefault(c => c.FileId == m.FileId);
                 return new CustomerScanDto(
-                    m.FileId.ToString(), m.Kind, file.FileStorageFilename,
-                    document?.ContractDocumentCode ?? contract?.ContractCode ?? codes.FirstOrDefault(c => c.FileStorageFileid == m.FileId)?.ContractScanKeywordValue,
+                    m.FileId.ToString(),
+                    m.Kind,
+                    file.FileStorageFilename,
+                    document?.ContractDocumentCode
+                        ?? contract?.ContractCode
+                        ?? codes.FirstOrDefault(c => c.FileStorageFileid == m.FileId)?.ContractScanKeywordValue,
                     document?.ContractDocumentName ?? contract?.ContractName,
-                    DateTime.SpecifyKind(file.FileStorageUploadeddate, DateTimeKind.Utc), m.MatchedBy,
-                    key is not null && (granted.Contains(m.FileId) || protection.ServerKeepsRecoveryKey), m.Status, document?.ContractDocumentId.ToString());
+                    DateTime.SpecifyKind(file.FileStorageUploadeddate, DateTimeKind.Utc),
+                    m.MatchedBy,
+                    key is not null && (granted.Contains(m.FileId) || protection.ServerKeepsRecoveryKey),
+                    m.Status,
+                    document?.ContractDocumentId.ToString()
+                );
             })
             .OrderByDescending(scan => scan.UploadedAt)
             .ToList();
     }
 
     /// <summary>Stores a customer's own scan as a contract file. This deliberately creates no signed-evidence/review record.</summary>
-    public async Task<CustomerScanUploadResult> UploadAsync(long customerId, long documentId, string fileName, byte[] content, CancellationToken cancellationToken)
+    public async Task<CustomerScanUploadResult> UploadAsync(
+        long customerId,
+        long documentId,
+        string fileName,
+        byte[] content,
+        CancellationToken cancellationToken
+    )
     {
         // Only a contract the customer may see (CustomerScans.SentToCustomer): not a draft never sent to them.
-        var document = await CustomerScans.SentToCustomer(db, customerId)
+        var document = await CustomerScans
+            .SentToCustomer(db, customerId)
             .Where(row => row.ContractDocumentId == documentId)
-            .Select(row => new { row.ContractDocumentId, row.ContractDocumentCurrentVersionId, row.EmployeeId })
+            .Select(row => new
+            {
+                row.ContractDocumentId,
+                row.ContractDocumentCurrentVersionId,
+                row.EmployeeId,
+            })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new InternalAppException(404, "Không tìm thấy hợp đồng của bạn.");
         if (content.Length == 0 || content.Length > 20 * 1024 * 1024)
             throw new ArgumentException("Chọn tệp có nội dung, tối đa 20 MB.");
         var (extension, contentType) = ScanFileKinds.Detect(content) is { } kind
-            ? kind switch { ScanFileKind.Pdf => (".pdf", "application/pdf"), ScanFileKind.Jpeg => (".jpg", "image/jpeg"), _ => (".png", "image/png") }
+            ? kind switch
+            {
+                ScanFileKind.Pdf => (".pdf", "application/pdf"),
+                ScanFileKind.Jpeg => (".jpg", "image/jpeg"),
+                _ => (".png", "image/png"),
+            }
             : throw new ArgumentException("Chỉ hỗ trợ tệp PDF, JPG hoặc PNG.");
         var safeName = Path.GetFileName(fileName);
         var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        var own = from link in db.ContractDocumentFiles.AsNoTracking()
-                  join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
-                  join doc in CustomerScans.SentToCustomer(db, customerId) on link.ContractDocumentId equals doc.ContractDocumentId
-                  where file.FileStorageUploadedbycustomerid == customerId && file.FileStorageStoragekey.StartsWith("customer-contract-scans/")
-                  select file;
+        var own =
+            from link in db.ContractDocumentFiles.AsNoTracking()
+            join file in db.FileStorages on link.FileStorageFileid equals file.FileStorageFileid
+            join doc in CustomerScans.SentToCustomer(db, customerId) on link.ContractDocumentId equals doc.ContractDocumentId
+            where file.FileStorageUploadedbycustomerid == customerId && file.FileStorageStoragekey.StartsWith("customer-contract-scans/")
+            select file;
         var twin = await own.FirstOrDefaultAsync(f => f.FileStorageSha256 == sha, cancellationToken);
         if (twin != null)
-            throw new InternalAppException(409, $"Tệp này đã có trong bản scan hợp đồng của bạn dưới tên “{twin.FileStorageFilename}”.", "scan_exact:" + twin.FileStorageFileid);
+            throw new InternalAppException(
+                409,
+                $"Tệp này đã có trong bản scan hợp đồng của bạn dưới tên “{twin.FileStorageFilename}”.",
+                "scan_exact:" + twin.FileStorageFileid
+            );
         var candidates = own.OrderByDescending(f => f.FileStorageUploadeddate)
             .Select(f => new ScanSimilarity.Candidate(f.FileStorageStoragekey, f.FileStorageFilename));
         var profile = similarity == null ? null : await similarity.CheckAsync(content, fileName, candidates, cancellationToken);
         similarity?.RequireConfirmation();
         var (storedBytes, fileKey) = protection.Protect(content);
         var now = DateTime.UtcNow;
-        var storageKey = $"customer-contract-scans/{customerId}/{documentId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
+        var storageKey =
+            $"customer-contract-scans/{customerId}/{documentId}/{Guid.NewGuid():N}{extension}{(fileKey is null ? "" : ".enc")}";
         await files.SaveAsync(storageKey, storedBytes, cancellationToken);
-        if (similarity != null) await similarity.IndexAsync(storageKey, profile);
+        if (similarity != null)
+            await similarity.IndexAsync(storageKey, profile);
         try
         {
             // Inside the execution strategy: a retrying SQL connection does not allow a transaction opened by hand.
-            return await db.ExecuteInTransactionAsync(async () =>
-            {
-            var file = new FileStorage
-            {
-                FileStorageObjectid = documentId, FileStorageObjecttype = "CONTRACT_DOCUMENT", FileStorageFiletype = extension[1..].ToUpperInvariant(),
-                FileStorageFilename = safeName, FileStorageFilepath = storageKey, FileStorageStoragekey = storageKey,
-                FileStorageContenttype = contentType, FileStorageFilesize = content.LongLength, FileStorageSha256 = sha,
-                FileStorageUploadedbycustomerid = customerId, FileStorageUploadeddate = now,
-            };
-            db.FileStorages.Add(file);
-            await db.SaveChangesAsync(cancellationToken);
-            var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
-            var owners = scope.PaperReaders(new HashSet<long> { document.EmployeeId }).Where(id => id == document.EmployeeId);
-            await protection.GrantForCustomerContractAsync(file.FileStorageFileid, fileKey, owners, cancellationToken);
-            if (fileKey is not null) await CustomerScans.GrantToCustomerAsync(db, file.FileStorageFileid, customerId, fileKey, cancellationToken);
-            db.ContractDocumentFiles.Add(new ContractDocumentFile
-            {
-                ContractDocumentId = documentId, ContractVersionId = document.ContractDocumentCurrentVersionId,
-                FileStorageFileid = file.FileStorageFileid, ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper,
-                IsPrimary = false, CreatedDate = now, CreatedEmployeeId = null,
-            });
-            ReviewData.Audit(db, "CUSTOMER_CONTRACT_SCAN_UPLOADED", "FILE_STORAGE", file.FileStorageFileid, "CUSTOMER", customerId, now);
-            await db.SaveChangesAsync(cancellationToken);
-            return new CustomerScanUploadResult(file.FileStorageFileid.ToString(), safeName, now);
-            }, cancellationToken);
+            return await db.ExecuteInTransactionAsync(
+                async () =>
+                {
+                    var file = new FileStorage
+                    {
+                        FileStorageObjectid = documentId,
+                        FileStorageObjecttype = "CONTRACT_DOCUMENT",
+                        FileStorageFiletype = extension[1..].ToUpperInvariant(),
+                        FileStorageFilename = safeName,
+                        FileStorageFilepath = storageKey,
+                        FileStorageStoragekey = storageKey,
+                        FileStorageContenttype = contentType,
+                        FileStorageFilesize = content.LongLength,
+                        FileStorageSha256 = sha,
+                        FileStorageUploadedbycustomerid = customerId,
+                        FileStorageUploadeddate = now,
+                    };
+                    db.FileStorages.Add(file);
+                    await db.SaveChangesAsync(cancellationToken);
+                    var scope = await FileReaderScope.LoadAsync(db, cancellationToken);
+                    var owners = scope.PaperReaders(new HashSet<long> { document.EmployeeId }).Where(id => id == document.EmployeeId);
+                    await protection.GrantForCustomerContractAsync(file.FileStorageFileid, fileKey, owners, cancellationToken);
+                    if (fileKey is not null)
+                        await CustomerScans.GrantToCustomerAsync(db, file.FileStorageFileid, customerId, fileKey, cancellationToken);
+                    db.ContractDocumentFiles.Add(
+                        new ContractDocumentFile
+                        {
+                            ContractDocumentId = documentId,
+                            ContractVersionId = document.ContractDocumentCurrentVersionId,
+                            FileStorageFileid = file.FileStorageFileid,
+                            ContractDocumentFileRole = ContractDocumentFileRoles.SignedPaper,
+                            IsPrimary = false,
+                            CreatedDate = now,
+                            CreatedEmployeeId = null,
+                        }
+                    );
+                    ReviewData.Audit(
+                        db,
+                        "CUSTOMER_CONTRACT_SCAN_UPLOADED",
+                        "FILE_STORAGE",
+                        file.FileStorageFileid,
+                        "CUSTOMER",
+                        customerId,
+                        now
+                    );
+                    await db.SaveChangesAsync(cancellationToken);
+                    return new CustomerScanUploadResult(file.FileStorageFileid.ToString(), safeName, now);
+                },
+                cancellationToken
+            );
         }
         catch
         {
@@ -310,7 +459,13 @@ public sealed class CustomerScanService(
     /// The plain bytes of a file the customer's own key was given (or can be given through the recovery key the server
     /// keeps). Wrong keys count towards the lock. Used for contract scans and for the customer's vault.
     /// </summary>
-    internal async Task<byte[]> DecryptForCustomerAsync(long customerId, long fileId, byte[] stored, string? userKey, CancellationToken cancellationToken)
+    internal async Task<byte[]> DecryptForCustomerAsync(
+        long customerId,
+        long fileId,
+        byte[] stored,
+        string? userKey,
+        CancellationToken cancellationToken
+    )
     {
         byte[] plain;
         if (!FileCrypto.IsEncrypted(stored))
@@ -325,16 +480,25 @@ public sealed class CustomerScanService(
             }
 
             var key = await ActiveKeyAsync(customerId, cancellationToken)
-                ?? throw new InternalAppException(403, "Bạn chưa tạo key xem bản scan. Vào mục \"Key xem bản scan\" để tạo.", FileKeyCodes.NoKeyIssued);
+                ?? throw new InternalAppException(
+                    403,
+                    "Bạn chưa tạo key xem bản scan. Vào mục \"Key xem bản scan\" để tạo.",
+                    FileKeyCodes.NoKeyIssued
+                );
             using var privateKey = Unlock(customerId, key, userKey.Trim());
-            var wrapped = await db.CustomerFileKeys.AsNoTracking()
+            var wrapped = await db
+                .CustomerFileKeys.AsNoTracking()
                 .Where(row => row.FileStorageFileid == fileId && row.CustomerEncryptionKeyId == key.CustomerEncryptionKeyId)
                 .Select(row => row.CustomerFileKeyWrappedkey)
                 .SingleOrDefaultAsync(cancellationToken);
             var fileKey = wrapped is not null
                 ? FileCrypto.Unwrap(wrapped, privateKey)
                 : await GrantOneWithServerKeyAsync(fileId, key, cancellationToken)
-                  ?? throw new InternalAppException(403, "Bản scan này chưa sẵn sàng cho key của bạn. Hệ thống sẽ cấp khi nhân viên mở bản scan; vui lòng thử lại sau hoặc liên hệ nhân viên phụ trách.", FileKeyCodes.NotGranted);
+                    ?? throw new InternalAppException(
+                        403,
+                        "Bản scan này chưa sẵn sàng cho key của bạn. Hệ thống sẽ cấp khi nhân viên mở bản scan; vui lòng thử lại sau hoặc liên hệ nhân viên phụ trách.",
+                        FileKeyCodes.NotGranted
+                    );
             try
             {
                 plain = FileCrypto.DecryptFile(stored, fileKey);
@@ -356,12 +520,21 @@ public sealed class CustomerScanService(
     {
         if (guards.Attempts.RemainingLock(customerId) is { } remaining)
         {
-            throw new InternalAppException(429,
-                $"Nhập sai key quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.", FileKeyCodes.KeyLocked);
+            throw new InternalAppException(
+                429,
+                $"Nhập sai key quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.",
+                FileKeyCodes.KeyLocked
+            );
         }
 
-        var privateKey = string.IsNullOrEmpty(userKey) ? null
-            : FileCrypto.UnlockPrivateKey(key.CustomerEncryptionKeyPrivatekey, key.CustomerEncryptionKeySalt, key.CustomerEncryptionKeyIterations, userKey);
+        var privateKey = string.IsNullOrEmpty(userKey)
+            ? null
+            : FileCrypto.UnlockPrivateKey(
+                key.CustomerEncryptionKeyPrivatekey,
+                key.CustomerEncryptionKeySalt,
+                key.CustomerEncryptionKeyIterations,
+                userKey
+            );
         if (privateKey is null)
         {
             guards.Attempts.RecordFailure(customerId);
@@ -382,12 +555,18 @@ public sealed class CustomerScanService(
 
         var granted = 0;
         // The customer's contract scans and the documents of their own vault (022).
-        var vault = await db.CustomerVaultFiles.AsNoTracking()
+        var vault = await db
+            .CustomerVaultFiles.AsNoTracking()
             .Where(v => v.CustomerId == customerId && v.DeletedAt == null)
             .Select(v => v.FileStorageFileid)
             .ToListAsync(cancellationToken);
-        foreach (var match in (await CustomerScans.ForCustomerAsync(db, customerId, cancellationToken)).Select(m => m.FileId).Concat(vault).Distinct()
-            .Select(id => new { FileId = id }))
+        foreach (
+            var match in (await CustomerScans.ForCustomerAsync(db, customerId, cancellationToken))
+                .Select(m => m.FileId)
+                .Concat(vault)
+                .Distinct()
+                .Select(id => new { FileId = id })
+        )
         {
             try
             {
@@ -400,7 +579,11 @@ public sealed class CustomerScanService(
             }
             catch (InternalAppException exception) when (exception.Status == 503)
             {
-                logger.LogWarning("Scans of customer {CustomerId} were not opened for their new key: {Reason}", customerId, exception.Message);
+                logger.LogWarning(
+                    "Scans of customer {CustomerId} were not opened for their new key: {Reason}",
+                    customerId,
+                    exception.Message
+                );
                 return null;
             }
         }
@@ -417,8 +600,13 @@ public sealed class CustomerScanService(
             return null;
         }
 
-        var wrapped = await db.FileEncryptionKeys.AsNoTracking()
-            .Where(row => row.FileStorageFileid == fileId && row.EmployeeEncryptionKeyId == null && row.FileEncryptionKeyRecoverykeyid == recovery.KeyId)
+        var wrapped = await db
+            .FileEncryptionKeys.AsNoTracking()
+            .Where(row =>
+                row.FileStorageFileid == fileId
+                && row.EmployeeEncryptionKeyId == null
+                && row.FileEncryptionKeyRecoverykeyid == recovery.KeyId
+            )
             .Select(row => row.FileEncryptionKeyWrappedkey)
             .FirstOrDefaultAsync(cancellationToken);
         if (wrapped is null)
@@ -427,15 +615,22 @@ public sealed class CustomerScanService(
         }
 
         var fileKey = FileCrypto.Unwrap(wrapped, recoveryKey);
-        if (!await db.CustomerFileKeys.AnyAsync(row => row.FileStorageFileid == fileId && row.CustomerEncryptionKeyId == key.CustomerEncryptionKeyId, cancellationToken))
+        if (
+            !await db.CustomerFileKeys.AnyAsync(
+                row => row.FileStorageFileid == fileId && row.CustomerEncryptionKeyId == key.CustomerEncryptionKeyId,
+                cancellationToken
+            )
+        )
         {
-            db.CustomerFileKeys.Add(new CustomerFileKey
-            {
-                FileStorageFileid = fileId,
-                CustomerEncryptionKeyId = key.CustomerEncryptionKeyId,
-                CustomerFileKeyWrappedkey = FileCrypto.Wrap(fileKey, key.CustomerEncryptionKeyPublickey),
-                GrantedAt = DateTime.UtcNow,
-            });
+            db.CustomerFileKeys.Add(
+                new CustomerFileKey
+                {
+                    FileStorageFileid = fileId,
+                    CustomerEncryptionKeyId = key.CustomerEncryptionKeyId,
+                    CustomerFileKeyWrappedkey = FileCrypto.Wrap(fileKey, key.CustomerEncryptionKeyPublickey),
+                    GrantedAt = DateTime.UtcNow,
+                }
+            );
             await db.SaveChangesAsync(cancellationToken);
         }
 
@@ -447,18 +642,25 @@ public sealed class CustomerScanService(
         ?? throw new InternalAppException(401, "Phiên đăng nhập hết hạn hoặc tài khoản đã khóa.");
 
     private Task<CustomerEncryptionKey?> ActiveKeyAsync(long customerId, CancellationToken cancellationToken) =>
-        db.CustomerEncryptionKeys.AsNoTracking().SingleOrDefaultAsync(k => k.CustomerId == customerId && k.CustomerEncryptionKeyStatus == Active, cancellationToken);
+        db
+            .CustomerEncryptionKeys.AsNoTracking()
+            .SingleOrDefaultAsync(k => k.CustomerId == customerId && k.CustomerEncryptionKeyStatus == Active, cancellationToken);
 
     private void CheckPassword(Customer me, string? password)
     {
         if (guards.Attempts.RemainingLock(me.CustomerId) is { } remaining)
         {
-            throw new InternalAppException(429,
-                $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút.");
+            throw new InternalAppException(
+                429,
+                $"Nhập sai quá {FileKeyAttemptTracker.MaxFailures} lần. Thử lại sau {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} phút."
+            );
         }
 
-        if (string.IsNullOrEmpty(password) || password.Length > 200
-            || Passwords.VerifyHashedPassword(me, me.CustomerPasswordHash, password) == PasswordVerificationResult.Failed)
+        if (
+            string.IsNullOrEmpty(password)
+            || password.Length > 200
+            || Passwords.VerifyHashedPassword(me, me.CustomerPasswordHash, password) == PasswordVerificationResult.Failed
+        )
         {
             guards.Attempts.RecordFailure(me.CustomerId);
             throw new InternalAppException(400, "Mật khẩu không đúng.");
@@ -487,9 +689,14 @@ public sealed class CustomerScanService(
 
         try
         {
-            await email.SendAsync(Message(me.CustomerEmail!, "Key xem bản scan của bạn đã thay đổi",
-                $"{what} Thời điểm: {DateTime.UtcNow.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy đổi mật khẩu và liên hệ nhân viên phụ trách."),
-                cancellationToken);
+            await email.SendAsync(
+                Message(
+                    me.CustomerEmail!,
+                    "Key xem bản scan của bạn đã thay đổi",
+                    $"{what} Thời điểm: {DateTime.UtcNow.AddHours(7):HH:mm dd/MM/yyyy} (giờ Việt Nam). Nếu không phải bạn làm, hãy đổi mật khẩu và liên hệ nhân viên phụ trách."
+                ),
+                cancellationToken
+            );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

@@ -5,7 +5,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Download, ExternalLink, FileWarning, Loader2, Mail, Send } from "lucide-react";
 import { blobErrorMessage, FileKeyCancelled, useFileKey } from "@/components/internal/file-key";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/sonner";
@@ -91,7 +98,10 @@ function Summary({ target, query }: { target: ScanTarget; query: string }) {
           <p className="mb-1.5 text-muted-foreground">Từ khóa khớp</p>
           <ul className="flex flex-wrap gap-1.5">
             {target.matches.map((match, index) => (
-              <li key={`${match.type}-${match.value}-${index}`} className="rounded border bg-muted/50 px-1.5 py-0.5 tabular-nums">
+              <li
+                key={`${match.type}-${match.value}-${index}`}
+                className="rounded border bg-muted/50 px-1.5 py-0.5 tabular-nums"
+              >
                 <Highlight text={formatKeywordValue(match.type, match.value)} query={query} />
                 <span className="ml-1 text-xs text-muted-foreground">
                   {KEYWORD_TYPE_LABELS[match.type].toLowerCase()}
@@ -125,7 +135,9 @@ export function ScanReviewDialog({
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[90vh] w-[calc(100vw-2rem)] max-w-6xl flex-col gap-3 sm:max-w-6xl">
-        {target && <ReviewContent key={keyOf(target)} target={target} query={query} onClose={onClose} onEmail={onEmail} />}
+        {target && (
+          <ReviewContent key={keyOf(target)} target={target} query={query} onClose={onClose} onEmail={onEmail} />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -200,7 +212,16 @@ function ReviewContent({
             <div className="flex max-w-sm flex-col items-center gap-3 p-6 text-center text-sm">
               <FileWarning className="size-8 text-destructive" aria-hidden="true" />
               <p role="alert">{error}</p>
-              <Button variant="outline" size="sm" onClick={() => { setError(null); setRetry(n => n + 1); }}>Thử lại</Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setError(null);
+                  setRetry((n) => n + 1);
+                }}
+              >
+                Thử lại
+              </Button>
             </div>
           ) : !file ? (
             <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="Đang mở tệp" />
@@ -210,7 +231,9 @@ function ReviewContent({
             // eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable image
             <img src={file.url} alt={`Bản scan ${target.title}`} className="max-h-full max-w-full object-contain" />
           ) : (
-            <p className="p-6 text-center text-sm text-muted-foreground">Không xem trước được loại tệp này. Hãy tải về.</p>
+            <p className="p-6 text-center text-sm text-muted-foreground">
+              Không xem trước được loại tệp này. Hãy tải về.
+            </p>
           )}
         </div>
       </div>
@@ -275,7 +298,9 @@ function EmailForm({
 
   const wrong = emails.filter((email) => !isEmail(email));
   const tooMany = emails.length > MAX_EMAILS;
-  const suggestions = target.emails.filter((email) => !emails.some((added) => added.toLowerCase() === email.toLowerCase()));
+  const suggestions = target.emails.filter(
+    (email) => !emails.some((added) => added.toLowerCase() === email.toLowerCase()),
+  );
 
   const busy = (value: boolean) => {
     setSending(value);
@@ -290,7 +315,9 @@ function EmailForm({
     busy(true);
     try {
       const job = await withFileKey((key) => sendEmail(target, emails, note, key));
-      toast.info(`Đang gửi "${target.title}" tới ${job.recipients.length} email. Bạn có thể làm việc khác; kết quả sẽ được báo ở đây.`);
+      toast.info(
+        `Đang gửi "${target.title}" tới ${job.recipients.length} email. Bạn có thể làm việc khác; kết quả sẽ được báo ở đây.`,
+      );
       void reportWhenSent(job, target.title);
       busy(false);
       onClose();
@@ -367,8 +394,8 @@ function EmailForm({
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Tệp gửi đi không còn được mã hóa. Chỉ gửi cho người được phép xem hợp đồng. Mỗi lần gửi đều được ghi nhật ký; thư
-          trả lời sẽ về email của bạn.
+          Tệp gửi đi không còn được mã hóa. Chỉ gửi cho người được phép xem hợp đồng. Mỗi lần gửi đều được ghi nhật ký;
+          thư trả lời sẽ về email của bạn.
         </p>
       </div>
       <DialogFooter>

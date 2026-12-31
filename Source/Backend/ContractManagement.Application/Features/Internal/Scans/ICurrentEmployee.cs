@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>The employee the request acts for.</summary>

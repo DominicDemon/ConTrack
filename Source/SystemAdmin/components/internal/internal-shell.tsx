@@ -37,29 +37,56 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
 
-  const narrow = useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false);
+  const narrow = useSyncExternalStore(
+    watchNarrow,
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
   const [menuHidden, setMenuHidden] = useState(false);
-  useEffect(() => { try { setMenuHidden(window.localStorage.getItem(MENU_HIDDEN_KEY) === "1"); } catch { /* the menu stays pinned */ } }, []);
+  useEffect(() => {
+    try {
+      setMenuHidden(window.localStorage.getItem(MENU_HIDDEN_KEY) === "1");
+    } catch {
+      /* the menu stays pinned */
+    }
+  }, []);
   const menuShown = narrow ? menuOpen : !menuHidden;
   function toggleMenu() {
-    if (narrow) { setMenuOpen(open => !open); return; }
+    if (narrow) {
+      setMenuOpen((open) => !open);
+      return;
+    }
     setMenuHidden(!menuHidden);
-    try { window.localStorage.setItem(MENU_HIDDEN_KEY, menuHidden ? "0" : "1"); } catch { /* only this visit */ }
+    try {
+      window.localStorage.setItem(MENU_HIDDEN_KEY, menuHidden ? "0" : "1");
+    } catch {
+      /* only this visit */
+    }
   }
-  useEffect(() => { setMenuOpen(false); }, [path]);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [path]);
   // On a narrow screen the open menu lies over the page: a click outside it (the menu button toggles itself) or Escape closes it.
   useEffect(() => {
     if (!narrow || !menuOpen) return;
     const outside = (e: PointerEvent) => {
-      if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]')) setMenuOpen(false);
+      if (e.target instanceof Element && !e.target.closest('#workspace-sidebar, [aria-controls="workspace-sidebar"]'))
+        setMenuOpen(false);
     };
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
   }, [narrow, menuOpen]);
   const [contractMenuOpen, setContractMenuOpen] = useState(false);
-  useEffect(() => { setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path)); }, [path]);
+  useEffect(() => {
+    setContractMenuOpen(path.startsWith("/workspace/contracts") || isPaperSigning(path));
+  }, [path]);
   const isSupportPath = path.startsWith("/workspace/support-tickets") || path.startsWith(CUSTOMER_TICKETS_PATH);
   const ticketDetailMatch = path.match(/^\/workspace\/(?:support|customer)-tickets\/(\d+)/);
   const ticketDirector = isTicketDirector(user?.permissions ?? []);
@@ -83,7 +110,13 @@ export default function InternalShell({ children }: { children: ReactNode }) {
   }, []);
 
   const nav = (item: NavItem) =>
-    (item.href === "/workspace" ? path === item.href : path.startsWith(item.href) || item.href === "/workspace/contracts" && isPaperSigning(path) || item.href === CUSTOMER_TICKETS_PATH && isSupportPath)
+    (
+      item.href === "/workspace"
+        ? path === item.href
+        : path.startsWith(item.href) ||
+          (item.href === "/workspace/contracts" && isPaperSigning(path)) ||
+          (item.href === CUSTOMER_TICKETS_PATH && isSupportPath)
+    )
       ? s.navActive
       : s.navLink;
 
@@ -109,17 +142,28 @@ export default function InternalShell({ children }: { children: ReactNode }) {
     const check = () => {
       if (document.visibilityState !== "visible" || checking) return;
       checking = true;
-      void internalApi<InternalUser>("/auth/me").then((u) => {
-        if (u.id === userId) return;
-        window.alert(`Trình duyệt này vừa đăng nhập tài khoản khác (${u.name}). Trang sẽ tải lại theo tài khoản ${u.name}.`);
-        window.location.reload();
-      }).catch((e) => {
-        if (e instanceof InternalApiError && e.status === 401) router.replace(`/internal-login?next=${encodeURIComponent(window.location.pathname)}`);
-      }).finally(() => { checking = false; });
+      void internalApi<InternalUser>("/auth/me")
+        .then((u) => {
+          if (u.id === userId) return;
+          window.alert(
+            `Trình duyệt này vừa đăng nhập tài khoản khác (${u.name}). Trang sẽ tải lại theo tài khoản ${u.name}.`,
+          );
+          window.location.reload();
+        })
+        .catch((e) => {
+          if (e instanceof InternalApiError && e.status === 401)
+            router.replace(`/internal-login?next=${encodeURIComponent(window.location.pathname)}`);
+        })
+        .finally(() => {
+          checking = false;
+        });
     };
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
-    return () => { window.removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, [userId, router]);
 
   async function logout() {
@@ -139,7 +183,9 @@ export default function InternalShell({ children }: { children: ReactNode }) {
     }
     if (ticketDirector && (tab === "history" || !currentTicketId)) {
       // Ban Giám Đốc: its own list, and the information page in place of the history tab.
-      router.push(currentTicketId ? `${CUSTOMER_TICKETS_PATH}/${currentTicketId}` : `${CUSTOMER_TICKETS_PATH}?tab=${tab}`);
+      router.push(
+        currentTicketId ? `${CUSTOMER_TICKETS_PATH}/${currentTicketId}` : `${CUSTOMER_TICKETS_PATH}?tab=${tab}`,
+      );
     } else if (currentTicketId) {
       router.push(`/workspace/support-tickets/${currentTicketId}?tab=${tab}`, { scroll: false });
     } else {
@@ -182,53 +228,115 @@ export default function InternalShell({ children }: { children: ReactNode }) {
       ) : (
         <UserContext.Provider value={user}>
           <div className={`${s.shell} ${s.salesShell} ${menuShown ? "" : s.menuHidden}`}>
-            <aside id="workspace-sidebar" inert={!menuShown} className={`${s.sidebar} ${s.salesSidebar} ${menuShown ? "" : s.hiddenSidebar}`}>
+            <aside
+              id="workspace-sidebar"
+              inert={!menuShown}
+              className={`${s.sidebar} ${s.salesSidebar} ${menuShown ? "" : s.hiddenSidebar}`}
+            >
               <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`}>
-                <span className={s.brandMark} aria-hidden="true"/>
+                <span className={s.brandMark} aria-hidden="true" />
                 {APP_NAME}
               </Link>
               <nav>
                 {screensFor(user.permissions).map((item) => {
                   const Icon = item.icon;
                   if (item.href === "/workspace/contracts") {
-                    const links = signingLinks.filter(link => link.permissions.some(p => user.permissions.includes(p)));
-                    if (links.length) return <div key={item.href}>
-                      <div className={nav(item)}>
-                        <Link href={item.href} className={s.contractMenuLabel}><Icon size={19}/>{item.label}</Link>
-                        <button type="button" className={s.iconButton} aria-label="Mở hoặc đóng menu Quản lý hợp đồng" aria-expanded={contractMenuOpen} onClick={() => setContractMenuOpen(open => !open)}>
-                          <ChevronDown size={16} style={{ transform: contractMenuOpen ? "rotate(180deg)" : undefined }}/>
-                        </button>
-                      </div>
-                      {contractMenuOpen && <div className={s.contractSubmenu}>{links.map(link => {
-                        const current = link.href === "/workspace/signed-contracts" ? isPaperSigning(path) : path === link.href || path.startsWith(link.href + "/");
-                        return <Link key={link.href} href={link.href} aria-current={current ? "page" : undefined} className={current ? s.navActive : s.navLink}>{link.label}</Link>;
-                      })}</div>}
-                    </div>;
+                    const links = signingLinks.filter((link) =>
+                      link.permissions.some((p) => user.permissions.includes(p)),
+                    );
+                    if (links.length)
+                      return (
+                        <div key={item.href}>
+                          <div className={nav(item)}>
+                            <Link href={item.href} className={s.contractMenuLabel}>
+                              <Icon size={19} />
+                              {item.label}
+                            </Link>
+                            <button
+                              type="button"
+                              className={s.iconButton}
+                              aria-label="Mở hoặc đóng menu Quản lý hợp đồng"
+                              aria-expanded={contractMenuOpen}
+                              onClick={() => setContractMenuOpen((open) => !open)}
+                            >
+                              <ChevronDown
+                                size={16}
+                                style={{ transform: contractMenuOpen ? "rotate(180deg)" : undefined }}
+                              />
+                            </button>
+                          </div>
+                          {contractMenuOpen && (
+                            <div className={s.contractSubmenu}>
+                              {links.map((link) => {
+                                const current =
+                                  link.href === "/workspace/signed-contracts"
+                                    ? isPaperSigning(path)
+                                    : path === link.href || path.startsWith(link.href + "/");
+                                return (
+                                  <Link
+                                    key={link.href}
+                                    href={link.href}
+                                    aria-current={current ? "page" : undefined}
+                                    className={current ? s.navActive : s.navLink}
+                                  >
+                                    {link.label}
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
                   }
                   if (item.href === "/workspace/support-tickets" || item.href === CUSTOMER_TICKETS_PATH) {
-
                     const visibleSections = supportSubItems.filter(
                       (sub) => !sub.managerOnly || user.isManager || ticketDirector,
                     );
                     return (
                       <div key={item.label}>
                         <div className={nav(item)}>
-                          <Link href={item.href} className={s.contractMenuLabel} onClick={() => setSupportMenuOpen(true)}><Icon size={19}/>{item.label}</Link>
-                          <button type="button" className={s.iconButton} aria-label={`Mở hoặc đóng menu ${item.label}`} aria-expanded={supportMenuOpen} onClick={() => setSupportMenuOpen(open => !open)}>
-                            <ChevronDown size={16} style={{ transform: supportMenuOpen ? "rotate(180deg)" : undefined }}/>
+                          <Link
+                            href={item.href}
+                            className={s.contractMenuLabel}
+                            onClick={() => setSupportMenuOpen(true)}
+                          >
+                            <Icon size={19} />
+                            {item.label}
+                          </Link>
+                          <button
+                            type="button"
+                            className={s.iconButton}
+                            aria-label={`Mở hoặc đóng menu ${item.label}`}
+                            aria-expanded={supportMenuOpen}
+                            onClick={() => setSupportMenuOpen((open) => !open)}
+                          >
+                            <ChevronDown
+                              size={16}
+                              style={{ transform: supportMenuOpen ? "rotate(180deg)" : undefined }}
+                            />
                           </button>
                         </div>
 
                         {supportMenuOpen && (
                           <div className={s.contractSubmenu}>
-                            <Link href={item.href} aria-current={path === item.href ? "page" : undefined} className={path === item.href ? s.navActive : s.navLink}>
+                            <Link
+                              href={item.href}
+                              aria-current={path === item.href ? "page" : undefined}
+                              className={path === item.href ? s.navActive : s.navLink}
+                            >
                               Danh sách yêu cầu
                             </Link>
                             {visibleSections.map((sub) => {
                               const isSubActive =
-                                Boolean(currentTicketId) && (path.startsWith(CUSTOMER_TICKETS_PATH) ? "history" : activeTicketTab) === sub.key;
+                                Boolean(currentTicketId) &&
+                                (path.startsWith(CUSTOMER_TICKETS_PATH) ? "history" : activeTicketTab) === sub.key;
                               return (
-                                <button key={sub.key} type="button" onClick={() => handleSelectTicketSection(sub.key)} className={isSubActive ? s.navActive : s.navLink}>
+                                <button
+                                  key={sub.key}
+                                  type="button"
+                                  onClick={() => handleSelectTicketSection(sub.key)}
+                                  className={isSubActive ? s.navActive : s.navLink}
+                                >
                                   {sub.label}
                                 </button>
                               );
@@ -257,16 +365,38 @@ export default function InternalShell({ children }: { children: ReactNode }) {
             <div className={s.main}>
               <header className={s.header}>
                 <div className={s.menuBrand}>
-                  <button type="button" className={s.iconButton} aria-label={menuShown ? "Ẩn menu" : "Mở menu"} title={menuShown ? "Ẩn menu" : "Mở menu"} aria-expanded={menuShown} aria-controls="workspace-sidebar" onClick={toggleMenu}><Menu size={20} aria-hidden="true"/></button>
-                  {(narrow || menuHidden) && <Link href="/workspace" className={s.brand} aria-label={`${APP_NAME} – Tổng quan`} onClick={() => setMenuOpen(false)}>
-                    <span className={s.brandMark} aria-hidden="true"/>
-                    {APP_NAME}
-                  </Link>}
+                  <button
+                    type="button"
+                    className={s.iconButton}
+                    aria-label={menuShown ? "Ẩn menu" : "Mở menu"}
+                    title={menuShown ? "Ẩn menu" : "Mở menu"}
+                    aria-expanded={menuShown}
+                    aria-controls="workspace-sidebar"
+                    onClick={toggleMenu}
+                  >
+                    <Menu size={20} aria-hidden="true" />
+                  </button>
+                  {(narrow || menuHidden) && (
+                    <Link
+                      href="/workspace"
+                      className={s.brand}
+                      aria-label={`${APP_NAME} – Tổng quan`}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span className={s.brandMark} aria-hidden="true" />
+                      {APP_NAME}
+                    </Link>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
                   <ThemeToggle />
                   <AdminNotificationBell tickets={user.permissions.some((p) => p.startsWith("ticket."))} />
-                  <Link href="/workspace/profile" className={s.muted} title="Hồ sơ của tôi" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <Link
+                    href="/workspace/profile"
+                    className={s.muted}
+                    title="Hồ sơ của tôi"
+                    style={{ display: "flex", alignItems: "center", gap: 6 }}
+                  >
                     <UserRound size={16} />
                     <span className="hidden sm:inline">{user.name}</span>
                   </Link>

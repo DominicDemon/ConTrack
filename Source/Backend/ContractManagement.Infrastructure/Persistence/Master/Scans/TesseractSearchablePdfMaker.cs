@@ -24,9 +24,12 @@ public sealed class TesseractSearchablePdfMaker : IScanSearchablePdfMaker
     public async Task<byte[]> MakeAsync(IReadOnlyList<byte[]> pages, int dpi, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
-        if (pages.Count == 0) throw Client("Chưa có trang nào để tạo PDF.");
-        if (pages.Count > IScanSearchablePdfMaker.MaxPages) throw Client($"Mỗi PDF tối đa {IScanSearchablePdfMaker.MaxPages} trang.");
-        if (dpi is < 72 or > 600) throw Client("Độ phân giải trang không hợp lệ.");
+        if (pages.Count == 0)
+            throw Client("Chưa có trang nào để tạo PDF.");
+        if (pages.Count > IScanSearchablePdfMaker.MaxPages)
+            throw Client($"Mỗi PDF tối đa {IScanSearchablePdfMaker.MaxPages} trang.");
+        if (dpi is < 72 or > 600)
+            throw Client("Độ phân giải trang không hợp lệ.");
         var extensions = new string[pages.Count];
         for (var i = 0; i < pages.Count; i++)
         {
@@ -40,8 +43,10 @@ public sealed class TesseractSearchablePdfMaker : IScanSearchablePdfMaker
             };
         }
         var executable = TesseractScanOcrEngine.ResolveExecutablePath(_options.ExecutablePath)
-            ?? throw new ContractScanOcrException(ContractScanOcrErrorCodes.EngineUnavailable,
-                "Không tìm thấy Tesseract OCR trên máy chủ, chưa tạo được PDF có chữ.");
+            ?? throw new ContractScanOcrException(
+                ContractScanOcrErrorCodes.EngineUnavailable,
+                "Không tìm thấy Tesseract OCR trên máy chủ, chưa tạo được PDF có chữ."
+            );
 
         await _gate.WaitAsync(cancellationToken);
         var root = Path.Combine(Path.GetTempPath(), $"contract-scan-pdf-{Guid.NewGuid():N}");
@@ -62,7 +67,8 @@ public sealed class TesseractSearchablePdfMaker : IScanSearchablePdfMaker
             using var process = new Process { StartInfo = StartInfo(executable, listPath, outputBase, dpi) };
             try
             {
-                if (!process.Start()) throw Unavailable();
+                if (!process.Start())
+                    throw Unavailable();
             }
             catch (Exception exception) when (exception is Win32Exception or UnauthorizedAccessException or IOException)
             {
@@ -81,21 +87,27 @@ public sealed class TesseractSearchablePdfMaker : IScanSearchablePdfMaker
             {
                 TryKill(process);
                 if (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                    throw new ContractScanOcrException(ContractScanOcrErrorCodes.Timeout, "Đọc chữ trên các trang quá lâu, chưa tạo được PDF có chữ.");
+                    throw new ContractScanOcrException(
+                        ContractScanOcrErrorCodes.Timeout,
+                        "Đọc chữ trên các trang quá lâu, chưa tạo được PDF có chữ."
+                    );
                 throw;
             }
             await Task.WhenAll(output, notes).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
             var pdfPath = outputBase + ".pdf";
             if (process.ExitCode != 0 || !System.IO.File.Exists(pdfPath))
-                throw new ContractScanOcrException(ContractScanOcrErrorCodes.EngineFailed,
-                    $"Tesseract không tạo được PDF. Hãy kiểm tra dữ liệu ngôn ngữ '{_options.Languages}'.");
+                throw new ContractScanOcrException(
+                    ContractScanOcrErrorCodes.EngineFailed,
+                    $"Tesseract không tạo được PDF. Hãy kiểm tra dữ liệu ngôn ngữ '{_options.Languages}'."
+                );
             return await System.IO.File.ReadAllBytesAsync(pdfPath, CancellationToken.None);
         }
         finally
         {
             try
             {
-                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+                if (Directory.Exists(root))
+                    Directory.Delete(root, recursive: true);
             }
             catch
             {
@@ -147,7 +159,8 @@ public sealed class TesseractSearchablePdfMaker : IScanSearchablePdfMaker
     {
         try
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
         catch
         {

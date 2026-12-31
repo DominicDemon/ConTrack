@@ -14,11 +14,23 @@ public sealed class DocumentNumberCodeTests
     private static MasterDbContext Database()
     {
         var db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        DocumentCategory Type(int id, string name, string? code) => new()
-        {
-            DocumentCategoryId = id, DocumentCategoryName = name, IsActive = true, EffectiveLabel = "Ngày", ItemsLabel = "Hạng mục", NumberCode = code, CreatedDate = DateTime.UtcNow
-        };
-        db.DocumentCategories.AddRange(Type(1, "Hợp đồng", "HĐKT"), Type(2, "Phụ lục", "PLHĐ"), Type(7, "Loại mới", null), Type(QuotationDocumentService.DocumentType, "Báo giá", null));
+        DocumentCategory Type(int id, string name, string? code) =>
+            new()
+            {
+                DocumentCategoryId = id,
+                DocumentCategoryName = name,
+                IsActive = true,
+                EffectiveLabel = "Ngày",
+                ItemsLabel = "Hạng mục",
+                NumberCode = code,
+                CreatedDate = DateTime.UtcNow,
+            };
+        db.DocumentCategories.AddRange(
+            Type(1, "Hợp đồng", "HĐKT"),
+            Type(2, "Phụ lục", "PLHĐ"),
+            Type(7, "Loại mới", null),
+            Type(QuotationDocumentService.DocumentType, "Báo giá", null)
+        );
         db.SaveChanges();
         return db;
     }
@@ -49,8 +61,8 @@ public sealed class DocumentNumberCodeTests
     }
 
     [Theory]
-    [InlineData("PLHĐ")]       // another type's code
-    [InlineData("HD-KT")]      // not a letter or digit
+    [InlineData("PLHĐ")] // another type's code
+    [InlineData("HD-KT")] // not a letter or digit
     [InlineData("ABCDEFGHIJK")] // 11 characters
     [InlineData("")]
     public async Task RejectsABadCode(string code)
@@ -65,6 +77,13 @@ public sealed class DocumentNumberCodeTests
         await using var db = Database();
         var service = new DocumentCategories(db);
         Assert.Equal(403, (await Assert.ThrowsAsync<InternalAppException>(() => service.SetNumberCode(1, "HĐ", Sale, default))).Status);
-        Assert.Equal(409, (await Assert.ThrowsAsync<InternalAppException>(() => service.SetNumberCode(QuotationDocumentService.DocumentType, "BG", Director, default))).Status);
+        Assert.Equal(
+            409,
+            (
+                await Assert.ThrowsAsync<InternalAppException>(() =>
+                    service.SetNumberCode(QuotationDocumentService.DocumentType, "BG", Director, default)
+                )
+            ).Status
+        );
     }
 }

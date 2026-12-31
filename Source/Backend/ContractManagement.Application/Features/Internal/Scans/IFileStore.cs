@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>Keeps uploaded files outside the database; <c>FILE_STORAGE</c> holds only their storage key.</summary>

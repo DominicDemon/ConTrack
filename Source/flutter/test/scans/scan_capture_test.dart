@@ -135,15 +135,15 @@ void main() {
   });
 
   test('A change inside the same form should allow a new automatic shot', () {
-    final changed=page();
-    for(var y=40;y<57;y++){
-      for(var x=66;x<125;x++){
-        changed.data[y*changed.width+x]=220;
+    final changed = page();
+    for (var y = 40; y < 57; y++) {
+      for (var x = 66; x < 125; x++) {
+        changed.data[y * changed.width + x] = 220;
       }
     }
-    final frame=assessPage(changed,corners);
-    expect(similarPages(first.ink, frame.ink),isTrue);
-    expect(hold(CaptureGate()..remember(first.ink),frame),CaptureHint.ready);
+    final frame = assessPage(changed, corners);
+    expect(similarPages(first.ink, frame.ink), isTrue);
+    expect(hold(CaptureGate()..remember(first.ink), frame), CaptureHint.ready);
   });
 
   test('A turn in progress cannot accumulate stability across two pages', () {

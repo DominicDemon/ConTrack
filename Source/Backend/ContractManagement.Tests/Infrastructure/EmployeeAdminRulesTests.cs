@@ -13,13 +13,14 @@ public class EmployeeAdminRulesTests
         Assert.Equal("Nguyễn Văn A", form.Name);
         Assert.Null(form.Email);
         Assert.Equal("0912345678", form.Phone);
-        Assert.Equal(3L, form.DepartmentId); Assert.True(form.Manager);
+        Assert.Equal(3L, form.DepartmentId);
+        Assert.True(form.Manager);
     }
 
     [Theory]
-    [InlineData("NV01", "ab", "Tên", null, null)]          // username too short
-    [InlineData("NV 01", "nguyen.a", "Tên", null, null)]  // space in code
-    [InlineData("NV01", "nguyen.a", " ", null, null)]     // blank name
+    [InlineData("NV01", "ab", "Tên", null, null)] // username too short
+    [InlineData("NV 01", "nguyen.a", "Tên", null, null)] // space in code
+    [InlineData("NV01", "nguyen.a", " ", null, null)] // blank name
     [InlineData("NV01", "nguyen.a", "Tên", "not-mail", null)]
     [InlineData("NV01", "nguyen.a", "Tên", null, "123")]
     public void RejectsInvalidForm(string code, string username, string name, string? email, string? phone) =>

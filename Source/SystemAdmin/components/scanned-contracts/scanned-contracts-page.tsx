@@ -4,11 +4,30 @@ import { DeviceScanner } from "@/components/signed-scans/device-scanner";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { format } from "date-fns";
-import { Camera, Copy, Download, Eye, FileSearch, FileUp, Loader2, MoreHorizontal, Search, Tag, Trash2, Upload, X } from "lucide-react";
+import {
+  Camera,
+  Copy,
+  Download,
+  Eye,
+  FileSearch,
+  FileUp,
+  Loader2,
+  MoreHorizontal,
+  Search,
+  Tag,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { useScanAccess } from "@/components/internal/scan-access";
 import { formatDateTime, formatFileSize, formatMoney } from "@/components/signed-scans/format";
 import { imagesToPdf } from "@/lib/images-to-pdf";
-import { MAX_SCAN_BYTES, pageCountLabel, ScanPagesPicker, type ScanPages } from "@/components/signed-scans/scan-pages-picker";
+import {
+  MAX_SCAN_BYTES,
+  pageCountLabel,
+  ScanPagesPicker,
+  type ScanPages,
+} from "@/components/signed-scans/scan-pages-picker";
 import type { StatusTone } from "@/components/signed-scans/format";
 import { StatusBadge } from "@/components/signed-scans/status-badge";
 import { ScanFileButtons, useScanFile } from "./scan-file-buttons";
@@ -19,7 +38,14 @@ import { JobLabelsDialog, LabelChip, LabelFilter, ManageLabelsDialog } from "./s
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,7 +82,15 @@ export const scannedJobHref = (jobId: string) => `/workspace/scanned-contracts/j
 const formatDay = (value: string | null) => (value ? format(new Date(`${value}T00:00:00`), "dd/MM/yyyy") : "—");
 
 /** Photos of one contract taken with the camera, joined into one PDF and added to the files to upload. */
-function CameraDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; onAdd: (file: File) => void }) {
+function CameraDialog({
+  open,
+  onOpenChange,
+  onAdd,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdd: (file: File) => void;
+}) {
   const [pages, setPages] = useState<ScanPages | null>(null);
   const [building, setBuilding] = useState(false);
 
@@ -152,7 +186,7 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ScannedBatch) => void 
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <DeviceScanner disabled={uploading || files.length >= MAX_FILES} onFile={file => add([file])} />
+          <DeviceScanner disabled={uploading || files.length >= MAX_FILES} onFile={(file) => add([file])} />
           <Button type="button" variant="outline" onClick={() => inputRef.current?.click()} disabled={uploading}>
             <FileUp className="size-4" />
             Chọn tệp scan
@@ -162,7 +196,15 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ScannedBatch) => void 
             Chụp bằng camera
           </Button>
         </div>
-        <input ref={inputRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={picked} />
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={picked}
+        />
 
         {files.length > 0 && (
           <ul className="divide-y rounded-lg border">
@@ -213,7 +255,13 @@ function batchState(batch: ScannedBatch): { label: string; tone: StatusTone } {
 }
 
 /** Deletes a scan after a confirmation that names the file; the list reloads when it is gone. */
-function DeleteJobDialog({ jobId, fileName, open, onOpenChange, onDeleted }: {
+function DeleteJobDialog({
+  jobId,
+  fileName,
+  open,
+  onOpenChange,
+  onDeleted,
+}: {
   jobId: string;
   fileName: string;
   open: boolean;
@@ -240,8 +288,8 @@ function DeleteJobDialog({ jobId, fileName, open, onOpenChange, onDeleted }: {
         <DialogHeader>
           <DialogTitle>Xóa bản scan?</DialogTitle>
           <DialogDescription>
-            Tệp <strong className="[overflow-wrap:anywhere]">{fileName}</strong> và mọi từ khóa đọc được sẽ bị xóa hẳn, không khôi phục
-            được. Chỉ nên xóa bản tải nhầm, bản thử hoặc bản không đọc được.
+            Tệp <strong className="[overflow-wrap:anywhere]">{fileName}</strong> và mọi từ khóa đọc được sẽ bị xóa hẳn,
+            không khôi phục được. Chỉ nên xóa bản tải nhầm, bản thử hoặc bản không đọc được.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -270,7 +318,12 @@ interface RowLabels {
 }
 
 /** One scan: what OCR read, its size, labels, possible duplicates; "Xem" first, the rest in the "⋯" menu. */
-function JobRow({ job, canDelete, onDeleted, labels }: {
+function JobRow({
+  job,
+  canDelete,
+  onDeleted,
+  labels,
+}: {
   job: ScannedJobSummary;
   canDelete: boolean;
   onDeleted: () => void;
@@ -370,7 +423,10 @@ function JobRow({ job, canDelete, onDeleted, labels }: {
             {deletable && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(true)}>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={() => setDeleting(true)}
+                >
                   <Trash2 className="size-4" />
                   Xóa
                 </DropdownMenuItem>
@@ -392,13 +448,25 @@ function JobRow({ job, canDelete, onDeleted, labels }: {
         />
       )}
       {deletable && (
-        <DeleteJobDialog jobId={job.jobId} fileName={job.fileName} open={deleting} onOpenChange={setDeleting} onDeleted={onDeleted} />
+        <DeleteJobDialog
+          jobId={job.jobId}
+          fileName={job.fileName}
+          open={deleting}
+          onOpenChange={setDeleting}
+          onDeleted={onDeleted}
+        />
       )}
     </li>
   );
 }
 
-function BatchList({ batches, filtered, canDelete, onDeleted, labels }: {
+function BatchList({
+  batches,
+  filtered,
+  canDelete,
+  onDeleted,
+  labels,
+}: {
   batches: ScannedBatch[];
   filtered: boolean;
   canDelete: boolean;
@@ -417,7 +485,10 @@ function BatchList({ batches, filtered, canDelete, onDeleted, labels }: {
     <div className="space-y-4">
       {batches.map((batch) => {
         const state = batchState(batch);
-        const shown = batch.jobs.length < batch.totalFiles ? `${batch.jobs.length}/${batch.totalFiles} tệp khớp` : `${batch.totalFiles} tệp`;
+        const shown =
+          batch.jobs.length < batch.totalFiles
+            ? `${batch.jobs.length}/${batch.totalFiles} tệp khớp`
+            : `${batch.totalFiles} tệp`;
         return (
           <div key={batch.batchId} className="rounded-lg border">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 text-sm">
@@ -450,7 +521,14 @@ const FILTERS: { value: ScannedBatchFilter; label: string; count: (summary: Scan
 ];
 
 /** The counts double as filters: a click shows only those scans. */
-function BatchFilters({ summary, filter, onFilter, query, onQuery, labelFilter }: {
+function BatchFilters({
+  summary,
+  filter,
+  onFilter,
+  query,
+  onQuery,
+  labelFilter,
+}: {
   summary: ScannedBatchSummary | null;
   filter: ScannedBatchFilter;
   onFilter: (filter: ScannedBatchFilter) => void;
@@ -471,7 +549,9 @@ function BatchFilters({ summary, filter, onFilter, query, onQuery, labelFilter }
             onClick={() => onFilter(item.value)}
           >
             {item.label}
-            {summary && <span className="ml-1 rounded-full bg-muted/30 px-1.5 text-xs tabular-nums">{item.count(summary)}</span>}
+            {summary && (
+              <span className="ml-1 rounded-full bg-muted/30 px-1.5 text-xs tabular-nums">{item.count(summary)}</span>
+            )}
           </Button>
         ))}
         {labelFilter}
@@ -483,7 +563,10 @@ function BatchFilters({ summary, filter, onFilter, query, onQuery, labelFilter }
         )}
       </div>
       <div className="relative w-full lg:w-72">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Search
+          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
         <Input
           value={query}
           onChange={(event) => onQuery(event.target.value)}
@@ -509,7 +592,15 @@ function ContractFileButtons({ contract }: { contract: ScannedContract }) {
 
 type ContractColumn = "code" | "name" | "signed" | "value" | "created";
 
-function ContractTable({ contracts, sort, onSort }: { contracts: ScannedContract[]; sort: SortState<ContractColumn>; onSort: (key: ContractColumn, firstDir?: "asc" | "desc") => void }) {
+function ContractTable({
+  contracts,
+  sort,
+  onSort,
+}: {
+  contracts: ScannedContract[];
+  sort: SortState<ContractColumn>;
+  onSort: (key: ContractColumn, firstDir?: "asc" | "desc") => void;
+}) {
   if (contracts.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Chưa có hợp đồng scan nào.</p>;
   }
@@ -519,11 +610,37 @@ function ContractTable({ contracts, sort, onSort }: { contracts: ScannedContract
         <Table>
           <TableHeader>
             <TableRow>
-              <SortHeader label="Số hợp đồng" column="code" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
-              <SortHeader label="Tên hợp đồng" column="name" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"/>
+              <SortHeader
+                label="Số hợp đồng"
+                column="code"
+                sort={sort}
+                onSort={onSort}
+                className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+              />
+              <SortHeader
+                label="Tên hợp đồng"
+                column="name"
+                sort={sort}
+                onSort={onSort}
+                className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+              />
               <TableHead>Khách hàng</TableHead>
-              <SortHeader label="Ngày ký" column="signed" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap" firstDir="desc"/>
-              <SortHeader label="Giá trị" column="value" sort={sort} onSort={onSort} className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right" firstDir="desc"/>
+              <SortHeader
+                label="Ngày ký"
+                column="signed"
+                sort={sort}
+                onSort={onSort}
+                className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap"
+                firstDir="desc"
+              />
+              <SortHeader
+                label="Giá trị"
+                column="value"
+                sort={sort}
+                onSort={onSort}
+                className="bg-secondary px-3 py-3.5 text-left align-middle text-[13px] font-semibold text-muted-foreground whitespace-nowrap text-right"
+                firstDir="desc"
+              />
               <TableHead className="pr-4 text-right">Thao tác</TableHead>
             </TableRow>
           </TableHeader>
@@ -590,14 +707,23 @@ export function ScannedContractsPage() {
   const [contractPage, setContractPage] = useState(1);
   const [contractSearch, setContractSearch] = useState("");
   const [contractSort, setContractSort] = useState<SortState<ContractColumn>>({ key: "created", dir: "desc" });
-  const sortContracts = (key: ContractColumn, firstDir: "asc" | "desc" = "asc") => { setContractPage(1); setContractSort(old => old.key === key ? { key, dir: old.dir === "asc" ? "desc" : "asc" } : { key, dir: firstDir }); };
+  const sortContracts = (key: ContractColumn, firstDir: "asc" | "desc" = "asc") => {
+    setContractPage(1);
+    setContractSort((old) =>
+      old.key === key ? { key, dir: old.dir === "asc" ? "desc" : "asc" } : { key, dir: firstDir },
+    );
+  };
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [nextBatches, nextContracts] = await Promise.all([
         scannedContractsApi.listBatches(batchPage, BATCHES_PER_PAGE, filter, search, labelId),
-        scannedContractsApi.listContracts(contractPage, CONTRACTS_PER_PAGE, { search: contractSearch.trim() || undefined, sort: contractSort.key, desc: contractSort.dir === "desc" }),
+        scannedContractsApi.listContracts(contractPage, CONTRACTS_PER_PAGE, {
+          search: contractSearch.trim() || undefined,
+          sort: contractSort.key,
+          desc: contractSort.dir === "desc",
+        }),
       ]);
       // A page that emptied (e.g. the last row moved on) falls back to the last page that has rows.
       const lastBatchPage = Math.max(1, Math.ceil(nextBatches.total / BATCHES_PER_PAGE));
@@ -648,7 +774,9 @@ export function ScannedContractsPage() {
 
   // While OCR is reading a file, ask again every few seconds.
   // Only the shown page is asked again: older pages hold finished batches.
-  const reading = batches?.items.some((batch) => batch.jobs.some((job) => job.jobStatus === "QUEUED" || job.jobStatus === "PROCESSING"));
+  const reading = batches?.items.some((batch) =>
+    batch.jobs.some((job) => job.jobStatus === "QUEUED" || job.jobStatus === "PROCESSING"),
+  );
   useEffect(() => {
     if (!reading) return;
     const timer = window.setInterval(() => void load(), POLL_MS);
@@ -657,7 +785,12 @@ export function ScannedContractsPage() {
 
   return (
     <>
-      <div className={s.titleRow}><div><span className={s.eyebrow}>Hồ sơ giấy</span><h1>Hợp đồng giấy scan</h1></div></div>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>Hồ sơ giấy</span>
+          <h1>Hợp đồng giấy scan</h1>
+        </div>
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -731,7 +864,13 @@ export function ScannedContractsPage() {
                   onLabelsChanged: () => void loadLabels(),
                 }}
               />
-              <ListPager page={batchPage} pageSize={BATCHES_PER_PAGE} total={batches.total} onPage={setBatchPage} label="lượt scan" />
+              <ListPager
+                page={batchPage}
+                pageSize={BATCHES_PER_PAGE}
+                total={batches.total}
+                onPage={setBatchPage}
+                label="lượt scan"
+              />
             </>
           ) : (
             <Skeleton className="h-24 w-full" />
@@ -746,12 +885,32 @@ export function ScannedContractsPage() {
         <CardContent>
           {contracts ? (
             <>
-              <div className="mb-4 max-w-md"><Input type="search" aria-label="Tìm hợp đồng scan" placeholder="Tìm số hoặc tên hợp đồng…" value={contractSearch}
-                onChange={(event) => { setContractSearch(event.target.value); setContractPage(1); }} /></div>
-              {contracts.items.length === 0 && contractSearch
-                ? <p className="py-12 text-center text-sm text-muted-foreground">Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa.</p>
-                : <ContractTable contracts={contracts.items} sort={contractSort} onSort={sortContracts} />}
-              <ListPager page={contractPage} pageSize={CONTRACTS_PER_PAGE} total={contracts.total} onPage={setContractPage} label="hợp đồng" />
+              <div className="mb-4 max-w-md">
+                <Input
+                  type="search"
+                  aria-label="Tìm hợp đồng scan"
+                  placeholder="Tìm số hoặc tên hợp đồng…"
+                  value={contractSearch}
+                  onChange={(event) => {
+                    setContractSearch(event.target.value);
+                    setContractPage(1);
+                  }}
+                />
+              </div>
+              {contracts.items.length === 0 && contractSearch ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">
+                  Không tìm thấy hợp đồng phù hợp. Thử đổi từ khóa.
+                </p>
+              ) : (
+                <ContractTable contracts={contracts.items} sort={contractSort} onSort={sortContracts} />
+              )}
+              <ListPager
+                page={contractPage}
+                pageSize={CONTRACTS_PER_PAGE}
+                total={contracts.total}
+                onPage={setContractPage}
+                label="hợp đồng"
+              />
             </>
           ) : (
             <Skeleton className="h-24 w-full" />

@@ -6,7 +6,12 @@ import 'package:dtc_digitizingcontract/services/scans/searchable_pdf.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-img.Image sheet({int light = 210, bool blank = false, bool edge = false, bool changed = false}) {
+img.Image sheet({
+  int light = 210,
+  bool blank = false,
+  bool edge = false,
+  bool changed = false,
+}) {
   final image = img.Image(width: 320, height: 400);
   for (final p in image) {
     final text =
@@ -34,7 +39,9 @@ void main() {
   });
   test('Reject an oversized scan before encoding or sending it', () async {
     await expectLater(
-      SearchablePdf.build(ScanDocument(List.filled(61, Uint8List(0)), useServerOcr: true)),
+      SearchablePdf.build(
+        ScanDocument(List.filled(61, Uint8List(0)), useServerOcr: true),
+      ),
       throwsFormatException,
     );
   });
@@ -45,18 +52,33 @@ void main() {
   test('Distinguish darkness, blank paper, blur and a tight crop', () {
     expect(inspectPage(sheet(light: 65)).warning, PageWarning.dark);
     expect(inspectPage(sheet(blank: true)).warning, PageWarning.blank);
-    expect(inspectPage(img.gaussianBlur(sheet(), radius: 5)).warning, PageWarning.blur);
+    expect(
+      inspectPage(img.gaussianBlur(sheet(), radius: 5)).warning,
+      PageWarning.blur,
+    );
     expect(inspectPage(sheet(edge: true)).warning, PageWarning.edge);
   });
   test('Flag a localized white reflection on dim paper', () {
     final glare = sheet();
-    img.fillRect(glare, x1: 127, y1: 159, x2: 161, y2: 201, color: img.ColorRgb8(255, 255, 255));
+    img.fillRect(
+      glare,
+      x1: 127,
+      y1: 159,
+      x2: 161,
+      y2: 201,
+      color: img.ColorRgb8(255, 255, 255),
+    );
     expect(inspectPage(glare).warning, PageWarning.glare);
   });
   test('Distinguish repeated shots and a changed field of a form', () {
     final first = inspectPage(sheet());
     expect(first.resembles(inspectPage(sheet(light: 190))), isTrue);
     expect(first.resembles(inspectPage(sheet(changed: true))), isFalse);
-    expect(inspectPage(sheet(blank: true)).resembles(inspectPage(sheet(blank: true))), isFalse);
+    expect(
+      inspectPage(
+        sheet(blank: true),
+      ).resembles(inspectPage(sheet(blank: true))),
+      isFalse,
+    );
   });
 }

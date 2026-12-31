@@ -5,7 +5,12 @@ import s from "@/components/internal/workspace.module.css";
 export default function SignedContractsPage() {
   return (
     <>
-      <div className={s.titleRow}><div><span className={s.eyebrow}>Quản lý hợp đồng</span><h1>Bản ký giấy</h1></div></div>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>Quản lý hợp đồng</span>
+          <h1>Bản ký giấy</h1>
+        </div>
+      </div>
       <ContractList />
     </>
   );

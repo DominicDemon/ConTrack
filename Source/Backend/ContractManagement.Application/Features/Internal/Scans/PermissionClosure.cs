@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>

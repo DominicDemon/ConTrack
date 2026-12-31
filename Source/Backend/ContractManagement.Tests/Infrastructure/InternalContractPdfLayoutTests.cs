@@ -14,7 +14,8 @@ public sealed class InternalContractPdfLayoutTests
     [InlineData(true, "TimesNewRoman")]
     public void SigningPdfUsesReadableSectionsAndKeepsSignatureBoxesOnTheFinalPage(bool useTimesNewRoman, string expectedFont)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+            return;
         var rendered = InternalSigningService.RenderContractPdf(
             new ContractDocument
             {
@@ -22,18 +23,14 @@ public sealed class InternalContractPdfLayoutTests
                 ContractDocumentCode = "HD-2026-0042",
                 ContractDocumentName = "Hợp đồng cung cấp phần mềm",
                 CustomerId = 8,
-                EmployeeId = 3
+                EmployeeId = 3,
             },
-            new ContractVersion
-            {
-                ContractVersionVersionNo = 2,
-                ContractVersionCurrencycode = "VND"
-            },
+            new ContractVersion { ContractVersionVersionNo = 2, ContractVersionCurrencycode = "VND" },
             new Customer
             {
                 CustomerDisplayName = "Công ty khách hàng",
                 CustomerPersonalPhone = "0901234567",
-                CustomerEmail = "buyer@example.com"
+                CustomerEmail = "buyer@example.com",
             },
             new DraftContent
             {
@@ -51,15 +48,23 @@ public sealed class InternalContractPdfLayoutTests
                     ["PROVIDER_REPRESENTATIVE_NAME"] = "Trần Thị B",
                     ["PROVIDER_REPRESENTATIVE_TITLE"] = "Giám đốc",
                     ["PROVIDER_ADDRESS"] = "Quận 3, Thành phố Hồ Chí Minh",
-                    ["PROVIDER_TAX_CODE"] = "0312345678"
+                    ["PROVIDER_TAX_CODE"] = "0312345678",
                 },
                 Items = [new DraftItem(null, "Gói phần mềm quản lý hợp đồng", 2, 1_250_000, 0, 0)],
-                Terms = [new DraftTerm("PAYMENT", "Thanh toán", string.Join(' ', Enumerable.Repeat("Khách hàng thanh toán theo tiến độ đã thống nhất trong hợp đồng.", 150)))],
+                Terms =
+                [
+                    new DraftTerm(
+                        "PAYMENT",
+                        "Thanh toán",
+                        string.Join(' ', Enumerable.Repeat("Khách hàng thanh toán theo tiến độ đã thống nhất trong hợp đồng.", 150))
+                    ),
+                ],
                 VatPercent = 10,
                 EffectiveDate = new DateOnly(2026, 11, 11),
                 ExpireDate = new DateOnly(2027, 11, 11),
-                Totals = new DraftTotals(2_500_000, 0, 250_000, 2_750_000)
-            });
+                Totals = new DraftTotals(2_500_000, 0, 250_000, 2_750_000),
+            }
+        );
 
         using var pdf = PdfDocument.Open(rendered.Content);
         var text = string.Join('\n', pdf.GetPages().Select(page => page.Text));
@@ -69,9 +74,10 @@ public sealed class InternalContractPdfLayoutTests
         Assert.Equal(pdf.NumberOfPages, rendered.SignaturePage);
         Assert.Contains("HD-2026-0042", text);
         Assert.Contains("Công ty khách hàng", text);
-        Assert.Contains("Gói phần mềm", text);   // the narrow name column wraps the rest onto the next line
-        Assert.All(pdf.GetPages().SelectMany(page => page.Letters).Where(letter => letter.Value.Any(char.IsLetter)),
-            letter => Assert.Contains(expectedFont, letter.FontName?.Replace(" ", "") ?? "", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("Gói phần mềm", text); // the narrow name column wraps the rest onto the next line
+        Assert.All(pdf.GetPages().SelectMany(page => page.Letters).Where(letter => letter.Value.Any(char.IsLetter)), letter =>
+            Assert.Contains(expectedFont, letter.FontName?.Replace(" ", "") ?? "", StringComparison.OrdinalIgnoreCase)
+        );
         Assert.InRange(rendered.CustomerSignatureX + rendered.SignatureWidth, 0, 595 - 44);
         Assert.InRange(rendered.CompanySignatureX + rendered.SignatureWidth, 0, 595 - 44);
 
@@ -79,11 +85,15 @@ public sealed class InternalContractPdfLayoutTests
         var signaturePage = pdf.GetPage(rendered.SignaturePage);
         foreach (var x in new[] { rendered.CustomerSignatureX, rendered.CompanySignatureX })
         {
-            double top = signaturePage.Height - rendered.SignatureY, bottom = top - rendered.SignatureHeight;
-            Assert.DoesNotContain(signaturePage.Letters, letter => letter.Value.Any(char.IsLetter)
-                && letter.GlyphRectangle.Left < x + rendered.SignatureWidth && letter.GlyphRectangle.Right > x
-                && letter.GlyphRectangle.Bottom < top && letter.GlyphRectangle.Top > bottom);
+            double top = signaturePage.Height - rendered.SignatureY,
+                bottom = top - rendered.SignatureHeight;
+            Assert.DoesNotContain(signaturePage.Letters, letter =>
+                letter.Value.Any(char.IsLetter)
+                && letter.GlyphRectangle.Left < x + rendered.SignatureWidth
+                && letter.GlyphRectangle.Right > x
+                && letter.GlyphRectangle.Bottom < top
+                && letter.GlyphRectangle.Top > bottom
+            );
         }
     }
-
 }

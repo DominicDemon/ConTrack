@@ -13,6 +13,7 @@ public class ContractFileCipherTests
     {
         public byte[] PublicKey => rsa.ExportSubjectPublicKeyInfo();
         public string KeyId => "test";
+
         public RSA? CreatePrivateKey() => null;
     }
 
@@ -20,6 +21,7 @@ public class ContractFileCipherTests
     {
         public byte[] PublicKey => throw new InvalidOperationException("Máy chủ chưa cấu hình khóa dự phòng.");
         public string KeyId => "";
+
         public RSA? CreatePrivateKey() => null;
     }
 
@@ -108,11 +110,11 @@ public class ContractFileCipherTests
         }
         finally
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, true);
         }
     }
 
     [Fact]
-    public void AKeyThatIsNot32BytesIsRefused() =>
-        Assert.Throws<ArgumentException>(() => new ContractFileCipher(new byte[16]));
+    public void AKeyThatIsNot32BytesIsRefused() => Assert.Throws<ArgumentException>(() => new ContractFileCipher(new byte[16]));
 }

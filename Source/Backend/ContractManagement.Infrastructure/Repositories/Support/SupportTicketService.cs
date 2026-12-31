@@ -1,6 +1,6 @@
-using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -21,7 +21,7 @@ public sealed partial class SupportTicketService : ISupportTicketService
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
     };
 
     private static SupportTicketStoreState? _cachedState;
@@ -39,7 +39,8 @@ public sealed partial class SupportTicketService : ISupportTicketService
         IEmailTransport emailTransport,
         IOptions<PrivateFileStorageOptions> storageOptions,
         IConfiguration configuration,
-        ILogger<SupportTicketService> logger)
+        ILogger<SupportTicketService> logger
+    )
     {
         _scopeFactory = scopeFactory;
         _emailTransport = emailTransport;

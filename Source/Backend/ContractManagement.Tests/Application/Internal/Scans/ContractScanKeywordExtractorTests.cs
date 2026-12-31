@@ -1,5 +1,6 @@
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Tests.Application.Internal.Scans;
 
 public sealed class ContractScanKeywordExtractorTests
@@ -8,13 +9,15 @@ public sealed class ContractScanKeywordExtractorTests
     [Fact]
     public void ReadsSplitCompanyAndLabelledNumbers()
     {
-        var items = ContractScanKeywordExtractor.Extract("""
+        var items = ContractScanKeywordExtractor.Extract(
+            """
             Số HĐ: DTC-20261202-13
             Bên A:
             Công ty TNHH Minh Anh | MST: 031 234 5678 - 001
             Di động: (+84) (0) 912 345 678
             Email: sales @ example. vn
-            """);
+            """
+        );
         Assert.Equal(["DTC-20261202-13"], Values(items, ScanKeywordType.ContractCode));
         Assert.Equal(["Công ty TNHH Minh Anh"], Values(items, ScanKeywordType.CustomerName));
         Assert.Equal(["0312345678001"], Values(items, ScanKeywordType.TaxCode));
@@ -146,8 +149,7 @@ public sealed class ContractScanKeywordExtractorTests
     [Fact]
     public void ContractCode_StillFoundNextToABankAccountLine()
     {
-        var keywords = ContractScanKeywordExtractor.Extract(
-            "Số: HD-20261026-000001\nTài khoản số : 9876543210\nTại ngân hàng: ABC");
+        var keywords = ContractScanKeywordExtractor.Extract("Số: HD-20261026-000001\nTài khoản số : 9876543210\nTại ngân hàng: ABC");
 
         Assert.Equal(["HD-20261026-000001"], Values(keywords, ScanKeywordType.ContractCode));
     }
@@ -246,9 +248,7 @@ public sealed class ContractScanKeywordExtractorTests
 
         var keywords = ContractScanKeywordExtractor.Extract(text);
 
-        Assert.Equal(
-            ContractScanKeywordExtractor.MaximumPerType,
-            Values(keywords, ScanKeywordType.ContractCode).Length);
+        Assert.Equal(ContractScanKeywordExtractor.MaximumPerType, Values(keywords, ScanKeywordType.ContractCode).Length);
     }
 
     [Theory]

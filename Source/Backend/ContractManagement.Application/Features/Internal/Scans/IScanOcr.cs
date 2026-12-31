@@ -1,13 +1,11 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 /// <summary>Reads the text of one scanned page image (PNG or JPEG).</summary>
 public interface IScanOcrEngine
 {
-    Task<string> RecognizeAsync(
-        byte[] image,
-        int? dpi,
-        CancellationToken cancellationToken = default);
+    Task<string> RecognizeAsync(byte[] image, int? dpi, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Turns the pages of a scanned PDF into images the OCR engine can read.</summary>
@@ -24,7 +22,5 @@ public interface IScanPageRasterizer
 /// </summary>
 public interface IScanKeywordReader
 {
-    Task<ScanKeywordResult> ReadAsync(
-        byte[] file,
-        CancellationToken cancellationToken = default);
+    Task<ScanKeywordResult> ReadAsync(byte[] file, CancellationToken cancellationToken = default);
 }

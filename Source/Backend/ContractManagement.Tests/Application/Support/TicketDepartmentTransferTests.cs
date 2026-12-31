@@ -15,7 +15,11 @@ namespace ContractManagement.Tests.Application.Support;
 /// <summary>A customer sends a technical problem to Hành chính: its head passes the ticket to Kỹ thuật.</summary>
 public sealed class TicketDepartmentTransferTests : IDisposable
 {
-    private const int TechHead = 21, TechStaff = 22, AdminHead = 51, AdminStaff = 52, Customer = 900;
+    private const int TechHead = 21,
+        TechStaff = 22,
+        AdminHead = 51,
+        AdminStaff = 52,
+        Customer = 900;
     private const string Reason = "Lỗi xuất file thuộc phần kỹ thuật.";
     private static int _nextTicket = 910_000;
 
@@ -28,27 +32,81 @@ public sealed class TicketDepartmentTransferTests : IDisposable
     public TicketDepartmentTransferTests()
     {
         var name = Guid.NewGuid().ToString();
-        _services = new ServiceCollection().AddDbContext<MasterDbContext>(o => o.UseInMemoryDatabase(name).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))).BuildServiceProvider();
+        _services = new ServiceCollection()
+            .AddDbContext<MasterDbContext>(o =>
+                o.UseInMemoryDatabase(name).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            )
+            .BuildServiceProvider();
         using var db = Db();
         db.Departments.AddRange(Department(2, "Phòng Kỹ thuật", TechHead), Department(5, "Phòng Hành chính", AdminHead));
-        foreach (var (id, department, display) in new[] { (TechHead, 2, "Trưởng Kỹ Thuật"), (TechStaff, 2, "Nhân viên Kỹ thuật"), (AdminHead, 5, "Trưởng Hành Chính"), (AdminStaff, 5, "Nhân viên Hành chính") })
+        foreach (
+            var (id, department, display) in new[]
+            {
+                (TechHead, 2, "Trưởng Kỹ Thuật"),
+                (TechStaff, 2, "Nhân viên Kỹ thuật"),
+                (AdminHead, 5, "Trưởng Hành Chính"),
+                (AdminStaff, 5, "Nhân viên Hành chính"),
+            }
+        )
         {
-            db.Employees.Add(new Employee { EmployeeId = id, EmployeeCode = $"NV{id}", EmployeeUsername = $"nv{id}", EmployeeDisplayName = display,
-                EmployeeEmail = $"nv{id}@example.com", EmployeePasswordHash = "x", EmployeeStatus = "ACTIVE" });
+            db.Employees.Add(
+                new Employee
+                {
+                    EmployeeId = id,
+                    EmployeeCode = $"NV{id}",
+                    EmployeeUsername = $"nv{id}",
+                    EmployeeDisplayName = display,
+                    EmployeeEmail = $"nv{id}@example.com",
+                    EmployeePasswordHash = "x",
+                    EmployeeStatus = "ACTIVE",
+                }
+            );
             db.EmployeeDepartments.Add(new EmployeeDepartment { EmployeeId = id, DepartmentId = department });
         }
-        db.TicketSupports.Add(new TicketSupport { TicketSupportId = _ticketId, CustomerId = Customer, DepartmentId = 5, TicketCode = $"TK-{_ticketId}",
-            TicketTitle = "Không xuất được file", TicketDescription = "Bấm xuất file báo lỗi.", TicketPriority = "High", TicketStatus = "In_Progress",
-            TicketResolution = "Báo cáo cũ", CreatedAt = DateTime.UtcNow });
+        db.TicketSupports.Add(
+            new TicketSupport
+            {
+                TicketSupportId = _ticketId,
+                CustomerId = Customer,
+                DepartmentId = 5,
+                TicketCode = $"TK-{_ticketId}",
+                TicketTitle = "Không xuất được file",
+                TicketDescription = "Bấm xuất file báo lỗi.",
+                TicketPriority = "High",
+                TicketStatus = "In_Progress",
+                TicketResolution = "Báo cáo cũ",
+                CreatedAt = DateTime.UtcNow,
+            }
+        );
         db.TicketSupportEmployees.AddRange(
-            new TicketSupportEmployee { TicketSupportId = _ticketId, EmployeeId = AdminHead, TicketSupportEmployeeAssignmentRole = "DEPARTMENT_HEAD", TicketSupportEmployeeAssignedAt = DateTime.UtcNow },
-            new TicketSupportEmployee { TicketSupportId = _ticketId, EmployeeId = AdminStaff, TicketSupportEmployeeAssignmentRole = "ASSIGNEE", TicketSupportEmployeeAssignedAt = DateTime.UtcNow });
+            new TicketSupportEmployee
+            {
+                TicketSupportId = _ticketId,
+                EmployeeId = AdminHead,
+                TicketSupportEmployeeAssignmentRole = "DEPARTMENT_HEAD",
+                TicketSupportEmployeeAssignedAt = DateTime.UtcNow,
+            },
+            new TicketSupportEmployee
+            {
+                TicketSupportId = _ticketId,
+                EmployeeId = AdminStaff,
+                TicketSupportEmployeeAssignmentRole = "ASSIGNEE",
+                TicketSupportEmployeeAssignedAt = DateTime.UtcNow,
+            }
+        );
         db.SaveChanges();
 
-        _service = new SupportTicketService(_services.GetRequiredService<IServiceScopeFactory>(), _outbox,
+        _service = new SupportTicketService(
+            _services.GetRequiredService<IServiceScopeFactory>(),
+            _outbox,
             Options.Create(new PrivateFileStorageOptions { RootPath = _folder }),
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SupportTicket:CustomerNotificationEmail"] = "khach@example.com" }).Build(),
-            NullLogger<SupportTicketService>.Instance);
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["SupportTicket:CustomerNotificationEmail"] = "khach@example.com" }
+                )
+                .Build(),
+            NullLogger<SupportTicketService>.Instance
+        );
     }
 
     [Fact]
@@ -69,20 +127,31 @@ public sealed class TicketDepartmentTransferTests : IDisposable
 
         // The new head has it; the old department does not any more.
         var received = await _service.GetByIdAsync(_ticketId, TechHead);
-        Assert.Equal(("Open", "Trưởng Kỹ Thuật", null), (received!.TicketStatus, received.DepartmentHeadName, received.AssignedEmployeeName));
+        Assert.Equal(
+            ("Open", "Trưởng Kỹ Thuật", null),
+            (received!.TicketStatus, received.DepartmentHeadName, received.AssignedEmployeeName)
+        );
         Assert.Null(await _service.GetByIdAsync(_ticketId, AdminHead));
         Assert.Null(await _service.GetByIdAsync(_ticketId, AdminStaff));
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.AssignToStaffAsync(_ticketId, AdminHead, "Trưởng Hành Chính", new() { StaffEmployeeId = AdminStaff }));
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.HeadResolveAsync(_ticketId, AdminHead, "Trưởng Hành Chính", new() { Resolution = "Xong" }));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.AssignToStaffAsync(_ticketId, AdminHead, "Trưởng Hành Chính", new() { StaffEmployeeId = AdminStaff })
+        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.HeadResolveAsync(_ticketId, AdminHead, "Trưởng Hành Chính", new() { Resolution = "Xong" })
+        );
 
         var toHead = Assert.Single((await _service.GetAdminNotificationsAsync(TechHead, "all", 100)).Items, n => n.SubjectId == _ticketId);
         Assert.Equal("transferred-ticket", toHead.ActionKey);
         Assert.Contains(Reason, toHead.Body);
-        var toCustomer = Assert.Single((await _service.GetCustomerNotificationsAsync(Customer, "all", 100)).Items, n => n.SubjectId == _ticketId);
+        var toCustomer = Assert.Single((await _service.GetCustomerNotificationsAsync(Customer, "all", 100)).Items, n =>
+            n.SubjectId == _ticketId
+        );
         Assert.Contains("Phòng Kỹ thuật", toCustomer.Title);
         Assert.Contains("Phòng Hành chính", toCustomer.Body);
         Assert.Contains("Trưởng Kỹ Thuật", toCustomer.Body);
-        var toOldStaff = Assert.Single((await _service.GetAdminNotificationsAsync(AdminStaff, "all", 100)).Items, n => n.SubjectId == _ticketId);
+        var toOldStaff = Assert.Single((await _service.GetAdminNotificationsAsync(AdminStaff, "all", 100)).Items, n =>
+            n.SubjectId == _ticketId
+        );
         Assert.Equal("ticket-moved-away", toOldStaff.ActionKey);
 
         Assert.Contains(_outbox.Sent, m => m.Recipient == $"nv{TechHead}@example.com" && m.TextBody.Contains(Reason));
@@ -111,7 +180,11 @@ public sealed class TicketDepartmentTransferTests : IDisposable
     [Fact]
     public async Task Transfer_IsRefused_WhenTheTicketIsClosed_OrTheDepartmentHasNoHead()
     {
-        using (var db = Db()) { db.Departments.Single(d => d.DepartmentId == 2).DepartmentManagerEmployeeId = null; db.SaveChanges(); }
+        using (var db = Db())
+        {
+            db.Departments.Single(d => d.DepartmentId == 2).DepartmentManagerEmployeeId = null;
+            db.SaveChanges();
+        }
         Assert.Contains("chưa có Trưởng phòng", (await Assert.ThrowsAsync<ArgumentException>(() => Transfer(AdminHead, 2))).Message);
 
         using (var db = Db())
@@ -128,18 +201,32 @@ public sealed class TicketDepartmentTransferTests : IDisposable
 
     private MasterDbContext Db() => _services.CreateScope().ServiceProvider.GetRequiredService<MasterDbContext>();
 
-    private static Department Department(long id, string name, long head) => new()
-        { DepartmentId = id, DepartmentCode = $"PB{id}", DepartmentName = name, DepartmentStatus = "ACTIVE", DepartmentManagerEmployeeId = head };
+    private static Department Department(long id, string name, long head) =>
+        new()
+        {
+            DepartmentId = id,
+            DepartmentCode = $"PB{id}",
+            DepartmentName = name,
+            DepartmentStatus = "ACTIVE",
+            DepartmentManagerEmployeeId = head,
+        };
 
     public void Dispose()
     {
         _services.Dispose();
-        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+        if (Directory.Exists(_folder))
+            Directory.Delete(_folder, true);
     }
 
     private sealed class Outbox : IEmailTransport
     {
         public List<EmailMessage> Sent { get; } = [];
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken) { lock (Sent) Sent.Add(message); return Task.CompletedTask; }
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        {
+            lock (Sent)
+                Sent.Add(message);
+            return Task.CompletedTask;
+        }
     }
 }

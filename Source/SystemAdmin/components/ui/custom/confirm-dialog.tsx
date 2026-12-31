@@ -44,9 +44,7 @@ export function ConfirmDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle
-            className={cn("flex items-center gap-2", titleClassName)}
-          >
+          <DialogTitle className={cn("flex items-center gap-2", titleClassName)}>
             {icon}
             {title}
           </DialogTitle>

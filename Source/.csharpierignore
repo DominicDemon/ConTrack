@@ -1,0 +1,11 @@
+graphify-out/
+Artifacts/
+SystemAdmin/node_modules/
+Frontend/node_modules/
+flutter/
+**/*.csproj
+**/*.props
+**/*.targets
+**/*.slnx
+**/*.xml
+**/*.config

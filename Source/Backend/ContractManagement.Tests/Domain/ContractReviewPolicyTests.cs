@@ -1,6 +1,6 @@
 using ContractManagement.Domain.Internal;
-using S = ContractManagement.Domain.Internal.ContractReviewStatus;
 using D = ContractManagement.Domain.Internal.ContractDocumentStatus;
+using S = ContractManagement.Domain.Internal.ContractReviewStatus;
 
 namespace ContractManagement.Tests.Domain;
 
@@ -10,7 +10,16 @@ public class ContractReviewPolicyTests
     public void RecheckReportsOldDraftInsteadOfThrowing()
     {
         var template = new TemplateDefinition(1, "T", "r", false, [], [new("A", "Tiêu đề", "{{UNKNOWN}}")], true);
-        var content = new DraftContent { TemplateId = 1, CustomerId = 1, PartyType = "PERSON", Name = "x", Terms = template.Terms.ToList(), Items = [new(null, "Dịch vụ", 1, 1000, 0, 0)], TemplateSnapshot = template };
+        var content = new DraftContent
+        {
+            TemplateId = 1,
+            CustomerId = 1,
+            PartyType = "PERSON",
+            Name = "x",
+            Terms = template.Terms.ToList(),
+            Items = [new(null, "Dịch vụ", 1, 1000, 0, 0)],
+            TemplateSnapshot = template,
+        };
         Assert.Throws<DraftValidationException>(() => DraftValidation.Prepare(content, template));
         DraftValidation.Recheck(content);
         Assert.Contains(content.MissingFields, m => m.Contains("{{UNKNOWN}}"));
@@ -18,12 +27,12 @@ public class ContractReviewPolicyTests
 
     [Theory]
     [InlineData(D.Draft, null, false, 0, true)]
-    [InlineData(D.Negotiating, S.ChangesRequested, false, 0, true)]   // new version created after changes requested
-    [InlineData(D.Negotiating, S.Rejected, false, 0, true)]           // NEGOTIATE then new version
-    [InlineData(D.Negotiating, S.Sent, false, 0, false)]              // still open
+    [InlineData(D.Negotiating, S.ChangesRequested, false, 0, true)] // new version created after changes requested
+    [InlineData(D.Negotiating, S.Rejected, false, 0, true)] // NEGOTIATE then new version
+    [InlineData(D.Negotiating, S.Sent, false, 0, false)] // still open
     [InlineData(D.Negotiating, S.Viewed, false, 0, false)]
-    [InlineData(D.Negotiating, S.ChangesRequested, true, 0, false)]   // version still locked
-    [InlineData(D.Draft, null, false, 2, false)]                      // missing fields
+    [InlineData(D.Negotiating, S.ChangesRequested, true, 0, false)] // version still locked
+    [InlineData(D.Draft, null, false, 2, false)] // missing fields
     [InlineData(D.PendingApproval, S.Approved, false, 0, false)]
     [InlineData(D.Cancelled, S.Rejected, false, 0, false)]
     [InlineData(D.Rejected, S.Rejected, false, 0, false)]
@@ -58,7 +67,7 @@ public class ContractReviewPolicyTests
     [InlineData(D.Negotiating, S.ChangesRequested, null, true, true)]
     [InlineData(D.Negotiating, S.Rejected, S.Negotiate, true, true)]
     [InlineData(D.Negotiating, S.ChangesRequested, null, false, false)] // already has an unlocked version
-    [InlineData(D.Rejected, S.Rejected, null, true, false)]            // no decision yet
+    [InlineData(D.Rejected, S.Rejected, null, true, false)] // no decision yet
     [InlineData(D.Cancelled, S.Rejected, S.Close, true, false)]
     [InlineData(D.Negotiating, S.Viewed, null, true, false)]
     [InlineData(D.PendingApproval, S.Approved, null, true, false)]
@@ -128,8 +137,11 @@ public class ContractReviewPolicyTests
     [InlineData(S.Sent, false, true, false)]
     [InlineData(S.Sent, true, false, false)]
     public void QuotationLinkCanOnlyBeResentForTheOpenLatestVersion(
-        string status, bool isLatestReview, bool isCurrentVersion, bool allowed) =>
-        Assert.Equal(allowed, QuotationReviewLinkPolicy.CanResend(status, isLatestReview, isCurrentVersion) is null);
+        string status,
+        bool isLatestReview,
+        bool isCurrentVersion,
+        bool allowed
+    ) => Assert.Equal(allowed, QuotationReviewLinkPolicy.CanResend(status, isLatestReview, isCurrentVersion) is null);
 
     [Fact]
     public void TemporaryPasswordsAreUnambiguousMixedAndRandom()

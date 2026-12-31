@@ -1,6 +1,6 @@
+using System.Security.Cryptography;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Internal.Scans;
-using System.Security.Cryptography;
 using Xunit;
 
 namespace ContractManagement.Tests.Application.Internal.Scans;

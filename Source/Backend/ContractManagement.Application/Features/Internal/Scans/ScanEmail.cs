@@ -10,14 +10,14 @@ public sealed record ScanEmailContent(
     IReadOnlyList<(string Label, string Value)> Details,
     string FileName,
     string ContentType,
-    byte[] Content);
+    byte[] Content
+);
 
 /// <summary>A sending in progress or finished: emails go out in the background, one per address.</summary>
 public sealed record ScanEmailJobDto(string JobId, bool Done, IReadOnlyList<ScanEmailRecipientDto> Recipients);
 
 /// <summary><see cref="Status"/> is one of <see cref="ScanEmailStates"/>; <see cref="Reason"/> is set when it failed.</summary>
 public sealed record ScanEmailRecipientDto(string Email, string Status, string? Reason);
-
 
 public static class ScanEmailStates
 {
@@ -95,9 +95,7 @@ public static class ScanEmail
     {
         var subject = $"Hợp đồng: {content.Title}";
 
-        var text = new StringBuilder()
-            .AppendLine($"{senderName} gửi bạn bản scan hợp đồng \"{content.Title}\".")
-            .AppendLine();
+        var text = new StringBuilder().AppendLine($"{senderName} gửi bạn bản scan hợp đồng \"{content.Title}\".").AppendLine();
         if (note is not null)
         {
             text.AppendLine("Lời nhắn:").AppendLine(note).AppendLine();
@@ -124,7 +122,9 @@ public static class ScanEmail
         html.Append("<table style=\"margin-top:16px;border-collapse:collapse\">");
         foreach (var (label, value) in content.Details)
         {
-            html.Append($"<tr><td style=\"padding:4px 16px 4px 0;color:#6b7280\">{Encode(label)}</td><td style=\"padding:4px 0\">{Encode(value)}</td></tr>");
+            html.Append(
+                $"<tr><td style=\"padding:4px 16px 4px 0;color:#6b7280\">{Encode(label)}</td><td style=\"padding:4px 0\">{Encode(value)}</td></tr>"
+            );
         }
 
         html.Append("</table>")
@@ -132,17 +132,18 @@ public static class ScanEmail
             .Append("<p style=\"color:#6b7280;font-size:12px\">Tài liệu nội bộ: vui lòng không chuyển tiếp cho người không liên quan.</p>")
             .Append("</div>");
 
-        return new EmailMessage(recipient, subject, text.ToString(), html.ToString(),
+        return new EmailMessage(
+            recipient,
+            subject,
+            text.ToString(),
+            html.ToString(),
             Attachments: [new EmailAttachment(content.FileName, content.ContentType, content.Content)],
             // The system mailbox is not read: an answer should reach the employee who sent the scan.
-            ReplyTo: SmtpEmailOptions.IsEmailAddress(replyTo) ? replyTo : null);
+            ReplyTo: SmtpEmailOptions.IsEmailAddress(replyTo) ? replyTo : null
+        );
     }
 
     /// <summary>Only the characters that mean something in HTML; Vietnamese letters stay as they are.</summary>
-    private static string Encode(string value) => value
-        .Replace("&", "&amp;")
-        .Replace("<", "&lt;")
-        .Replace(">", "&gt;")
-        .Replace("\"", "&quot;")
-        .Replace("'", "&#39;");
+    private static string Encode(string value) =>
+        value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&#39;");
 }

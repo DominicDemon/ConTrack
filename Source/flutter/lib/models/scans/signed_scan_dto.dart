@@ -7,14 +7,17 @@ int? _toIntOrNull(dynamic value) =>
 
 int _toInt(dynamic value) => _toIntOrNull(value) ?? 0;
 
-double _toDouble(dynamic value) =>
-    value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '') ?? 0;
+double _toDouble(dynamic value) => value is num
+    ? value.toDouble()
+    : double.tryParse(value?.toString() ?? '') ?? 0;
 
 DateTime? _toDate(dynamic value) =>
     value == null ? null : DateTime.tryParse(value.toString());
 
 List<T> _toList<T>(dynamic value, T Function(Map<String, dynamic>) parse) =>
-    value is List ? value.whereType<Map<String, dynamic>>().map(parse).toList() : <T>[];
+    value is List
+    ? value.whereType<Map<String, dynamic>>().map(parse).toList()
+    : <T>[];
 
 /// GET /api/internal/scan-access: the employee and their permissions.
 class ScanAccess {
@@ -42,7 +45,9 @@ class ScanAccess {
       employeeId: json['employeeId']?.toString() ?? '',
       username: json['username']?.toString() ?? '',
       displayName: json['displayName']?.toString() ?? '',
-      permissions: permissions is List ? permissions.map((p) => p.toString()).toSet() : <String>{},
+      permissions: permissions is List
+          ? permissions.map((p) => p.toString()).toSet()
+          : <String>{},
     );
   }
 }
@@ -83,16 +88,22 @@ class SignedContractItem {
   /// The label of where the contract stands: the latest copy's state, or what is still due.
   String get stepLabel => paperEvidenceStatus != null
       ? SignedScanLabels.evidenceStatus(paperEvidenceStatus!)
-      : stampedCopy ? 'Chờ bản đóng dấu' : SignedScanLabels.contractStatus(contractStatus);
+      : stampedCopy
+      ? 'Chờ bản đóng dấu'
+      : SignedScanLabels.contractStatus(contractStatus);
 
   bool matches(String query) {
     final text = query.trim().toLowerCase();
     if (text.isEmpty) return true;
-    return [documentCode, documentName, customerName]
-        .any((value) => value?.toLowerCase().contains(text) ?? false);
+    return [
+      documentCode,
+      documentName,
+      customerName,
+    ].any((value) => value?.toLowerCase().contains(text) ?? false);
   }
 
-  factory SignedContractItem.fromJson(Map<String, dynamic> json) => SignedContractItem(
+  factory SignedContractItem.fromJson(Map<String, dynamic> json) =>
+      SignedContractItem(
         documentId: json['documentId']?.toString() ?? '',
         documentCode: json['documentCode']?.toString(),
         documentName: json['documentName']?.toString() ?? '',
@@ -112,9 +123,9 @@ class SignedVersion {
   SignedVersion({required this.versionId, required this.versionNo});
 
   factory SignedVersion.fromJson(Map<String, dynamic> json) => SignedVersion(
-        versionId: json['versionId']?.toString() ?? '',
-        versionNo: _toInt(json['versionNo']),
-      );
+    versionId: json['versionId']?.toString() ?? '',
+    versionNo: _toInt(json['versionNo']),
+  );
 }
 
 /// What OCR read compared with the contract.
@@ -136,7 +147,9 @@ class ScanContentCheck {
     return ScanContentCheck(
       field: json['field']?.toString() ?? '',
       expected: json['expected']?.toString(),
-      found: found is List ? found.map((value) => value.toString()).toList() : <String>[],
+      found: found is List
+          ? found.map((value) => value.toString()).toList()
+          : <String>[],
       result: json['result']?.toString() ?? '',
     );
   }
@@ -148,14 +161,19 @@ class EvidenceReview {
   final DateTime? at;
   final String? note;
 
-  EvidenceReview({required this.result, required this.reviewerName, this.at, this.note});
+  EvidenceReview({
+    required this.result,
+    required this.reviewerName,
+    this.at,
+    this.note,
+  });
 
   factory EvidenceReview.fromJson(Map<String, dynamic> json) => EvidenceReview(
-        result: json['result']?.toString() ?? '',
-        reviewerName: json['reviewerName']?.toString() ?? '',
-        at: _toDate(json['at']),
-        note: json['note']?.toString(),
-      );
+    result: json['result']?.toString() ?? '',
+    reviewerName: json['reviewerName']?.toString() ?? '',
+    at: _toDate(json['at']),
+    note: json['note']?.toString(),
+  );
 }
 
 class SignedEvidenceItem {
@@ -203,11 +221,17 @@ class SignedEvidenceItem {
       fileName: json['fileName']?.toString() ?? '',
       fileSizeBytes: _toInt(json['fileSizeBytes']),
       pageCount: _toIntOrNull(json['pageCount']),
-      uploadedByName: uploadedBy is Map ? uploadedBy['displayName']?.toString() ?? '' : '',
+      uploadedByName: uploadedBy is Map
+          ? uploadedBy['displayName']?.toString() ?? ''
+          : '',
       uploadedAt: _toDate(json['uploadedAt']),
-      review: review is Map<String, dynamic> ? EvidenceReview.fromJson(review) : null,
+      review: review is Map<String, dynamic>
+          ? EvidenceReview.fromJson(review)
+          : null,
       ocrStatus: keywords is Map ? keywords['status']?.toString() ?? '' : '',
-      ocrErrorCode: keywords is Map ? keywords['lastErrorCode']?.toString() : null,
+      ocrErrorCode: keywords is Map
+          ? keywords['lastErrorCode']?.toString()
+          : null,
       contentChecks: _toList(json['contentChecks'], ScanContentCheck.fromJson),
     );
   }
@@ -225,6 +249,7 @@ class SignedContractOverview {
   final bool canUpload;
   final String? uploadBlockedReason;
   final List<SignedEvidenceItem> evidences;
+
   /// Signed by OTP: the copy filed here is the printed contract with the red seal.
   final bool signedOnline;
 
@@ -256,7 +281,9 @@ class SignedContractOverview {
       contractStatus: json['contractStatus']?.toString() ?? '',
       customerName: json['customerName']?.toString() ?? '',
       totalAmount: _toDouble(json['totalAmount']),
-      currentVersion: version is Map<String, dynamic> ? SignedVersion.fromJson(version) : null,
+      currentVersion: version is Map<String, dynamic>
+          ? SignedVersion.fromJson(version)
+          : null,
       canUpload: json['canUpload'] == true,
       uploadBlockedReason: json['uploadBlockedReason']?.toString(),
       evidences: _toList(json['evidences'], SignedEvidenceItem.fromJson),
@@ -271,7 +298,11 @@ class ScanFile {
   final String fileName;
   final String contentType;
 
-  ScanFile({required this.bytes, required this.fileName, required this.contentType});
+  ScanFile({
+    required this.bytes,
+    required this.fileName,
+    required this.contentType,
+  });
 }
 
 // Same wording as the web app (Frontend/components/signed-scans/format.ts).
@@ -331,7 +362,8 @@ abstract class SignedScanLabels {
   static String contractStatus(String key) => _contractStatus[key] ?? key;
   static String customerScan(String key) => _customerScan[key] ?? key;
   static String evidenceStatus(String key) => _evidenceStatus[key] ?? key;
-  static String ocrError(String? code) => _ocrError[code] ?? 'Không đọc được từ khóa';
+  static String ocrError(String? code) =>
+      _ocrError[code] ?? 'Không đọc được từ khóa';
   static String checkField(String key) => _checkField[key] ?? key;
   static String checkResult(String key) => _checkResult[key] ?? key;
 

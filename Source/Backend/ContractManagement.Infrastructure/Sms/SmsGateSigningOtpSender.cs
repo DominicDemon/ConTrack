@@ -12,7 +12,10 @@ public sealed class SmsGateSigningOtpSender(ISmsGateClient sms, ILogger<SmsGateS
 {
     public async Task Send(string phone, string otp, DateTime expiresAt, CancellationToken ct)
     {
-        try { await sms.SendAsync(phone, $"ConTrack: Ma OTP ky hop dong cua ban la {otp}, het han sau 5 phut.", ct); }
+        try
+        {
+            await sms.SendAsync(phone, $"ConTrack: Ma OTP ky hop dong cua ban la {otp}, het han sau 5 phut.", ct);
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Signing OTP SMS was not sent.");

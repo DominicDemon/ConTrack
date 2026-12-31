@@ -18,12 +18,18 @@ export function ContractPaperSigningPage({ documentId }: { documentId: string })
   return (
     <>
       <div>
-        <button type="button" className={s.signingBack} onClick={goBack}><ArrowLeft size={16} /> Quay lại</button>
+        <button type="button" className={s.signingBack} onClick={goBack}>
+          <ArrowLeft size={16} /> Quay lại
+        </button>
         <div className={s.titleRow} style={{ marginBottom: 0 }}>
           <div className="min-w-0">
             <span className={s.eyebrow}>{overview ? (overview.documentCode ?? "Chưa cấp mã") : "Bản ký giấy"}</span>
             <h1 className="break-words">{overview?.documentName ?? "Đang tải hợp đồng…"}</h1>
-            {overview && <div className="mt-2"><ContractStatusBadge status={overview.contractStatus} /></div>}
+            {overview && (
+              <div className="mt-2">
+                <ContractStatusBadge status={overview.contractStatus} />
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -14,7 +14,9 @@ public sealed class TesseractSearchablePdfMakerTests
     {
         var page = Page("A");
         await Assert.ThrowsAsync<ContractScanOcrException>(() => Maker().MakeAsync([], 200));
-        await Assert.ThrowsAsync<ContractScanOcrException>(() => Maker().MakeAsync(Enumerable.Repeat(page, IScanSearchablePdfMaker.MaxPages + 1).ToList(), 200));
+        await Assert.ThrowsAsync<ContractScanOcrException>(() =>
+            Maker().MakeAsync(Enumerable.Repeat(page, IScanSearchablePdfMaker.MaxPages + 1).ToList(), 200)
+        );
         await Assert.ThrowsAsync<ContractScanOcrException>(() => Maker().MakeAsync([page], 20));
         var notAPicture = await Assert.ThrowsAsync<ContractScanOcrException>(() => Maker().MakeAsync([page, "%PDF-1.4"u8.ToArray()], 200));
         Assert.True(notAPicture.IsClientError);
@@ -56,7 +58,8 @@ public sealed class TesseractSearchablePdfMakerTests
     {
         public TesseractFactAttribute()
         {
-            if (TesseractScanOcrEngine.ResolveExecutablePath(null) is null) Skip = "Requires Tesseract OCR installed.";
+            if (TesseractScanOcrEngine.ResolveExecutablePath(null) is null)
+                Skip = "Requires Tesseract OCR installed.";
         }
     }
 }

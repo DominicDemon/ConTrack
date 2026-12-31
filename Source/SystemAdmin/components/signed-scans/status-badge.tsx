@@ -33,12 +33,22 @@ export function StatusBadge({
 
 /** The same tones as the badges of Quản lý hợp đồng. */
 const CONTRACT_STATUS_TONES: Partial<Record<ContractStatusKey, StatusTone>> = {
-  Draft: "info", Negotiating: "info", PendingApproval: "info", PendingSignature: "info",
-  Signed: "success", Completed: "success", Cancelled: "danger", Failed: "danger",
+  Draft: "info",
+  Negotiating: "info",
+  PendingApproval: "info",
+  PendingSignature: "info",
+  Signed: "success",
+  Completed: "success",
+  Cancelled: "danger",
+  Failed: "danger",
 };
 
 export function ContractStatusBadge({ status }: { status: string }) {
-  return <StatusBadge tone={CONTRACT_STATUS_TONES[status as ContractStatusKey] ?? "neutral"}>{contractStatusLabel(status)}</StatusBadge>;
+  return (
+    <StatusBadge tone={CONTRACT_STATUS_TONES[status as ContractStatusKey] ?? "neutral"}>
+      {contractStatusLabel(status)}
+    </StatusBadge>
+  );
 }
 
 const EVIDENCE_TONES: Record<SignedEvidenceStatus, StatusTone> = {
@@ -51,4 +61,3 @@ const EVIDENCE_TONES: Record<SignedEvidenceStatus, StatusTone> = {
 export function EvidenceStatusBadge({ status }: { status: SignedEvidenceStatus }) {
   return <StatusBadge tone={EVIDENCE_TONES[status]}>{EVIDENCE_STATUS_LABELS[status]}</StatusBadge>;
 }
-

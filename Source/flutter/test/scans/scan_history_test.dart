@@ -17,30 +17,34 @@ void main() {
     brightness: .2,
     contrast: .3,
   );
-  ScanDraft draft(List<DraftPage> pages) => ScanDraft('A', ScanPageSize.a4, ScanFilter.auto, pages);
-  test('Undo and redo grouped edits, order and deletion without cloning sources', () {
-    final history = ScanHistory()
-      ..start(draft([a, b]))
-      ..record(draft([adjusted, b]))
-      ..record(draft([b, adjusted]))
-      ..record(draft([b]));
-    expect(history.retained, unorderedEquals([a.photo, b.photo]));
-    expect(history.step(redo: false)!.pages, [b, adjusted]);
-    expect(history.step(redo: false)!.pages, [adjusted, b]);
-    expect(history.step(redo: false)!.pages, [a, b]);
-    expect(history.step(redo: false), isNull);
-    final restored = history.step(redo: true)!.pages.first;
-    expect(restored.photo, same(a.photo));
-    expect(restored.turns, 1);
-    expect(restored.corners, adjusted.corners);
-    expect(restored.filter, ScanFilter.soft);
-    expect(restored.brightness, .2);
-    expect(restored.contrast, .3);
-    history.record(draft([adjusted, b]));
-    expect(history.canRedo, isTrue);
-    history.record(draft([a]));
-    expect(history.canRedo, isFalse);
-  });
+  ScanDraft draft(List<DraftPage> pages) =>
+      ScanDraft('A', ScanPageSize.a4, ScanFilter.auto, pages);
+  test(
+    'Undo and redo grouped edits, order and deletion without cloning sources',
+    () {
+      final history = ScanHistory()
+        ..start(draft([a, b]))
+        ..record(draft([adjusted, b]))
+        ..record(draft([b, adjusted]))
+        ..record(draft([b]));
+      expect(history.retained, unorderedEquals([a.photo, b.photo]));
+      expect(history.step(redo: false)!.pages, [b, adjusted]);
+      expect(history.step(redo: false)!.pages, [adjusted, b]);
+      expect(history.step(redo: false)!.pages, [a, b]);
+      expect(history.step(redo: false), isNull);
+      final restored = history.step(redo: true)!.pages.first;
+      expect(restored.photo, same(a.photo));
+      expect(restored.turns, 1);
+      expect(restored.corners, adjusted.corners);
+      expect(restored.filter, ScanFilter.soft);
+      expect(restored.brightness, .2);
+      expect(restored.contrast, .3);
+      history.record(draft([adjusted, b]));
+      expect(history.canRedo, isTrue);
+      history.record(draft([a]));
+      expect(history.canRedo, isFalse);
+    },
+  );
   test('Drop expired undo states and release their source references', () {
     final history = ScanHistory()..start(draft([a]));
     for (var i = 0; i <= ScanHistory.maxSteps; i++) {

@@ -1,4 +1,5 @@
 using ContractManagement.Domain.Internal.Scans;
+
 namespace ContractManagement.Application.Features.Internal.Scans;
 
 // The shapes of Frontend/services/scans/signed-scans/types.ts. Every status travels as text, so the
@@ -14,7 +15,8 @@ public sealed record ScanKeywordStateDto(
     int? PageCount,
     string? LastErrorCode,
     DateTime? CompletedAt,
-    IReadOnlyList<StoredScanKeywordDto> Items);
+    IReadOnlyList<StoredScanKeywordDto> Items
+);
 
 /// <summary>A row of the contract list.</summary>
 public sealed record ContractListItemDto(
@@ -27,7 +29,8 @@ public sealed record ContractListItemDto(
     long? VersionNo,
     bool SignedOnline,
     string? PaperEvidenceStatus,
-    PaperCopiesDto? PaperCopies = null)
+    PaperCopiesDto? PaperCopies = null
+)
 {
     /// <summary>BUSINESS (signs on paper) or PERSON (signs by OTP; listed once its stamped copy is filed).</summary>
     public string PartyType { get; init; } = ContractManagement.Domain.Internal.InternalDraftPolicy.Business;
@@ -36,11 +39,25 @@ public sealed record ContractListItemDto(
 /// <summary>Paper copies of a contract; null on the contract = not tracked. Also the body of POST paper-copies (totals so far).</summary>
 /// <param name="ReturnDays">Days after <paramref name="SentDate"/> by which the copies are expected back.</param>
 /// <param name="Items">Papers sent with the contract (invoice, power of attorney…), sent and returned with it.</param>
-public sealed record PaperCopiesDto(int Printed, int ExpectedReturn, int Sent, DateOnly? SentDate, int Returned, DateOnly? ReturnedDate,
-    int ReturnDays = ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays, IReadOnlyList<ContractManagement.Domain.Internal.PaperItem>? Items = null);
+public sealed record PaperCopiesDto(
+    int Printed,
+    int ExpectedReturn,
+    int Sent,
+    DateOnly? SentDate,
+    int Returned,
+    DateOnly? ReturnedDate,
+    int ReturnDays = ContractManagement.Domain.Internal.PaperCopyPolicy.DefaultReturnDays,
+    IReadOnlyList<ContractManagement.Domain.Internal.PaperItem>? Items = null
+);
 
 /// <summary>A document attached to the contract (handover record, appendix…) with its own paper copies.</summary>
-public sealed record AttachedPaperDto(long DocumentId, string? DocumentCode, string DocumentName, string ContractStatus, PaperCopiesDto? PaperCopies);
+public sealed record AttachedPaperDto(
+    long DocumentId,
+    string? DocumentCode,
+    string DocumentName,
+    string ContractStatus,
+    PaperCopiesDto? PaperCopies
+);
 
 public sealed record SignedVersionDto(long VersionId, long VersionNo, bool IsLocked, string? SignDate);
 
@@ -73,7 +90,8 @@ public sealed record SignedEvidenceDto(
     EvidenceReviewDto? Review,
     ScanKeywordStateDto Keywords,
     IReadOnlyList<ContentCheckDto> ContentChecks,
-    bool NeedsNoteToAccept);
+    bool NeedsNoteToAccept
+);
 
 public sealed record SignedEvidenceEventDto(DateTime At, string Kind, string? ActorName, long EvidenceId, string? Detail);
 
@@ -97,7 +115,8 @@ public sealed record SignedEvidenceOverviewDto(
     IReadOnlyList<string>? PaperSteps = null,
     PaperCopiesDto? PaperCopies = null,
     /** Documents attached to this contract, with their paper copies (only those the user may open). */
-    IReadOnlyList<AttachedPaperDto>? Attachments = null);
+    IReadOnlyList<AttachedPaperDto>? Attachments = null
+);
 
 /// <summary>POST /api/contract-documents/{documentId}/paper-steps: ticks or unticks one paper-signing step.</summary>
 public sealed record PaperStepRequest(string Step, bool Done);
@@ -114,7 +133,8 @@ public sealed record ScanSearchResultDto(
     string EvidenceStatus,
     string SignDate,
     IReadOnlyList<ScanSearchMatchDto> Matches,
-    IReadOnlyList<string> Emails);
+    IReadOnlyList<string> Emails
+);
 
 /// <summary>
 /// A scan of an old paper contract (Hợp đồng giấy scan) whose keywords match. Found as soon as OCR has read it;
@@ -131,7 +151,8 @@ public sealed record ScannedSearchResultDto(
     string? ContractName,
     string? CustomerName,
     IReadOnlyList<ScanSearchMatchDto> Matches,
-    IReadOnlyList<string> Emails);
+    IReadOnlyList<string> Emails
+);
 
 /// <summary>
 /// A contract made and signed online (CONTRACT_DOCUMENTS) found by its own data: code, name, the customer record and
@@ -146,7 +167,8 @@ public sealed record OnlineContractSearchResultDto(
     long? VersionNo,
     DateTime UpdatedAt,
     IReadOnlyList<ScanSearchMatchDto> Matches,
-    bool HasDraft = true);
+    bool HasDraft = true
+);
 
 /// <summary>
 /// <see cref="Items"/>: paper-signing evidence of contracts in the system; <see cref="Scans"/>: scanned old contracts;
@@ -156,6 +178,7 @@ public sealed record ScanSearchResponseDto(
     string Query,
     IReadOnlyList<ScanSearchResultDto> Items,
     IReadOnlyList<ScannedSearchResultDto> Scans,
-    IReadOnlyList<OnlineContractSearchResultDto> Contracts);
+    IReadOnlyList<OnlineContractSearchResultDto> Contracts
+);
 
 public sealed record SignedScanFileDto(string FileName, string ContentType, byte[] Content);

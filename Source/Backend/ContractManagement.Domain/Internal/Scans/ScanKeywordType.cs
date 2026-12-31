@@ -11,5 +11,5 @@ public enum ScanKeywordType : byte
     CustomerName = 4,
 
     /// <summary>An email address printed on the paper, lower case. Optional: many contracts carry none.</summary>
-    Email = 5
+    Email = 5,
 }

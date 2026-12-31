@@ -17,10 +17,12 @@ internal static class PageCleaner
 
     internal static Result Clean(Image source, int dpi)
     {
-        int width = source.Width, height = source.Height;
+        int width = source.Width,
+            height = source.Height;
         using var flat = new Bitmap(width, height, PixelFormat.Format24bppRgb);
         flat.SetResolution(dpi, dpi);
-        using (var g = Graphics.FromImage(flat)) g.DrawImage(source, 0, 0, width, height);
+        using (var g = Graphics.FromImage(flat))
+            g.DrawImage(source, 0, 0, width, height);
         var pixels = Read(flat, out int stride);
 
         var (angle, streaks, blank) = PagePixels.Clean(pixels, stride, width, height, dpi);
@@ -39,7 +41,8 @@ internal static class PageCleaner
                 g.RotateTransform((float)-angle);
                 g.TranslateTransform(-width / 2f, -height / 2f);
             }
-            else angle = 0;
+            else
+                angle = 0;
             g.DrawImage(flat, 0, 0, width, height);
         }
         return new(result, angle, streaks, blank);

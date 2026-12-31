@@ -1,6 +1,6 @@
-using ContractManagement.Application.Common.Files;
 using System.Text.Json;
 using ContractManagement.API.Domains.Email;
+using ContractManagement.Application.Common.Files;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domains.Services.File;
@@ -20,7 +20,8 @@ public sealed partial class SupportTicketService
         string? priority,
         string? department,
         string? keyword,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
@@ -51,7 +52,8 @@ public sealed partial class SupportTicketService
         string? status,
         string? priority,
         string? keyword,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
@@ -76,7 +78,8 @@ public sealed partial class SupportTicketService
     public async Task<SupportTicketDto?> GetByIdAsync(
         int ticketId,
         int currentEmployeeId = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
@@ -84,7 +87,8 @@ public sealed partial class SupportTicketService
             var roleInfo = await ResolveEmployeeRoleInfoAsync(currentEmployeeId, cancellationToken);
 
             var ticket = await FindTicketAsync(ticketId, cancellationToken);
-            if (ticket is null) return null;
+            if (ticket is null)
+                return null;
             if (!CanEmployeeViewTicket(ticket, currentEmployeeId, roleInfo.Role, roleInfo.DepartmentId))
             {
                 return null;
@@ -122,7 +126,11 @@ public sealed partial class SupportTicketService
         }
     }
 
-    public async Task<SupportTicketDto?> GetByIdForDirectorAsync(int ticketId, int directorId, CancellationToken cancellationToken = default)
+    public async Task<SupportTicketDto?> GetByIdForDirectorAsync(
+        int ticketId,
+        int directorId,
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
@@ -142,9 +150,7 @@ public sealed partial class SupportTicketService
         var dbTicket = await LoadSingleTicketFromDbAsync(ticketId, cancellationToken);
         var state = await EnsureStateLoadedAsync(cancellationToken);
         var stateTicket = state.Tickets.FirstOrDefault(t => t.TicketSupportId == ticketId);
-        return dbTicket != null && stateTicket != null
-            ? MergeTickets([dbTicket], [stateTicket]).FirstOrDefault()
-            : stateTicket ?? dbTicket;
+        return dbTicket != null && stateTicket != null ? MergeTickets([dbTicket], [stateTicket]).FirstOrDefault() : stateTicket ?? dbTicket;
     }
 
     public async Task<SupportTicketDto?> GetByIdForCustomerAsync(
@@ -152,13 +158,15 @@ public sealed partial class SupportTicketService
         int tenantId,
         string tenantCode,
         int employeeId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         await StoreLock.WaitAsync(cancellationToken);
         try
         {
             var ticket = await FindTicketAsync(ticketId, cancellationToken);
-            if (ticket is null) return null;
+            if (ticket is null)
+                return null;
 
             if (!BelongsToCustomerTenant(ticket, tenantId, tenantCode, employeeId))
             {
@@ -173,35 +181,44 @@ public sealed partial class SupportTicketService
         }
     }
 
-    public async Task<IReadOnlyList<SupportServiceItemDto>> GetAvailableServicesAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SupportServiceItemDto>> GetAvailableServicesAsync(CancellationToken cancellationToken = default)
     {
         var defaultServices = new List<SupportServiceItemDto>
         {
-            new() { ServiceId = 1, ServiceName = "Phần mềm quản lý hợp đồng", Description = "Phần mềm quản lý hợp đồng toàn diện" }
+            new()
+            {
+                ServiceId = 1,
+                ServiceName = "Phần mềm quản lý hợp đồng",
+                Description = "Phần mềm quản lý hợp đồng toàn diện",
+            },
         };
 
         try
         {
             using var scope = _scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetService<MasterDbContext>();
-            if (db == null) return defaultServices;
+            if (db == null)
+                return defaultServices;
 
-            var dbServices = await db.Services
-                .AsNoTracking()
+            var dbServices = await db
+                .Services.AsNoTracking()
                 .Where(s => s.ServiceStatus == 1)
                 .OrderBy(s => s.ServiceId)
                 .Select(s => new SupportServiceItemDto
                 {
                     ServiceId = s.ServiceId,
                     ServiceName = s.ServiceName ?? $"Dịch vụ #{s.ServiceId}",
-                    Description = s.ServiceMetadescription ?? s.ServiceUnitname
+                    Description = s.ServiceMetadescription ?? s.ServiceUnitname,
                 })
                 .ToListAsync(cancellationToken);
 
             foreach (var def in defaultServices)
             {
-                if (!dbServices.Any(x => x.ServiceId == def.ServiceId || string.Equals(x.ServiceName, def.ServiceName, StringComparison.OrdinalIgnoreCase)))
+                if (
+                    !dbServices.Any(x =>
+                        x.ServiceId == def.ServiceId || string.Equals(x.ServiceName, def.ServiceName, StringComparison.OrdinalIgnoreCase)
+                    )
+                )
                 {
                     dbServices.Add(def);
                 }
@@ -221,7 +238,8 @@ public sealed partial class SupportTicketService
         string? status,
         string? priority,
         string? department,
-        string? keyword)
+        string? keyword
+    )
     {
         if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
         {
@@ -252,7 +270,8 @@ public sealed partial class SupportTicketService
                 || (t.CreatedByName != null && t.CreatedByName.Contains(kw, StringComparison.OrdinalIgnoreCase))
                 || (t.ServiceName != null && t.ServiceName.Contains(kw, StringComparison.OrdinalIgnoreCase))
                 || (t.Module != null && t.Module.Contains(kw, StringComparison.OrdinalIgnoreCase))
-                || t.Department.Contains(kw, StringComparison.OrdinalIgnoreCase));
+                || t.Department.Contains(kw, StringComparison.OrdinalIgnoreCase)
+            );
         }
 
         return query;

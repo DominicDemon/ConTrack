@@ -17,8 +17,19 @@ public sealed class PaperCopyPolicyTests
     [InlineData(2, 1, 1, 2, false)]
     [InlineData(2, 1, 0, 1, false)]
     public void Quantities(int printed, int expected, int sent, int returned, bool valid) =>
-        Assert.Equal(valid, PaperCopyPolicy.Problem(printed, expected, sent, sent > 0 ? Sent : null, returned,
-            returned > 0 ? Sent.AddDays(1) : null, Sent.AddDays(2)) is null);
+        Assert.Equal(
+            valid,
+            PaperCopyPolicy.Problem(
+                printed,
+                expected,
+                sent,
+                sent > 0 ? Sent : null,
+                returned,
+                returned > 0 ? Sent.AddDays(1) : null,
+                Sent.AddDays(2)
+            )
+                is null
+        );
 
     [Fact]
     public void Dates_AreRequiredInOrderAndNotInTheFuture()

@@ -8,15 +8,27 @@ export function useDocumentCategories(): DocumentCategory[] | null {
   const [list, setList] = useState<DocumentCategory[] | null>(null);
   useEffect(() => {
     let active = true;
-    loadDocumentCategories().then(value => { if (active) setList(value); }).catch(() => undefined);
-    return () => { active = false; };
+    loadDocumentCategories()
+      .then((value) => {
+        if (active) setList(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
   return list;
 }
 
 /** Options for a type select: the active types plus the one already chosen (a template may keep a hidden type);
  * all types with all=true (a filter); the built-in five until the list is read. */
-export function typeOptions(list: DocumentCategory[] | null, current?: number | null, all = false): { id: number; name: string }[] {
+export function typeOptions(
+  list: DocumentCategory[] | null,
+  current?: number | null,
+  all = false,
+): { id: number; name: string }[] {
   if (!list) return DOCUMENT_TYPES.map((name, index) => ({ id: index + 1, name }));
-  return list.filter(c => all || c.active || c.id === current).map(c => ({ id: c.id, name: c.name + (c.active ? "" : " (đã ẩn)") }));
+  return list
+    .filter((c) => all || c.active || c.id === current)
+    .map((c) => ({ id: c.id, name: c.name + (c.active ? "" : " (đã ẩn)") }));
 }

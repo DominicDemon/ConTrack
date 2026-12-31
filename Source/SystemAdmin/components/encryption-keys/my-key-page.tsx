@@ -48,7 +48,13 @@ function SecretInput({
         onChange={(event) => onChange(event.target.value)}
         className="font-mono"
       />
-      <Button type="button" variant="outline" size="icon" aria-label={visible ? "Ẩn" : "Hiện"} onClick={() => setVisible(!visible)}>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={visible ? "Ẩn" : "Hiện"}
+        onClick={() => setVisible(!visible)}
+      >
         {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </Button>
     </div>
@@ -79,7 +85,10 @@ function NewKeyFields({
         <SecretInput id={keyId} value={value} onChange={onValue} disabled={disabled} autoComplete="new-password" />
         <ul className="space-y-1 text-xs" aria-live="polite">
           {rules.map((rule) => (
-            <li key={rule.label} className={`flex items-center gap-1.5 ${rule.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
+            <li
+              key={rule.label}
+              className={`flex items-center gap-1.5 ${rule.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}
+            >
               {rule.ok ? <Check className="size-3.5" /> : <X className="size-3.5" />}
               {rule.label}
             </li>
@@ -88,18 +97,32 @@ function NewKeyFields({
       </div>
       <div className="space-y-2">
         <Label htmlFor={confirmId}>Nhập lại key mới</Label>
-        <SecretInput id={confirmId} value={confirm} onChange={onConfirm} disabled={disabled} autoComplete="new-password" />
-        {confirm.length > 0 && confirm !== value && <p className="text-xs text-destructive">Hai lần nhập chưa giống nhau.</p>}
+        <SecretInput
+          id={confirmId}
+          value={confirm}
+          onChange={onConfirm}
+          disabled={disabled}
+          autoComplete="new-password"
+        />
+        {confirm.length > 0 && confirm !== value && (
+          <p className="text-xs text-destructive">Hai lần nhập chưa giống nhau.</p>
+        )}
       </div>
     </>
   );
 }
 
 const newKeyProblem = (value: string, confirm: string) =>
-  !isGoodFileKey(value) ? "Key mới chưa đạt các yêu cầu bên dưới ô nhập." : value !== confirm ? "Hai lần nhập key mới chưa giống nhau." : null;
+  !isGoodFileKey(value)
+    ? "Key mới chưa đạt các yêu cầu bên dưới ô nhập."
+    : value !== confirm
+      ? "Hai lần nhập key mới chưa giống nhau."
+      : null;
 
 const doneMessage = (result: SetFileKeyResult) =>
-  result.recoveredFiles != null && result.recoveredFiles > 0 ? ` Key mới đã mở lại được ${result.recoveredFiles} tệp cũ.` : "";
+  result.recoveredFiles != null && result.recoveredFiles > 0
+    ? ` Key mới đã mở lại được ${result.recoveredFiles} tệp cũ.`
+    : "";
 
 /**
  * Creating the first key, or a new one after forgetting the old: the login password, a code sent to the employee's
@@ -166,7 +189,10 @@ function VerifiedKeyForm({ mine, replacing, onDone }: { mine: MyFileKey; replaci
         <AlertTitle>Chưa có email nhận mã</AlertTitle>
         <AlertDescription>
           Tài khoản của bạn chưa có email hợp lệ. Thêm email ở{" "}
-          <Link href="/workspace/profile" className="text-primary hover:underline">Hồ sơ của tôi</Link> rồi quay lại.
+          <Link href="/workspace/profile" className="text-primary hover:underline">
+            Hồ sơ của tôi
+          </Link>{" "}
+          rồi quay lại.
         </AlertDescription>
       </Alert>
     );
@@ -176,7 +202,14 @@ function VerifiedKeyForm({ mine, replacing, onDone }: { mine: MyFileKey; replaci
     <form onSubmit={(event) => void submit(event)} className="max-w-md space-y-4">
       <div className="space-y-2">
         <Label htmlFor={passwordId}>Mật khẩu đăng nhập</Label>
-        <SecretInput id={passwordId} value={password} onChange={setPassword} disabled={busy || sentTo !== null} autoComplete="current-password" maxLength={200} />
+        <SecretInput
+          id={passwordId}
+          value={password}
+          onChange={setPassword}
+          disabled={busy || sentTo !== null}
+          autoComplete="current-password"
+          maxLength={200}
+        />
       </div>
       {sentTo === null ? (
         <Button type="button" disabled={busy} onClick={() => void sendCode()}>
@@ -231,7 +264,9 @@ function ChangeKeyForm({ onDone }: { onDone: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const wrong = !current ? "Nhập key hiện tại." : newKeyProblem(value, confirm) ?? (value === current ? "Key mới phải khác key hiện tại." : null);
+    const wrong = !current
+      ? "Nhập key hiện tại."
+      : (newKeyProblem(value, confirm) ?? (value === current ? "Key mới phải khác key hiện tại." : null));
     if (wrong) {
       setProblem(wrong);
       return;
@@ -294,7 +329,12 @@ export function MyKeyPage() {
 
   return (
     <>
-      <div className={s.titleRow}><div><span className={s.eyebrow}>Bảo mật hồ sơ</span><h1>Key của tôi</h1></div></div>
+      <div className={s.titleRow}>
+        <div>
+          <span className={s.eyebrow}>Bảo mật hồ sơ</span>
+          <h1>Key của tôi</h1>
+        </div>
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -314,7 +354,8 @@ export function MyKeyPage() {
           <CardHeader>
             <CardTitle>Tạo key</CardTitle>
             <CardDescription>
-              Xác nhận bằng mật khẩu đăng nhập và mã gửi tới email của bạn, rồi đặt key. Bạn sẽ nhập key này mỗi khi mở bản scan.
+              Xác nhận bằng mật khẩu đăng nhập và mã gửi tới email của bạn, rồi đặt key. Bạn sẽ nhập key này mỗi khi mở
+              bản scan.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -325,7 +366,9 @@ export function MyKeyPage() {
         <Card>
           <CardHeader>
             <CardTitle>Key đang dùng</CardTitle>
-            <CardDescription>{mine.setAt ? `Đặt lúc ${formatDateTime(mine.setAt)}.` : "Bạn đã có key."}</CardDescription>
+            <CardDescription>
+              {mine.setAt ? `Đặt lúc ${formatDateTime(mine.setAt)}.` : "Bạn đã có key."}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <Tabs defaultValue="change">
@@ -334,7 +377,9 @@ export function MyKeyPage() {
                 <TabsTrigger value="forgot">Quên key</TabsTrigger>
               </TabsList>
               <TabsContent value="change" className="pt-4">
-                <p className="mb-4 text-sm text-muted-foreground">Còn nhớ key hiện tại: đổi sang key mới, mọi tệp vẫn mở được.</p>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  Còn nhớ key hiện tại: đổi sang key mới, mọi tệp vẫn mở được.
+                </p>
                 <ChangeKeyForm key={round} onDone={done} />
               </TabsContent>
               <TabsContent value="forgot" className="pt-4">
@@ -343,8 +388,8 @@ export function MyKeyPage() {
                   {mine.centralScans
                     ? " Key mới mở được các bản scan do máy chủ quản lý nếu bạn vẫn có quyền xem."
                     : mine.serverKeepsRecoveryKey
-                    ? " Hệ thống sẽ khôi phục các tệp còn quyền truy cập nếu có khóa dự phòng phù hợp."
-                    : " Nếu chưa mở được tệp cũ, hãy liên hệ quản trị viên."}
+                      ? " Hệ thống sẽ khôi phục các tệp còn quyền truy cập nếu có khóa dự phòng phù hợp."
+                      : " Nếu chưa mở được tệp cũ, hãy liên hệ quản trị viên."}
                 </p>
                 <VerifiedKeyForm key={round} mine={mine} replacing onDone={done} />
               </TabsContent>

@@ -30,8 +30,7 @@ public sealed class FileKeyOwnerTests
     [InlineData("Xy#9HanhChinh2!", "tên đăng nhập")]
     [InlineData("Xy#9lan.nguyen!", "tên đăng nhập")]
     [InlineData("Xy#9z381947!Kq", "tên đăng nhập")]
-    public void WeakKeys_AreRefusedWithTheReason(string key, string reason) =>
-        Assert.Contains(reason, FileKeyPolicy.Problem(key, Owner));
+    public void WeakKeys_AreRefusedWithTheReason(string key, string reason) => Assert.Contains(reason, FileKeyPolicy.Problem(key, Owner));
 
     [Fact]
     public void LongKeys_AreCappedSoTheyStillFitTheHeader() =>
@@ -46,7 +45,12 @@ public sealed class FileKeyOwnerTests
 
         using var oldPrivate = FileCrypto.UnlockPrivateKey(pair.EncryptedPrivateKey, pair.Salt, pair.Iterations, "Kh0a#Rieng-Tu")!;
         var resealed = FileCrypto.Reseal(oldPrivate, "Song!Da7Ngay");
-        using var newPrivate = FileCrypto.UnlockPrivateKey(resealed.EncryptedPrivateKey, resealed.Salt, resealed.Iterations, "Song!Da7Ngay");
+        using var newPrivate = FileCrypto.UnlockPrivateKey(
+            resealed.EncryptedPrivateKey,
+            resealed.Salt,
+            resealed.Iterations,
+            "Song!Da7Ngay"
+        );
 
         Assert.Equal(pair.PublicKey, resealed.PublicKey);
         Assert.NotNull(newPrivate);

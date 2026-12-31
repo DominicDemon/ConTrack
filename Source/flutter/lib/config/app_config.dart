@@ -14,7 +14,9 @@ abstract class AppConfig {
   static String get internalApiBaseUrl {
     final own = dotenv.env['API_INTERNAL_BASE_URL'];
     final url = own != null && own.isNotEmpty ? own : apiBaseUrl;
-    return url.replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/api$'), '');
+    return url
+        .replaceFirst(RegExp(r'/+$'), '')
+        .replaceFirst(RegExp(r'/api$'), '');
   }
 
   /// Optional: the host Android uses instead of `localhost` (e.g. 10.0.2.2 on the emulator). Empty: keep localhost,

@@ -22,7 +22,13 @@ export function cleanNumberText(raw: string, { decimals = 0, negative = false }:
   const minus = negative && raw.trim().startsWith("-") ? "-" : "";
   let text = raw.replace(/,/g, ".").replace(decimals > 0 ? /[^\d.]/g : /\D/g, "");
   const dot = text.indexOf(".");
-  if (dot >= 0) text = text.slice(0, dot + 1) + text.slice(dot + 1).replace(/\./g, "").slice(0, decimals);
+  if (dot >= 0)
+    text =
+      text.slice(0, dot + 1) +
+      text
+        .slice(dot + 1)
+        .replace(/\./g, "")
+        .slice(0, decimals);
   if (text.startsWith(".")) text = "0" + text;
   text = text.replace(/^0+(?=\d)/, "");
   return minus + text;

@@ -1,8 +1,8 @@
+using System.Runtime.Versioning;
 using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Internal.Scans;
 using ContractManagement.Domain.Entities.Master;
 using ContractManagement.Domain.Internal.Scans;
-using System.Runtime.Versioning;
 using Microsoft.Extensions.Options;
 using PDFtoImage;
 using PDFtoImage.Exceptions;
@@ -75,14 +75,16 @@ public sealed class PdfiumScanPageRasterizer : IScanPageRasterizer
             throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.PdfUnreadable,
                 "PDF đang đặt mật khẩu. Hãy tải lên bản scan không đặt mật khẩu.",
-                isClientError: true);
+                isClientError: true
+            );
         }
         catch (PdfException)
         {
             throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.PdfUnreadable,
                 "Không mở được tệp PDF; tệp có thể bị hỏng.",
-                isClientError: true);
+                isClientError: true
+            );
         }
     }
 }

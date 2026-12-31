@@ -22,7 +22,8 @@ public sealed class ScanEmailQueue(
     IEmailTransport transport,
     IServiceScopeFactory scopes,
     IOptions<ScanEmailOptions> options,
-    ILogger<ScanEmailQueue> logger) : BackgroundService
+    ILogger<ScanEmailQueue> logger
+) : BackgroundService
 {
     public const string EmailedAction = "ScanEmailed";
 
@@ -50,15 +51,24 @@ public sealed class ScanEmailQueue(
             if (times.Count + recipients > limit)
             {
                 var wait = times.Count == 0 ? Window : Window - (now - times[0]);
-                throw new InternalAppException(429,
-                    $"Mỗi giờ gửi tối đa {limit} email bản scan (bạn đã gửi {times.Count}). Thử lại sau {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} phút.");
+                throw new InternalAppException(
+                    429,
+                    $"Mỗi giờ gửi tối đa {limit} email bản scan (bạn đã gửi {times.Count}). Thử lại sau {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} phút."
+                );
             }
 
             times.AddRange(Enumerable.Repeat(now, recipients));
         }
     }
 
-    public ScanEmailJobDto Enqueue(long employeeId, string entity, long entityId, string fileName, bool withNote, IReadOnlyList<EmailMessage> messages)
+    public ScanEmailJobDto Enqueue(
+        long employeeId,
+        string entity,
+        long entityId,
+        string fileName,
+        bool withNote,
+        IReadOnlyList<EmailMessage> messages
+    )
     {
         foreach (var old in _jobs.Values.Where(job => job.FinishedAt is { } finished && DateTime.UtcNow - finished > KeepResults).ToList())
         {
@@ -89,9 +99,11 @@ public sealed class ScanEmailQueue(
                 catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogWarning(exception, "Sending a scan by email failed for one recipient");
-                    job.Set(index, ScanEmailStates.Failed, exception is TimeoutException
-                        ? "Máy chủ email không phản hồi kịp."
-                        : "Máy chủ email từ chối gửi tới địa chỉ này.");
+                    job.Set(
+                        index,
+                        ScanEmailStates.Failed,
+                        exception is TimeoutException ? "Máy chủ email không phản hồi kịp." : "Máy chủ email từ chối gửi tới địa chỉ này."
+                    );
                 }
             }
 
@@ -107,22 +119,29 @@ public sealed class ScanEmailQueue(
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
             var result = job.ToDto().Recipients;
-            db.AuditLogs.Add(new AuditLog
-            {
-                ActionType = EmailedAction,
-                EntityName = job.Entity,
-                EntityId = job.EntityId.ToString(),
-                ActorType = "Employee",
-                ActorId = job.EmployeeId,
-                NewData = JsonSerializer.Serialize(new
+            db.AuditLogs.Add(
+                new AuditLog
                 {
-                    file = job.FileName,
-                    sent = result.Where(recipient => recipient.Status == ScanEmailStates.Sent).Select(recipient => recipient.Email),
-                    failed = result.Where(recipient => recipient.Status == ScanEmailStates.Failed).Select(recipient => recipient.Email),
-                    withNote = job.WithNote,
-                }, Json),
-                CreatedAt = DateTime.UtcNow,
-            });
+                    ActionType = EmailedAction,
+                    EntityName = job.Entity,
+                    EntityId = job.EntityId.ToString(),
+                    ActorType = "Employee",
+                    ActorId = job.EmployeeId,
+                    NewData = JsonSerializer.Serialize(
+                        new
+                        {
+                            file = job.FileName,
+                            sent = result.Where(recipient => recipient.Status == ScanEmailStates.Sent).Select(recipient => recipient.Email),
+                            failed = result
+                                .Where(recipient => recipient.Status == ScanEmailStates.Failed)
+                                .Select(recipient => recipient.Email),
+                            withNote = job.WithNote,
+                        },
+                        Json
+                    ),
+                    CreatedAt = DateTime.UtcNow,
+                }
+            );
             await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception exception)
@@ -131,10 +150,19 @@ public sealed class ScanEmailQueue(
         }
     }
 
-    private sealed class Job(string id, long employeeId, string entity, long entityId, string fileName, bool withNote, IReadOnlyList<EmailMessage> messages)
+    private sealed class Job(
+        string id,
+        long employeeId,
+        string entity,
+        long entityId,
+        string fileName,
+        bool withNote,
+        IReadOnlyList<EmailMessage> messages
+    )
     {
-        private readonly (string Email, string Status, string? Reason)[] _recipients =
-            messages.Select(message => (message.Recipient, ScanEmailStates.Waiting, (string?)null)).ToArray();
+        private readonly (string Email, string Status, string? Reason)[] _recipients = messages
+            .Select(message => (message.Recipient, ScanEmailStates.Waiting, (string?)null))
+            .ToArray();
 
         public string Id => id;
         public long EmployeeId => employeeId;
@@ -166,8 +194,11 @@ public sealed class ScanEmailQueue(
         {
             lock (_recipients)
             {
-                return new ScanEmailJobDto(id, FinishedAt is not null,
-                    _recipients.Select(recipient => new ScanEmailRecipientDto(recipient.Email, recipient.Status, recipient.Reason)).ToList());
+                return new ScanEmailJobDto(
+                    id,
+                    FinishedAt is not null,
+                    _recipients.Select(recipient => new ScanEmailRecipientDto(recipient.Email, recipient.Status, recipient.Reason)).ToList()
+                );
             }
         }
     }

@@ -58,7 +58,15 @@ function Required() {
 }
 
 /** What OCR read on the paper, grouped by kind. */
-function ReadKeywords({ job, onRetry, canRetry }: { job: ScannedJobDetail; onRetry: () => Promise<void>; canRetry: boolean }) {
+function ReadKeywords({
+  job,
+  onRetry,
+  canRetry,
+}: {
+  job: ScannedJobDetail;
+  onRetry: () => Promise<void>;
+  canRetry: boolean;
+}) {
   const [retrying, setRetrying] = useState(false);
   const status = OCR_JOB_STATUS_LABELS[job.jobStatus];
   const reading = job.jobStatus === "QUEUED" || job.jobStatus === "PROCESSING";
@@ -79,8 +87,8 @@ function ReadKeywords({ job, onRetry, canRetry }: { job: ScannedJobDetail; onRet
             <AlertTitle>Không đọc được nội dung</AlertTitle>
             <AlertDescription className="space-y-2">
               <p>
-                {keywordErrorMessage(job.keywords.lastErrorCode)}. Bản scan vẫn được lưu; người kiểm tra xem tệp bằng mắt và
-                tự nhập thông tin.
+                {keywordErrorMessage(job.keywords.lastErrorCode)}. Bản scan vẫn được lưu; người kiểm tra xem tệp bằng
+                mắt và tự nhập thông tin.
               </p>
               {canRetry && (
                 <Button
@@ -118,7 +126,12 @@ function ReadKeywords({ job, onRetry, canRetry }: { job: ScannedJobDetail; onRet
                   <dd className="break-words">
                     {values.length === 0
                       ? "—"
-                      : values.map((item) => `${formatKeywordValue(type, item.value)}${item.page ? ` (tr. ${item.page})` : ""}`).join(" · ")}
+                      : values
+                          .map(
+                            (item) =>
+                              `${formatKeywordValue(type, item.value)}${item.page ? ` (tr. ${item.page})` : ""}`,
+                          )
+                          .join(" · ")}
                   </dd>
                 </div>
               );
@@ -203,7 +216,9 @@ function CustomerPicker({
             </Button>
           </div>
           {!found && suggested.length > 0 && (
-            <p className="text-xs text-muted-foreground">Khách hàng có mã số thuế hoặc số điện thoại khớp với bản scan:</p>
+            <p className="text-xs text-muted-foreground">
+              Khách hàng có mã số thuế hoặc số điện thoại khớp với bản scan:
+            </p>
           )}
           {options.length > 0 ? (
             <ul className="divide-y rounded-lg border">
@@ -217,7 +232,8 @@ function CustomerPicker({
                   >
                     <span className="font-medium">{option.name}</span>
                     <span className="block text-muted-foreground">
-                      {[option.taxCode && `MST ${option.taxCode}`, option.phoneNumber].filter(Boolean).join(" · ") || "—"}
+                      {[option.taxCode && `MST ${option.taxCode}`, option.phoneNumber].filter(Boolean).join(" · ") ||
+                        "—"}
                     </span>
                   </button>
                 </li>
@@ -263,7 +279,17 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
   }));
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [submitting, setSubmitting] = useState(false);
-  const ids = { code: useId(), name: useId(), type: useId(), signed: useId(), effective: useId(), expiration: useId(), value: useId(), currency: useId(), description: useId() };
+  const ids = {
+    code: useId(),
+    name: useId(),
+    type: useId(),
+    signed: useId(),
+    effective: useId(),
+    expiration: useId(),
+    value: useId(),
+    currency: useId(),
+    description: useId(),
+  };
 
   useEffect(() => {
     scannedContractsApi.contractTypes().then(setTypes, () => setTypes([]));
@@ -276,7 +302,8 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const value = form.contractValue.trim() === "" ? null : Number(form.contractValue.replace(/[.\s]/g, "").replace(",", "."));
+    const value =
+      form.contractValue.trim() === "" ? null : Number(form.contractValue.replace(/[.\s]/g, "").replace(",", "."));
     const found: Partial<Record<keyof FormState, string>> = {
       contractCode: form.contractCode.trim() ? undefined : "Hãy nhập số hợp đồng.",
       contractName: form.contractName.trim() ? undefined : "Hãy nhập tên hợp đồng.",
@@ -286,7 +313,8 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
         form.effectiveDate && form.expirationDate && form.expirationDate < form.effectiveDate
           ? "Ngày hết hạn phải sau ngày hiệu lực."
           : undefined,
-      contractValue: value !== null && (!Number.isFinite(value) || value < 0) ? "Giá trị phải là số không âm." : undefined,
+      contractValue:
+        value !== null && (!Number.isFinite(value) || value < 0) ? "Giá trị phải là số không âm." : undefined,
     };
     setErrors(found);
     if (Object.values(found).some(Boolean) || !form.customer) return;
@@ -328,7 +356,12 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
               <Label htmlFor={ids.code}>
                 Số hợp đồng <Required />
               </Label>
-              <Input id={ids.code} value={form.contractCode} onChange={(e) => set("contractCode", e.target.value)} disabled={submitting} />
+              <Input
+                id={ids.code}
+                value={form.contractCode}
+                onChange={(e) => set("contractCode", e.target.value)}
+                disabled={submitting}
+              />
               {hint("contractCode")}
             </div>
             <div className="space-y-2">
@@ -353,7 +386,12 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
             <Label htmlFor={ids.name}>
               Tên hợp đồng <Required />
             </Label>
-            <Input id={ids.name} value={form.contractName} onChange={(e) => set("contractName", e.target.value)} disabled={submitting} />
+            <Input
+              id={ids.name}
+              value={form.contractName}
+              onChange={(e) => set("contractName", e.target.value)}
+              disabled={submitting}
+            />
             {hint("contractName")}
           </div>
           <CustomerPicker
@@ -371,33 +409,67 @@ function ConfirmForm({ job, onConfirmed }: { job: ScannedJobDetail; onConfirmed:
               <Label htmlFor={ids.signed}>
                 Ngày ký <Required />
               </Label>
-              <DateInput id={ids.signed} value={form.signedDate} onChange={(iso) => set("signedDate", iso)} disabled={submitting} />
+              <DateInput
+                id={ids.signed}
+                value={form.signedDate}
+                onChange={(iso) => set("signedDate", iso)}
+                disabled={submitting}
+              />
               {hint("signedDate")}
             </div>
             <div className="space-y-2">
               <Label htmlFor={ids.effective}>Ngày hiệu lực</Label>
-              <DateInput id={ids.effective} value={form.effectiveDate} onChange={(iso) => set("effectiveDate", iso)} disabled={submitting} />
+              <DateInput
+                id={ids.effective}
+                value={form.effectiveDate}
+                onChange={(iso) => set("effectiveDate", iso)}
+                disabled={submitting}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor={ids.expiration}>Ngày hết hạn</Label>
-              <DateInput id={ids.expiration} value={form.expirationDate} onChange={(iso) => set("expirationDate", iso)} disabled={submitting} />
+              <DateInput
+                id={ids.expiration}
+                value={form.expirationDate}
+                onChange={(iso) => set("expirationDate", iso)}
+                disabled={submitting}
+              />
               {hint("expirationDate")}
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <div className="space-y-2">
               <Label htmlFor={ids.value}>Giá trị hợp đồng</Label>
-              <Input id={ids.value} inputMode="decimal" value={form.contractValue} onChange={(e) => set("contractValue", e.target.value)} placeholder="Giá trị hợp đồng" disabled={submitting} />
+              <Input
+                id={ids.value}
+                inputMode="decimal"
+                value={form.contractValue}
+                onChange={(e) => set("contractValue", e.target.value)}
+                placeholder="Giá trị hợp đồng"
+                disabled={submitting}
+              />
               {hint("contractValue")}
             </div>
             <div className="space-y-2">
               <Label htmlFor={ids.currency}>Tiền tệ</Label>
-              <Input id={ids.currency} value={form.currency} onChange={(e) => set("currency", e.target.value)} disabled={submitting} />
+              <Input
+                id={ids.currency}
+                value={form.currency}
+                onChange={(e) => set("currency", e.target.value)}
+                disabled={submitting}
+              />
             </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor={ids.description}>Ghi chú</Label>
-            <Textarea id={ids.description} value={form.description} onChange={(e) => set("description", e.target.value)} rows={3} maxLength={MAX_NOTE_LENGTH} disabled={submitting} />
+            <Textarea
+              id={ids.description}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              rows={3}
+              maxLength={MAX_NOTE_LENGTH}
+              disabled={submitting}
+            />
           </div>
           <Button type="submit" disabled={submitting}>
             {submitting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
@@ -430,7 +502,9 @@ function CreatedContract({ contract }: { contract: ScannedContract }) {
           {formatDay(contract.effectiveDate)} – {formatDay(contract.expirationDate)}
         </Row>
         <Row label="Giá trị">
-          {contract.contractValue != null ? `${formatMoney(contract.contractValue)}${contract.currency && contract.currency !== "VND" ? ` (${contract.currency})` : ""}` : "—"}
+          {contract.contractValue != null
+            ? `${formatMoney(contract.contractValue)}${contract.currency && contract.currency !== "VND" ? ` (${contract.currency})` : ""}`
+            : "—"}
         </Row>
         {contract.description && <Row label="Ghi chú">{contract.description}</Row>}
       </CardContent>
@@ -491,7 +565,8 @@ export function ScannedJobPage({ jobId }: { jobId: string }) {
     try {
       setJob(await withFileKey((key) => scannedContractsApi.retry(job.jobId, key)));
     } catch (retryError) {
-      if (!(retryError instanceof FileKeyCancelled)) toast.error(getScanErrorMessage(retryError, "Không đọc lại được."));
+      if (!(retryError instanceof FileKeyCancelled))
+        toast.error(getScanErrorMessage(retryError, "Không đọc lại được."));
     }
   };
 
@@ -523,7 +598,11 @@ export function ScannedJobPage({ jobId }: { jobId: string }) {
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                 <CardTitle>Bản scan</CardTitle>
                 <div className="flex gap-2">
-                  <ScanFileButtons load={(key) => scannedContractsApi.jobFile(job.jobId, key)} fileName={job.fileName} contentType={job.contentType} />
+                  <ScanFileButtons
+                    load={(key) => scannedContractsApi.jobFile(job.jobId, key)}
+                    fileName={job.fileName}
+                    contentType={job.contentType}
+                  />
                 </div>
               </CardHeader>
               <CardContent>

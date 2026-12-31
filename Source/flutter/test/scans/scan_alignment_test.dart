@@ -4,7 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 img.Image lines({double tilt = 0, double bend = 0}) {
-  final image = img.Image(width: 300, height: 400)..clear(img.ColorRgb8(235, 235, 235));
+  final image = img.Image(width: 300, height: 400)
+    ..clear(img.ColorRgb8(235, 235, 235));
   for (var x = 24; x < 270; x++) {
     if (x % 18 >= 14) continue;
     final t = x / 299;
@@ -33,7 +34,14 @@ void main() {
     expect(alignText(page), same(page));
     final blank = img.Image(width: 200, height: 320);
     expect(alignText(blank), same(blank));
-    img.fillRect(blank, x1: 32, y1: 100, x2: 170, y2: 108, color: img.ColorRgb8(255, 255, 255));
+    img.fillRect(
+      blank,
+      x1: 32,
+      y1: 100,
+      x2: 170,
+      y2: 108,
+      color: img.ColorRgb8(255, 255, 255),
+    );
     expect(alignText(blank), same(blank));
   });
   test('Correct slight skew and arch without cutting marginal ink', () {
@@ -51,8 +59,14 @@ void main() {
   });
   test('The editor does not turn an already oriented page twice in Align', () {
     final sideways = img.copyRotate(lines(), angle: -90);
-    final edited = renderScanPage(ScanPageEdit(img.encodeJpg(sideways),
-        filter: ScanFilter.align, orientationResolved: true, turns: 1));
+    final edited = renderScanPage(
+      ScanPageEdit(
+        img.encodeJpg(sideways),
+        filter: ScanFilter.align,
+        orientationResolved: true,
+        turns: 1,
+      ),
+    );
     expect(img.decodeJpg(edited)!.width, 300);
   });
   test('Correct sideways text and apply manual turns last', () {
@@ -66,9 +80,24 @@ void main() {
     expect(img.decodeJpg(edited)!.width, 400);
   });
   test('Smooth a narrow cast shadow but preserve dark text within it', () {
-    final page = img.Image(width: 360, height: 360)..clear(img.ColorRgb8(235, 235, 235));
-    img.fillRect(page, x1: 144, y1: 0, x2: 197, y2: 359, color: img.ColorRgb8(140, 140, 140));
-    img.fillRect(page, x1: 50, y1: 170, x2: 300, y2: 173, color: img.ColorRgb8(26, 26, 26));
+    final page = img.Image(width: 360, height: 360)
+      ..clear(img.ColorRgb8(235, 235, 235));
+    img.fillRect(
+      page,
+      x1: 144,
+      y1: 0,
+      x2: 197,
+      y2: 359,
+      color: img.ColorRgb8(140, 140, 140),
+    );
+    img.fillRect(
+      page,
+      x1: 50,
+      y1: 170,
+      x2: 300,
+      y2: 173,
+      color: img.ColorRgb8(26, 26, 26),
+    );
     final result = applyScanFilter(page, ScanFilter.enhance);
     expect(result.getPixel(171, 90).r, greaterThan(240));
     expect(result.getPixel(171, 171).r, lessThan(60));

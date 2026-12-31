@@ -13,8 +13,7 @@ public static class CustomerOtpEmailTemplate
     public const string Subject = "Mã xác thực truy cập hợp đồng điện tử";
     public const string LogoContentId = "dtc-customer-otp-logo";
 
-    public static string SubjectFor(string itemLabel) =>
-        itemLabel == "hợp đồng điện tử" ? Subject : $"Mã xác thực truy cập {itemLabel}";
+    public static string SubjectFor(string itemLabel) => itemLabel == "hợp đồng điện tử" ? Subject : $"Mã xác thực truy cập {itemLabel}";
 
     /// <summary>
     /// Builds a modern, responsive HTML email body.

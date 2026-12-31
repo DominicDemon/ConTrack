@@ -57,7 +57,8 @@ const rotated = (source: HTMLCanvasElement) => {
 const toFile = (canvas: HTMLCanvasElement, name: string) =>
   new Promise<File | null>((resolve) =>
     canvas.toBlob(
-      (blob) => resolve(blob ? new File([blob], name.replace(/\.(png|jpe?g)$/i, "") + ".jpg", { type: "image/jpeg" }) : null),
+      (blob) =>
+        resolve(blob ? new File([blob], name.replace(/\.(png|jpe?g)$/i, "") + ".jpg", { type: "image/jpeg" }) : null),
       "image/jpeg",
       0.92,
     ),
@@ -115,9 +116,12 @@ export function ScanPhotoCropper({ photo, onDone, onCancel }: ScanPhotoCropperPr
     };
   }, [photo]);
 
-  useEffect(() => () => {
-    if (loaded) URL.revokeObjectURL(loaded.preview);
-  }, [loaded]);
+  useEffect(
+    () => () => {
+      if (loaded) URL.revokeObjectURL(loaded.preview);
+    },
+    [loaded],
+  );
 
   const source = loaded?.canvas ?? null;
 
@@ -175,17 +179,19 @@ export function ScanPhotoCropper({ photo, onDone, onCancel }: ScanPhotoCropperPr
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(area.w * source.width));
       canvas.height = Math.max(1, Math.round(area.h * source.height));
-      canvas.getContext("2d")?.drawImage(
-        source,
-        Math.round(area.x * source.width),
-        Math.round(area.y * source.height),
-        canvas.width,
-        canvas.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
+      canvas
+        .getContext("2d")
+        ?.drawImage(
+          source,
+          Math.round(area.x * source.width),
+          Math.round(area.y * source.height),
+          canvas.width,
+          canvas.height,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
       onDone((await toFile(canvas, photo.name)) ?? photo);
     } finally {
       setBusy(false);

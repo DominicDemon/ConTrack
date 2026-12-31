@@ -16,10 +16,10 @@ public class CatalogRulesTests
     }
 
     [Theory]
-    [InlineData(" ", "0912345678", null, null)]        // blank name
-    [InlineData("A", "123", null, null)]                // bad phone
+    [InlineData(" ", "0912345678", null, null)] // blank name
+    [InlineData("A", "123", null, null)] // bad phone
     [InlineData("A", "0912345678", "not-mail", null)]
-    [InlineData("A", "0912345678", null, "12-34")]      // tax with symbol
+    [InlineData("A", "0912345678", null, "12-34")] // tax with symbol
     public void RejectsInvalidCustomer(string name, string phone, string? email, string? tax) =>
         Assert.Throws<ArgumentException>(() => CatalogRules.Customer(new(name, phone, email, null, tax)));
 

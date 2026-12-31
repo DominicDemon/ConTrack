@@ -12,19 +12,14 @@ public sealed class ContractScanKeywordReader : IScanKeywordReader
     private readonly IScanPageRasterizer _rasterizer;
     private readonly ScanOcrOptions _options;
 
-    public ContractScanKeywordReader(
-        IScanOcrEngine engine,
-        IScanPageRasterizer rasterizer,
-        IOptions<ScanOcrOptions> options)
+    public ContractScanKeywordReader(IScanOcrEngine engine, IScanPageRasterizer rasterizer, IOptions<ScanOcrOptions> options)
     {
         _engine = engine;
         _rasterizer = rasterizer;
         _options = options.Value;
     }
 
-    public async Task<ScanKeywordResult> ReadAsync(
-        byte[] file,
-        CancellationToken cancellationToken = default)
+    public async Task<ScanKeywordResult> ReadAsync(byte[] file, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(file);
 
@@ -33,14 +28,16 @@ public sealed class ContractScanKeywordReader : IScanKeywordReader
             throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.UnsupportedFile,
                 $"Tệp phải có nội dung và không vượt quá {_options.MaxFileBytes / (1024 * 1024)} MB.",
-                isClientError: true);
+                isClientError: true
+            );
         }
 
         var kind = ScanFileKinds.Detect(file)
             ?? throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.UnsupportedFile,
                 "Chỉ đọc được bản scan PDF, JPG, JPEG hoặc PNG.",
-                isClientError: true);
+                isClientError: true
+            );
 
         var pageCount = kind == ScanFileKind.Pdf ? _rasterizer.GetPageCount(file) : 1;
         if (pageCount <= 0)
@@ -48,7 +45,8 @@ public sealed class ContractScanKeywordReader : IScanKeywordReader
             throw new ContractScanOcrException(
                 ContractScanOcrErrorCodes.PdfUnreadable,
                 "Không đọc được trang nào của bản scan.",
-                isClientError: true);
+                isClientError: true
+            );
         }
 
         var pagesToRead = Math.Min(pageCount, _options.KeywordMaxPages);
@@ -64,8 +62,7 @@ public sealed class ContractScanKeywordReader : IScanKeywordReader
                 batch.Add(kind == ScanFileKind.Pdf ? _rasterizer.RenderPage(file, i) : new ScanPageImage(file, null));
             }
 
-            var results = await Task.WhenAll(batch.Select(page =>
-                _engine.RecognizeAsync(page.Content, page.Dpi, cancellationToken)));
+            var results = await Task.WhenAll(batch.Select(page => _engine.RecognizeAsync(page.Content, page.Dpi, cancellationToken)));
             results.CopyTo(texts, start);
         }
 

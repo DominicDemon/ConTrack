@@ -5,8 +5,7 @@ namespace ContractManagement.Tests.Infrastructure;
 
 public class WordTemplateFingerprintTests
 {
-    private static WordTemplateInput Input(string name = "Mẫu") =>
-        new("mau.docx", "AA==", "AA==", name, 1, [], [], [], "token");
+    private static WordTemplateInput Input(string name = "Mẫu") => new("mau.docx", "AA==", "AA==", name, 1, [], [], [], "token");
 
     [Fact]
     public void A_preview_without_rows_or_layouts_matches_a_save_sending_empty_lists()

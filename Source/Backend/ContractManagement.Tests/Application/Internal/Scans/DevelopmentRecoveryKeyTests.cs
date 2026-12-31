@@ -44,8 +44,20 @@ public sealed class DevelopmentRecoveryKeyTests
     [Fact]
     public void SmtpMessage_KeepsReplyToAndAttachmentTogether()
     {
-        var options = new SmtpEmailOptions { Username = "s@example.com", FromAddress = "s@example.com", AppPassword = "x" };
-        var message = new EmailMessage("to@example.com", "S", "T", "<p>H</p>", Attachments: [new EmailAttachment("a.pdf", "application/pdf", [1])], ReplyTo: "me@example.com");
+        var options = new SmtpEmailOptions
+        {
+            Username = "s@example.com",
+            FromAddress = "s@example.com",
+            AppPassword = "x",
+        };
+        var message = new EmailMessage(
+            "to@example.com",
+            "S",
+            "T",
+            "<p>H</p>",
+            Attachments: [new EmailAttachment("a.pdf", "application/pdf", [1])],
+            ReplyTo: "me@example.com"
+        );
 
         using var mail = SmtpEmailTransport.BuildMailMessage(message, options, null);
 

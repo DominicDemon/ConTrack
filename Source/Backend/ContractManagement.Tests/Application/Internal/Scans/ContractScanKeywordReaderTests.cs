@@ -8,8 +8,7 @@ public sealed class ContractScanKeywordReaderTests
 {
     private const string FirstPage =
         "HOP DONG CUNG CAP PHAN MEM\nSo: HD-20261026-000001\nMa so thue: 0312345678\nDien thoai: 0912 345 678\n";
-    private const string SecondPage =
-        "Ben B\nMa so thue: 0109876543\nDien thoai: 024 3999 8888\nSo: HD-20261026-000001\n";
+    private const string SecondPage = "Ben B\nMa so thue: 0109876543\nDien thoai: 024 3999 8888\nSo: HD-20261026-000001\n";
     private const string Filler = "Dieu khoan chung ve quyen va nghia vu cua cac ben trong hop dong nay.\n";
 
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
@@ -89,7 +88,8 @@ public sealed class ContractScanKeywordReaderTests
         var engine = new FakeEngine();
 
         var error = await Assert.ThrowsAsync<ContractScanOcrException>(() =>
-            Reader(engine, new FakeRasterizer(0)).ReadAsync("GIF89a..."u8.ToArray()));
+            Reader(engine, new FakeRasterizer(0)).ReadAsync("GIF89a..."u8.ToArray())
+        );
 
         Assert.Equal(ContractScanOcrErrorCodes.UnsupportedFile, error.FailureCode);
         Assert.True(error.IsClientError);
@@ -100,7 +100,8 @@ public sealed class ContractScanKeywordReaderTests
     public async Task PdfWithoutPages_IsRejectedAsAClientError()
     {
         var error = await Assert.ThrowsAsync<ContractScanOcrException>(() =>
-            Reader(new FakeEngine(), new FakeRasterizer(0)).ReadAsync(Pdf));
+            Reader(new FakeEngine(), new FakeRasterizer(0)).ReadAsync(Pdf)
+        );
 
         Assert.Equal(ContractScanOcrErrorCodes.PdfUnreadable, error.FailureCode);
         Assert.True(error.IsClientError);
@@ -111,18 +112,15 @@ public sealed class ContractScanKeywordReaderTests
     {
         var engine = new FakeEngine
         {
-            Failure = new ContractScanOcrException(
-                ContractScanOcrErrorCodes.EngineUnavailable, "Tesseract is not installed.")
+            Failure = new ContractScanOcrException(ContractScanOcrErrorCodes.EngineUnavailable, "Tesseract is not installed."),
         };
 
-        var error = await Assert.ThrowsAsync<ContractScanOcrException>(() =>
-            Reader(engine, new FakeRasterizer(0)).ReadAsync(Jpeg));
+        var error = await Assert.ThrowsAsync<ContractScanOcrException>(() => Reader(engine, new FakeRasterizer(0)).ReadAsync(Jpeg));
 
         Assert.False(error.IsClientError);
     }
 
-    private static ContractScanKeywordReader Reader(
-        IScanOcrEngine engine, IScanPageRasterizer rasterizer, int keywordMaxPages = 30) =>
+    private static ContractScanKeywordReader Reader(IScanOcrEngine engine, IScanPageRasterizer rasterizer, int keywordMaxPages = 30) =>
         new(engine, rasterizer, Options.Create(new ScanOcrOptions { KeywordMaxPages = keywordMaxPages }));
 
     /// <summary>Returns the given text per call, in order.</summary>
@@ -135,9 +133,7 @@ public sealed class ContractScanKeywordReaderTests
         public Task<string> RecognizeAsync(byte[] image, int? dpi, CancellationToken cancellationToken = default)
         {
             Dpis.Add(dpi);
-            return Failure is not null
-                ? throw Failure
-                : Task.FromResult(pages[Dpis.Count - 1]);
+            return Failure is not null ? throw Failure : Task.FromResult(pages[Dpis.Count - 1]);
         }
     }
 

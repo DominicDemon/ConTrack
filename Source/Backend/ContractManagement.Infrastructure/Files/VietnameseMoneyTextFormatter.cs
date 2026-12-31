@@ -2,8 +2,7 @@ namespace ContractManagement.Domains.Services.Contract;
 
 internal static class VietnameseMoneyTextFormatter
 {
-    private static readonly string[] Digits =
-        ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+    private static readonly string[] Digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
 
     public static string Format(decimal amount, string currencyCode)
     {
@@ -17,9 +16,7 @@ internal static class VietnameseMoneyTextFormatter
         var whole = decimal.Truncate(rounded);
         var value = decimal.ToInt64(whole);
         var number = value == 0 ? "Không" : Capitalize(ReadNumber(value));
-        var unit = string.Equals(currencyCode, "VND", StringComparison.OrdinalIgnoreCase)
-            ? "đồng chẵn"
-            : currencyCode;
+        var unit = string.Equals(currencyCode, "VND", StringComparison.OrdinalIgnoreCase) ? "đồng chẵn" : currencyCode;
         var cents = (int)((rounded - whole) * 100);
         return isUsd && cents > 0 ? $"{number} {unit} và {ReadNumber(cents)} xu" : $"{number} {unit}";
     }
@@ -82,20 +79,19 @@ internal static class VietnameseMoneyTextFormatter
 
         if (ones > 0)
         {
-            parts.Add(ones switch
-            {
-                1 when tens > 1 => "mốt",
-                4 when tens > 1 => "tư",
-                5 when tens > 0 => "lăm",
-                _ => Digits[ones]
-            });
+            parts.Add(
+                ones switch
+                {
+                    1 when tens > 1 => "mốt",
+                    4 when tens > 1 => "tư",
+                    5 when tens > 0 => "lăm",
+                    _ => Digits[ones],
+                }
+            );
         }
 
         return string.Join(' ', parts);
     }
 
-    private static string Capitalize(string value) =>
-        string.IsNullOrEmpty(value)
-            ? value
-            : char.ToUpperInvariant(value[0]) + value[1..];
+    private static string Capitalize(string value) => string.IsNullOrEmpty(value) ? value : char.ToUpperInvariant(value[0]) + value[1..];
 }

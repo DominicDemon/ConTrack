@@ -7,8 +7,6 @@ using ContractManagement.Application.Features.Internal;
 using ContractManagement.Application.Features.Contracts.Signing;
 using ContractManagement.Domain.Internal;
 using ContractManagement.Infrastructure.Persistence.Master;
-using ContractManagement.Infrastructure.Persistence.Application;
-using ContractManagement.Infrastructure.Persistence.Application.Models;
 using ContractManagement.Infrastructure.Sms;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Antiforgery;

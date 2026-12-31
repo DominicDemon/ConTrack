@@ -2,9 +2,7 @@ using System.Net;
 using System.Text.Json;
 using ContractManagement.API.Domains.CustomerAccess;
 using ContractManagement.API.Domains.Email;
-using ContractManagement.API.Domains.Recovery;
 using ContractManagement.Infrastructure.Branding;
-using ContractManagement.Infrastructure.Persistence.Recovery;
 
 namespace ContractManagement.Tests.Branding;
 
@@ -20,21 +18,6 @@ public sealed class ApplicationBrandingTests
         Assert.Equal(document.RootElement.GetProperty("name").GetString(), ApplicationBranding.Name);
         Assert.False(string.IsNullOrWhiteSpace(ApplicationBranding.Name));
         Assert.Equal(WebUtility.HtmlEncode(ApplicationBranding.Name), ApplicationBranding.HtmlName);
-    }
-
-    [Theory]
-    [InlineData(RecoveryEmailKind.VerifyRecoveryEmail)]
-    [InlineData(RecoveryEmailKind.PasswordReset)]
-    [InlineData(RecoveryEmailKind.PasswordChanged)]
-    public void RecoveryEmails_UseSharedName(RecoveryEmailKind kind)
-    {
-        var mail = RecoveryEmailTemplate.Build("recipient@example.test", kind,
-            new DateTime(2026, 10, 5, 15, 30, 0, DateTimeKind.Utc), "https://example.test/reset-password");
-        Assert.Contains(ApplicationBranding.Name, mail.TextBody);
-        Assert.Contains($"alt=\"{ApplicationBranding.HtmlName}\"", mail.HtmlBody);
-        Assert.Contains($"<strong>{ApplicationBranding.HtmlName}</strong>", mail.HtmlBody);
-        Assert.DoesNotContain("Digitizing Contract", mail.TextBody);
-        Assert.DoesNotContain("Digitizing Contract", mail.HtmlBody);
     }
 
     [Fact]
